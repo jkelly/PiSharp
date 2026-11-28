@@ -17,7 +17,10 @@ namespace PiSharp.Cli.Durable;
 /// <param name="CreateTerminal">The terminal on the TUI's loop; the process's terminal when null.</param>
 /// <param name="AgentDir">pi's agent directory (keybindings.json, themes, TUI logs); the directory of the settings' global
 /// settings.json when null.</param>
-internal sealed record DurableTuiOptions(Func<UiLoop, ITerminal>? CreateTerminal = null, string? AgentDir = null);
+/// <param name="EnsureFd">The fd executable for the editor's '@' file search, by agent directory, with a status callback (type, message);
+/// when null, interactive mode's ensureTool: an installed fd, else one downloaded into the agent's bin directory (not with PI_OFFLINE).</param>
+internal sealed record DurableTuiOptions(Func<UiLoop, ITerminal>? CreateTerminal = null, string? AgentDir = null,
+    Func<string, Action<string, string>, Task<string?>>? EnsureFd = null);
 
 /// <summary>The `pisharp durable` terminal UI (upstream <c>runDurableTui</c>): renders <see cref="IOpenDurable.View"/> and drives
 /// <see cref="IOpenDurable.Controller"/> until the user exits.</summary>
@@ -99,6 +102,16 @@ internal static class DurableTui
                             // A failed session takes nothing more; its alert says how to reopen it.
                             if (trimmed.Length == 0 || source.Current.Failure is not null) return;
                             if (trimmed == "/model") { SelectModel(); return; }
+                            // PiSharp-only: /model <provider/id>, what the popup's model completion inserts.
+                            if (trimmed.StartsWith("/model ", StringComparison.Ordinal))
+                            {
+                                var wanted = TextUtils.JsTrim(trimmed["/model".Length..]);
+                                var match = source.Current.Models.FirstOrDefault(model => $"{model.Provider}/{model.ModelId}" == wanted) ??
+                                    (source.Current.Models.Where(model => model.ModelId == wanted).ToList() is [var only] ? only : null);
+                                if (match is null) controller.ShowNotice(DurableNoticeLevel.Warning, $"Unknown model: {wanted}");
+                                else Fire(() => controller.SetModelAsync(match.Ref));
+                                return;
+                            }
                             if (trimmed == "/tasks") { Fire(controller.ToggleTasksAsync); return; }
                             // PiSharp-only (decision 0007): /tier <tier> for the shown conversation; /tier none clears it.
                             if (trimmed == "/tier") { Fire(controller.ShowServiceTierAsync); return; }
@@ -161,7 +174,21 @@ internal static class DurableTui
                         AnswerQuestion: controller.AnswerQuestionAsync,
                         ReviewPlan: controller.ReviewPlanAsync),
                     // Tool cards as interactive mode makes them: images shown or not, their width, the output padding.
-                    new ToolExecutionOptions(settings.ShowImages, settings.ImageWidthCells, settings.OutputPad));
+                    new ToolExecutionOptions(settings.ShowImages, settings.ImageWidthCells, settings.OutputPad),
+                    // The '/' and '@' popup of interactive mode's editor; '@' finds files once fd is there (below).
+                    DurableAutocomplete.Create(source.Current.Session.Cwd, () => source.Current, null),
+                    Math.Clamp(settings.AutocompleteMaxVisible, 3, 20));
+
+                // Interactive mode's ensureTool("fd"), without holding up the first frame; its statuses show as notices.
+                var cwd = source.Current.Session.Cwd;
+                _ = EnsureFdAsync(options, agentDir, (type, message) => loop.Post(() =>
+                {
+                    if (!stopped) controller.ShowNotice(type == "warning" ? DurableNoticeLevel.Warning : DurableNoticeLevel.Info, message);
+                })).ContinueWith(found =>
+                {
+                    if (found.IsCompletedSuccessfully && found.Result is { } fd)
+                        loop.Post(() => { if (!stopped) view!.SetAutocompleteProvider(DurableAutocomplete.Create(cwd, () => source.Current, fd)); });
+                }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
                 // pi's theme handling: the theme setting (also light/dark pairs) resolved against the terminal's reported colors.
                 themes = new InteractiveThemeController(view.Ui, () => settings, message => Console.Error.WriteLine(message),
@@ -201,6 +228,18 @@ internal static class DurableTui
             }
             loop.Stop();
         }
+    }
+
+    /// <summary>The fd for '@' file search (interactive mode's <c>ensureTool("fd")</c>), or the test's; null when there is none.</summary>
+    private static async Task<string?> EnsureFdAsync(DurableTuiOptions options, string agentDir, Action<string, string> status)
+    {
+        try
+        {
+            if (options.EnsureFd is { } ensure) return await ensure(agentDir, status).ConfigureAwait(false);
+            return await new PiToolsManager(Path.Join(agentDir, "bin"), Environment.GetEnvironmentVariable)
+                .EnsureToolAsync("fd", report => status(report.Type, report.Message), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception) { return null; }
     }
 
     /// <summary>Upstream's <c>void controller.x()</c>: starts the request and leaves its outcome to the runtime, which reports failures as

@@ -95,8 +95,10 @@ internal sealed class DurableTuiView
 
     /// <param name="toolOptions">pi's settings for tool cards (<c>terminal.showImages</c>, <c>terminal.imageWidthCells</c>, <c>outputPad</c>), as
     /// interactive mode passes them; null is the cards' defaults.</param>
+    /// <param name="autocomplete">The editor's '/' and '@' completions (PiSharp-only, <see cref="DurableAutocomplete"/>); none when null.</param>
+    /// <param name="autocompleteMaxVisible">pi's <c>autocompleteMaxVisible</c> setting: the popup's rows.</param>
     public DurableTuiView(ITerminal terminal, UiLoop loop, string cwd, string agentDir, DurableTuiHandlers handlers,
-        ToolExecutionOptions? toolOptions = null)
+        ToolExecutionOptions? toolOptions = null, IAutocompleteProvider? autocomplete = null, int autocompleteMaxVisible = 5)
     {
         this.cwd = cwd;
         this.toolOptions = toolOptions ?? new();
@@ -106,12 +108,14 @@ internal sealed class DurableTuiView
         var keybindings = AppKeybindings.Create(agentDir);
         appKeybindings = keybindings.Manager;
         TuiKeybindingsManager.SetGlobal(keybindings.Manager);
-        editor = new CustomEditor(ui, Themes.GetEditorTheme(), keybindings.Manager, new CustomEditorOptions(PaddingX: 1, EmbedWorkingStatus: true))
+        editor = new CustomEditor(ui, Themes.GetEditorTheme(), keybindings.Manager,
+            new CustomEditorOptions(PaddingX: 1, AutocompleteMaxVisible: autocompleteMaxVisible, EmbedWorkingStatus: true))
         {
             OnSubmit = handlers.Submit,
             OnEscape = handlers.Abort,
             OnCtrlD = handlers.Exit,
         };
+        if (autocomplete is not null) editor.SetAutocompleteProvider(autocomplete);
         editor.OnAction("app.clear", handlers.Exit);
         editor.OnAction("app.model.select", handlers.SelectModel);
         editor.OnAction("app.thinking.cycle", handlers.CycleThinking);
@@ -196,6 +200,9 @@ internal sealed class DurableTuiView
     }
 
     public void RestoreEditor() => Mount(editor);
+
+    /// <summary>Replaces the editor's '/' and '@' completions (once fd is known).</summary>
+    public void SetAutocompleteProvider(IAutocompleteProvider provider) => editor.SetAutocompleteProvider(provider);
 
     public void Apply(DurableView view)
     {

@@ -254,7 +254,7 @@ internal sealed class TuiRun : IAsyncDisposable
     public FakeController Controller { get; } = new();
     public Task<int> Run { get; }
 
-    private TuiRun(DurableView initial, int columns, int rows, string settingsJson)
+    private TuiRun(DurableView initial, int columns, int rows, string settingsJson, string? fdPath)
     {
         agentDir = Program.Temp("durable-tui");
         Themes.Environment = _ => null;
@@ -262,14 +262,16 @@ internal sealed class TuiRun : IAsyncDisposable
         Source = new FakeViewSource(initial);
         var settings = PiSettings.FromObjects((System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(settingsJson)!);
         var durable = new FakeOpenDurable(Source, Controller, settings);
-        Run = Task.Run(() => DurableTui.RunAsync(durable, new DurableTuiOptions(loop => new ProcessTerminal(loop, Terminal, _ => null), agentDir),
-            cancellation.Token));
+        // The fd the case passes, never one from the machine or a download.
+        Run = Task.Run(() => DurableTui.RunAsync(durable, new DurableTuiOptions(loop => new ProcessTerminal(loop, Terminal, _ => null), agentDir,
+            (_, _) => Task.FromResult(fdPath)), cancellation.Token));
     }
 
     /// <summary>Starts the TUI and waits for its first frame (the footer's hints).</summary>
-    public static async Task<TuiRun> Start(DurableView initial, int columns = 120, int rows = 40, string settingsJson = "{}")
+    /// <param name="fdPath">The fd for the editor's '@' file search; none when null.</param>
+    public static async Task<TuiRun> Start(DurableView initial, int columns = 120, int rows = 40, string settingsJson = "{}", string? fdPath = null)
     {
-        var run = new TuiRun(initial, columns, rows, settingsJson);
+        var run = new TuiRun(initial, columns, rows, settingsJson, fdPath);
         await run.WaitFor("/compact · /tasks");
         return run;
     }
