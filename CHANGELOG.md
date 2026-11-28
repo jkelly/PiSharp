@@ -7,8 +7,8 @@ Unreleased source candidate for Pi and Pi Durable 1.7.0.
 - Terminals supporting OSC 7577 can resume a session with its agent directory and startup restrictions. Use `--agent-dir <directory>` to select a profile.
 - The CLI now uses the 1.7.0 model catalog and extension runtime. Image generation accepts aspect ratio and size options. Image and classifier usage can include reasoning and image output tokens.
 - The experimental Durable API exposes tagged tool parks, hook results, storage commit results and signal states. Inside a transaction, use `AdmitAsync(tx, draft)`. Ordinary submissions still use `SubmitAsync(draft, context)`.
-- The `pisharp durable` editor now has the same autocomplete popup as interactive mode. Type `/` to list its commands and `@` to complete file paths. `/model <provider/model>` sets the model directly. Like interactive mode, `@` uses fd and downloads it unless `PI_OFFLINE` is set.
 - Transcript notices can be configured separately for cache misses, cache warming, compaction costs and dropped reasoning. The CLI no longer sends install telemetry.
+- The `pisharp durable` editor now has the same autocomplete popup as interactive mode. Type `/` to list its commands and `@` to complete file paths. `/model <provider/model>` sets the model directly. Like interactive mode, `@` uses fd and downloads it unless `PI_OFFLINE` is set.
 
 ## [1.6.0.2] - 2026-11-27
 
