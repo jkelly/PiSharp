@@ -84,6 +84,31 @@ public sealed record DurableDeviceOptions
     /// <summary>How often the host checks for due schedules; scheduling uses <see cref="TimeProvider"/>.</summary>
     public TimeSpan SchedulePollInterval { get; init; } = TimeSpan.FromSeconds(15);
 
+    /// <summary>Run Agent Tasks in this host (Decision 0019): their schedules, triggers, chains, launches and run monitor. False (the default)
+    /// keeps them stored only; <see cref="DurableDeviceHost.TickTasksAsync"/> then runs one pass when a host calls it.</summary>
+    public bool RunTasks { get; init; }
+
+    /// <summary>How often the host checks tasks' schedules, triggers and running runs; times use <see cref="TimeProvider"/>. A run's session
+    /// committing also wakes the check.</summary>
+    public TimeSpan TaskPollInterval { get; init; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>Makes the workspace of a task run whose <see cref="AgentTaskDefinition.Workspace"/> is not <c>in-place</c> (a git worktree; the
+    /// device has no git of its own). Called once per run before its session is created, with the run's id; the result's cwd must exist. Null:
+    /// tasks may only work in place.</summary>
+    public Func<AgentTaskDefinition, AgentTaskRun, CancellationToken, Task<TaskWorkspace>>? PrepareTaskWorkspace { get; init; }
+
+    /// <summary>Reads what a task run changed when it ends (its files and diff, a chained run's <c>{{previous.files}}</c> and
+    /// <c>{{previous.diff}}</c>). Null: runs record no changes. A throw is reported through <see cref="OnReport"/>.</summary>
+    public Func<AgentTaskDefinition?, AgentTaskRun, CancellationToken, Task<TaskRunChanges?>>? CollectTaskRunChanges { get; init; }
+
+    /// <summary>Whether a running task run waits for a person in a way the device cannot see, such as the host's tool approvals; the run is
+    /// then <c>waiting</c>. Questions and plan reviews are seen without it. Keep it cheap: it is called on every check of a running run.</summary>
+    public Func<AgentTaskRun, bool>? IsTaskRunWaiting { get; init; }
+
+    /// <summary>Called after a task run changes (admitted, started, waiting, ended), outside the device's locks. A throw is reported through
+    /// <see cref="OnReport"/>.</summary>
+    public Action<AgentTaskRun>? OnTaskRunChanged { get; init; }
+
     /// <summary>Where the <c>system-prompts</c> extension finds its prompt files (<c>*.md</c>); null is <c>prompts</c> under the data
     /// directory.</summary>
     public string? PromptsDirectory { get; init; }

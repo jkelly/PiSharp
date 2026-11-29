@@ -227,6 +227,10 @@ The experimental durable network (decision 0008; `PiSharp.Durable.Hosting`, `PiS
 
 The device server, client and web hub (`src/PiSharp.Durable.{Server,Client,Web}`) also follow durable-pi's wire contract, stream frames, reducers, hub monitor, proxy and stream multiplexer (`apps/dpi-sdk/src/{api,client,models,transcript}.ts`, `apps/dpi-backend/src/{routes,streams}.ts`, `apps/dpi-playground/apps/dpi-playground-hub/src/{monitor,mux,proxy,guard}.ts`), as native reimplementations.
 
+## Agent Task cron schedules (Cronos)
+
+The Agent Tasks of `PiSharp.Durable.Hosting` (decision 0019; `src/PiSharp.Durable.Hosting/Tasks/TaskSchedules.cs`), which ship inside the `PiSharp.Cli` tool with the durable network above, parse and evaluate cron expressions with Cronos 0.13.0 (MIT, Copyright (c) 2017 Hangfire OÜ; github.com/HangfireIO/Cronos at commit `aeb3bff2048c551018cdd16ac11951d0d4bc20d5`, the repository commit in the package's nuspec), pinned exactly. It is used as a package dependency, unmodified. The license text is the `LICENSE` file the package ships (SHA-256 `48e6c7a1b9a9e687391e6613269b4aa81b6c910f8e2bb53bee7a7e86e53b584a`), kept as `third-party/Cronos.LICENSE.txt` and shipped as `licenses/Cronos.LICENSE.txt` in the `PiSharp.Cli` tool.
+
 ## PiSharp Web Common, Durable Web and Web Agent (not packed)
 
 `src/PiSharp.Web.Common` (decision 0011), the Razor class library that `src/PiSharp.Durable.Web` (decision 0008) and `src/PiSharp.WebAgent` (decision 0011) share, uses (none of the three is packed or shipped in the tool):

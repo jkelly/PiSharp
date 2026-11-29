@@ -19,12 +19,12 @@ internal sealed record CatalogSession(string Id, string Name, string Cwd, long C
 /// The device catalog in SQLite: sessions, custom agent names, spawn records, the device identity, and the device's shared App State with
 /// its receipts, recurring schedules, scoped credentials and pending session lifecycle operations; from version 5 the application records
 /// of decision 0010 (operation receipts, blobs, budgets, policies, the judgment cache), from version 6 its source monitoring records and
-/// from version 7 its feedback events and preference profiles. Schema version in <c>PRAGMA user_version</c>; a newer
-/// catalog is refused rather than misread, and an older one is backed up before it is migrated. One connection, serialized by a lock.
+/// from version 7 its feedback events and preference profiles, and from version 8 the Agent Tasks of decision 0019 and their runs. Schema
+/// version in <c>PRAGMA user_version</c>; a newer catalog is refused rather than misread, and an older one is backed up before it is migrated. One connection, serialized by a lock.
 /// </summary>
 internal sealed partial class SessionCatalog : IDisposable
 {
-    internal const int SchemaVersion = 7;
+    internal const int SchemaVersion = 8;
 
     private const string Schema = """
         CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -93,6 +93,7 @@ internal sealed partial class SessionCatalog : IDisposable
                 if (version < 5) Execute(connection, transaction, SchemaV5);
                 if (version < 6) Execute(connection, transaction, SchemaV6);
                 if (version < 7) Execute(connection, transaction, SchemaV7);
+                if (version < 8) Execute(connection, transaction, SchemaV8);
                 Execute(connection, transaction, $"PRAGMA user_version = {SchemaVersion};");
                 transaction.Commit();
             }

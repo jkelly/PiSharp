@@ -159,7 +159,9 @@ internal static partial class Program
                 var session = await device.CreateAsync("migrated", spawnKey: "old-key");
                 var uid = device.Host.Info.Uid;
                 await device.Host.DisposeAsync();
-                CatalogSql(device, "DROP TABLE preference_profiles; DROP TABLE feedback_events; " +
+                CatalogSql(device, "DROP TABLE agent_tasks; DROP TABLE agent_task_runs; " +
+                    (version >= 4 ? "ALTER TABLE trigger_credentials DROP COLUMN task_id; " : "") +
+                    "DROP TABLE preference_profiles; DROP TABLE feedback_events; " +
                     (version < 6 ? "DROP TABLE sources; DROP TABLE source_state; DROP TABLE source_items; DROP TABLE fetch_receipts; " +
                     "DROP TABLE retrieval_cache; DROP TABLE retrieval_health; " : "") +
                     (version < 5 ? "DROP TABLE operations; DROP TABLE blobs; DROP TABLE blob_refs; DROP TABLE budget_limits; DROP TABLE budget_reservations; " +

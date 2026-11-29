@@ -32,6 +32,7 @@
     <!-- PiSharp Desktop's panels (decision 0019): the diff view and the terminal's WebView2 host. -->
     <PiSharpAvalonEditVersion>[6.3.1.120]</PiSharpAvalonEditVersion>
     <PiSharpWebView2Version>[1.0.4314.35]</PiSharpWebView2Version>
+    <PiSharpCronosVersion>[0.13.0]</PiSharpCronosVersion>
     <PiSharpExtensionsAIAbstractionsVersion>10.11.1</PiSharpExtensionsAIAbstractionsVersion>
     <PiSharpDependencyInjectionAbstractionsVersion>10.0.0</PiSharpDependencyInjectionAbstractionsVersion>
   </PropertyGroup>

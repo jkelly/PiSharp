@@ -2,13 +2,17 @@
   <!-- Decision 0008 (PiSharp-only, branch feature/durable-network): hosts many durable sessions in one process, for the device server and the
        web hub. It references the durable libraries only: no ASP.NET Core and not PiSharp.Cli, whose settings, models and registry a host passes
        in. Not packed until the owner decides a release; every public type is [Experimental("PISHARP_DURABLE001")]. The catalog uses
-       Microsoft.Data.Sqlite through PiSharp.Durable.Sqlite's exact pins. -->
+       Microsoft.Data.Sqlite through PiSharp.Durable.Sqlite's exact pins. Decision 0019: Agent Tasks (Tasks/) read cron expressions with Cronos,
+       pinned exactly. -->
   <PropertyGroup>
     <NoWarn>$(NoWarn);PISHARP_DURABLE001</NoWarn>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="PiSharp.Durable.Hosting.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Cronos" Version="$(PiSharpCronosVersion)" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../PiSharp.Durable/PiSharp.Durable.csproj" />

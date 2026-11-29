@@ -46,8 +46,19 @@ The owner chose (2026-11-28):
    - Each task also sets an overlap policy, a missed-run policy, a timeout and a budget cap.
    - Chains pass `{{previous.*}}` values to the next task.
    - The routes, the host process and its `/v1/desk` API are specified in [docs/desktop-host-api.md](../desktop-host-api.md).
+   - Built (P3–P5):
+     - Tasks and runs live in catalog version 8 (`agent_tasks`, `agent_task_runs`, and a task scope on `trigger_credentials`).
+     - A run's id is derived from what admitted it (the slot, the change or commit a trigger saw, the webhook's Idempotency-Key or the
+       upstream run), so the run row is its receipt. The run's session uses the run id as its `SpawnKey`, and its message or job uses it
+       as its request id, so repeating any step after a crash is safe.
+     - Cron schedules use Cronos (MIT) with a time zone. A time in a DST gap runs at the end of the gap, and a time that happens twice
+       runs once.
+     - File-change triggers use a FileSystemWatcher with a debounce. The next pass compares file write times and sizes with the last ones
+       it saw, so a change made while the device was off fires on start. Git-commit triggers read loose refs and packed-refs, with
+       `git rev-parse` as the fallback.
+     - The host enforces the approval policy and the budget cap; Hosting stores and exposes them.
 
 ## Not done yet
 
-- P3 onward: Agent Tasks, triggers, the task API, client and CLI, the desktop host, and the WPF app (shell, threads, diff, terminal, git, tasks UI, packaging and CI).
+- The desktop host and the WPF app (shell, threads, diff, terminal, git, tasks UI, packaging and CI).
 - Renaming the moved namespaces to `PiSharp.Agents.Workbench.*`.

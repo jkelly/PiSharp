@@ -49,10 +49,11 @@ internal static partial class Program
         public HttpClient Raw { get; } = new() { Timeout = TimeSpan.FromSeconds(60) };
 
         public static async Task<TestServer> StartAsync(string name, string deviceName = "test-box", FauxDurableModels? models = null,
-            RetrievalOptions? retrieval = null)
+            RetrievalOptions? retrieval = null, Func<DurableDeviceOptions, DurableDeviceOptions>? configure = null)
         {
             var server = new TestServer(Temp(name));
-            server.Host = await DurableDeviceHost.OpenAsync(DeviceOptions(server.Data, server.Work, deviceName, models, retrieval));
+            var options = DeviceOptions(server.Data, server.Work, deviceName, models, retrieval);
+            server.Host = await DurableDeviceHost.OpenAsync(configure?.Invoke(options) ?? options);
             server.App = DurableDeviceServer.Build(server.Host, new DurableDeviceServerOptions { Token = server.Token }, "http://127.0.0.1:0");
             await server.App.StartAsync();
             var address = server.App.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();

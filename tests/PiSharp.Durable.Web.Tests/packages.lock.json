@@ -20,6 +20,11 @@
           "AngleSharp": "[1.5.0, 2.0.0)"
         }
       },
+      "Cronos": {
+        "type": "Transitive",
+        "resolved": "0.13.0",
+        "contentHash": "Nkve+Yi0+ol3ntSBRHeW0ka9cJQ8vndSUvvkXqF9LVqwpoqWueyxu/HS275r98RDOmF7/mzRnZW5XXUBXob+TA=="
+      },
       "HtmlSanitizer": {
         "type": "Transitive",
         "resolved": "9.1.973",
@@ -125,6 +130,7 @@
       "pisharp.durable.hosting": {
         "type": "Project",
         "dependencies": {
+          "Cronos": "[0.13.0, 0.13.0]",
           "PiSharp.Durable": "[1.5.0.1, )",
           "PiSharp.Durable.Sqlite": "[1.5.0.1, )",
           "PiSharp.Durable.Tools": "[1.5.0.1, )"
