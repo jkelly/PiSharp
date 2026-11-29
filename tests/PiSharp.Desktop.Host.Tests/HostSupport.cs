@@ -36,16 +36,17 @@ internal static partial class Program
         public string Log { get { lock (log) return log.ToString(); } }
 
         /// <summary>A host on <c>&lt;temp&gt;/data</c>; the folder goes when it is disposed.</summary>
-        public static Task<HostApp> StartAsync(string name, IReadOnlyList<string>? extra = null)
+        public static Task<HostApp> StartAsync(string name, IReadOnlyList<string>? extra = null, IReadOnlyDictionary<string, string>? environment = null)
         {
             var root = Temp(name);
-            return LaunchAsync(root, Path.Join(root, "data"), extra ?? [], ownsRoot: true);
+            return LaunchAsync(root, Path.Join(root, "data"), extra ?? [], ownsRoot: true, environment);
         }
 
-        public static async Task<HostApp> LaunchAsync(string root, string data, IReadOnlyList<string> extra, bool ownsRoot)
+        public static async Task<HostApp> LaunchAsync(string root, string data, IReadOnlyList<string> extra, bool ownsRoot,
+            IReadOnlyDictionary<string, string>? environment = null)
         {
             var log = new StringBuilder();
-            var process = Process.Start(StartInfo(data, extra))!;
+            var process = Process.Start(StartInfo(data, extra, environment))!;
             process.OutputDataReceived += (_, e) => { lock (log) log.AppendLine(e.Data); };
             process.ErrorDataReceived += (_, e) => { lock (log) log.AppendLine(e.Data); };
             process.BeginOutputReadLine();
@@ -78,7 +79,7 @@ internal static partial class Program
             return app;
         }
 
-        public static ProcessStartInfo StartInfo(string data, IReadOnlyList<string> extra)
+        public static ProcessStartInfo StartInfo(string data, IReadOnlyList<string> extra, IReadOnlyDictionary<string, string>? environment = null)
         {
             var info = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
             info.ArgumentList.Add(HostDll());
@@ -93,6 +94,7 @@ internal static partial class Program
                     name.Equals("ASPNETCORE_ENVIRONMENT", StringComparison.OrdinalIgnoreCase) || name.Equals("DOTNET_ENVIRONMENT", StringComparison.OrdinalIgnoreCase))
                     info.Environment.Remove(name);
             info.Environment["PISHARP_DESKTOP_AUTOSTART_KEY"] = AutostartKey;
+            foreach (var (name, value) in environment ?? new Dictionary<string, string>()) info.Environment[name] = value;
             return info;
         }
 
@@ -104,10 +106,11 @@ internal static partial class Program
         }
 
         public async Task<(int Status, JsonNode? Body, string Text)> SendAsync(HttpMethod method, string path, JsonNode? body = null, bool auth = true,
-            string? token = null)
+            string? token = null, IReadOnlyDictionary<string, string>? headers = null)
         {
             using var request = new HttpRequestMessage(method, new Uri(Base, path));
             if (body is not null) request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+            foreach (var (name, value) in headers ?? new Dictionary<string, string>()) request.Headers.TryAddWithoutValidation(name, value);
             // Without auth the call goes through a client of its own, which sends no token (or only the given one).
             if (!auth && token is not null) request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
             using var client = auth ? null : new HttpClient { Timeout = TimeSpan.FromSeconds(60) };

@@ -1,6 +1,7 @@
 // Decision 0019 (docs/desktop-host-api.md, section 1): the host's command line. --data <dir> (default PISHARP_DESKTOP_DATA, else
 // %LOCALAPPDATA%\PiSharpDesktop), --port <n> (default 4795; 0 picks a free port), --faux (faux models only, no provider code),
-// --no-autostart (don't write the HKCU Run entry) and --exit-when-parent-exits <pid> (tests). Anything else is refused, so a typo never
+// --faux-metered (--faux whose answers report usage at the Workbench FauxPricing list price, for task budgets in tests), --no-autostart
+// (don't write the HKCU Run entry) and --exit-when-parent-exits <pid> (tests). Anything else is refused, so a typo never
 // starts a host on the wrong folder or port.
 using System.Globalization;
 
@@ -27,6 +28,9 @@ internal sealed record HostArguments
     /// <summary>Faux models only.</summary>
     public bool Faux { get; init; }
 
+    /// <summary>Faux models whose answers report usage at a list price (implies <see cref="Faux"/>).</summary>
+    public bool FauxMetered { get; init; }
+
     /// <summary>Don't write the HKCU Run entry at start.</summary>
     public bool NoAutostart { get; init; }
 
@@ -34,7 +38,7 @@ internal sealed record HostArguments
     public int? ParentProcessId { get; init; }
 
     /// <summary>The usage line.</summary>
-    public const string Usage = "Usage: PiSharp.Desktop.Host [--data <dir>] [--port <n>] [--faux] [--no-autostart] [--exit-when-parent-exits <pid>]";
+    public const string Usage = "Usage: PiSharp.Desktop.Host [--data <dir>] [--port <n>] [--faux] [--faux-metered] [--no-autostart] [--exit-when-parent-exits <pid>]";
 
     /// <summary>Reads <paramref name="args"/>.</summary>
     /// <exception cref="ArgumentException">An unknown argument or a missing or bad value.</exception>
@@ -44,6 +48,7 @@ internal sealed record HostArguments
         string? data = null;
         var port = DefaultPort;
         var faux = false;
+        var metered = false;
         var noAutostart = false;
         int? parent = null;
         for (var index = 0; index < args.Count; index++)
@@ -60,6 +65,7 @@ internal sealed record HostArguments
                         ? number : throw new ArgumentException($"--port takes 0 to 65535, not {text}.");
                     break;
                 case "--faux": faux = true; break;
+                case "--faux-metered": faux = true; metered = true; break;
                 case "--no-autostart": noAutostart = true; break;
                 case "--exit-when-parent-exits":
                     var pid = Value();
@@ -78,6 +84,7 @@ internal sealed record HostArguments
             DataDirectory = Path.GetFullPath(chosen),
             Port = port,
             Faux = faux,
+            FauxMetered = metered,
             NoAutostart = noAutostart,
             ParentProcessId = parent,
         };

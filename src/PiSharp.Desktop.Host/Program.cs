@@ -181,7 +181,8 @@ internal static class HostProgram
         if (arguments.Faux)
         {
             services.AddSingleton(_ => FauxModelCatalog.CreateModels());
-            services.AddSingleton<IDurableModels>(provider => provider.GetRequiredService<FauxDurableModels>());
+            services.AddSingleton<IDurableModels>(provider => arguments.FauxMetered
+                ? new MeteredFauxDurableModels(provider.GetRequiredService<FauxDurableModels>()) : provider.GetRequiredService<FauxDurableModels>());
             services.AddSingleton<IModelCatalog, FauxModelCatalog>();
         }
         else

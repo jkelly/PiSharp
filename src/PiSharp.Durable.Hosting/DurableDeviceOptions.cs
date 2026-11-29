@@ -109,6 +109,14 @@ public sealed record DurableDeviceOptions
     /// <see cref="OnReport"/>.</summary>
     public Action<AgentTaskRun>? OnTaskRunChanged { get; init; }
 
+    /// <summary>Whether the host stops a running task run, and why (for example its budget is spent): a non-empty answer aborts the run, as a
+    /// timeout does, and fails it with that error before its answer is read. Keep it cheap: it is called on every check of a running run.</summary>
+    public Func<AgentTaskRun, string?>? TaskRunStop { get; init; }
+
+    /// <summary>What a task run cost in US dollars when the host knows (its <c>costUsd</c>), read as a started run ends; null keeps the run's
+    /// stored cost. A throw is reported through <see cref="OnReport"/>.</summary>
+    public Func<AgentTaskRun, double?>? TaskRunCost { get; init; }
+
     /// <summary>Where the <c>system-prompts</c> extension finds its prompt files (<c>*.md</c>); null is <c>prompts</c> under the data
     /// directory.</summary>
     public string? PromptsDirectory { get; init; }
