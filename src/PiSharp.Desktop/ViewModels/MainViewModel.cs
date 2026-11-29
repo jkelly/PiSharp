@@ -1,7 +1,8 @@
 // Decision 0019 (PiSharp Desktop): the main window. It connects to the host (HostConnection), loads projects, threads, approvals, models and
 // status from /v1/desk, then follows /v1/desk/events (one snapshot of each on connect, then changes) and keeps the sidebar, the open thread,
 // the Inbox and the title bar's host pill current. A new approval raises a notification. Pages are view models (Welcome, Thread, Tasks, Runs,
-// Inbox, Settings) shown through DataTemplates; dialogs and the command palette are overlays.
+// Inbox, Settings) shown through DataTemplates; dialogs and the command palette are overlays. mcp and 	ools events (decision 0020)
+// refresh Settings › Tools & MCP and the open thread's Tools chip.
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text.Json.Nodes;
@@ -203,6 +204,14 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
                     break;
                 case "tasks":
                     _ = OnTasksChangedAsync(DeskJson.Read<DeskTaskChange>(evt.Data) ?? new DeskTaskChange());
+                    break;
+                case "mcp":
+                    var change = DeskJson.Read<McpChange>(evt.Data) ?? new McpChange();
+                    if (CurrentPage is SettingsViewModel settings) _ = settings.ToolsPage.OnMcpChangedAsync(change);
+                    if (CurrentThread is { } thread) _ = thread.Tools.OnMcpChangedAsync();
+                    break;
+                case "tools":
+                    if (CurrentPage is SettingsViewModel page) _ = page.ToolsPage.OnToolsChangedAsync();
                     break;
             }
         }
@@ -418,7 +427,8 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
         {
             Theme = name;
             applyTheme(name);
-        });
+        }, Projects);
+        settings.ToolsPage.ShowDialog = Show;
         settings.HostAction += async restart =>
         {
             await StopHostAsync().ConfigureAwait(true);

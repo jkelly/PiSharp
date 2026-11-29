@@ -81,6 +81,7 @@
                         <WrapPanel>
                           <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0" />
                           <Border Style="{StaticResource Chip}" Height="20" Margin="0,0,8,0"><TextBlock Text="{Binding Tool}" FontSize="11.5" VerticalAlignment="Center" /></Border>
+                          <Border Style="{StaticResource ChipWarn}" Height="20" Margin="0,0,8,0" Visibility="{Binding IsAlwaysAsk, Converter={StaticResource Vis}}" ToolTip="This tool changes the app, so it asks in every access mode, auto included"><TextBlock Text="Always asks" FontSize="11.5" VerticalAlignment="Center" /></Border>
                           <TextBlock FontSize="12.5" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"><Run Text="{Binding Where, Mode=OneWay}" /><Run Text=" " /><Run Text="{Binding WhereName, Mode=OneWay}" Foreground="{DynamicResource Text}" /></TextBlock>
                           <Border Style="{StaticResource Chip}" Height="20" Margin="0,0,6,0" Visibility="{Binding ProjectName, Converter={StaticResource Present}}"><TextBlock Text="{Binding ProjectName}" FontSize="11.5" VerticalAlignment="Center" /></Border>
                           <Border Style="{StaticResource Chip}" Height="20" Margin="0,0,6,0" Visibility="{Binding Worktree, Converter={StaticResource Vis}}"><TextBlock Text="worktree" FontSize="11.5" VerticalAlignment="Center" /></Border>

@@ -10,6 +10,7 @@ using System.Text.Json.Nodes;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PiSharp.Desktop.Services;
+using PiSharp.Desktop.ViewModels.Tools;
 using PiSharp.Durable.Client;
 
 namespace PiSharp.Desktop.ViewModels.Threads;
@@ -34,6 +35,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
         Project = project;
         Composer = new ComposerViewModel(this, catalog, thread);
         RightPanel = new RightPanelViewModel(thread.WorktreePath ?? thread.Cwd ?? project?.Path ?? "", thread.WorktreePath is null ? null : thread.BaseBranch);
+        Tools = new ThreadToolsViewModel(services, thread.SessionId, thread.ProjectId);
     }
 
     public DeskThread Thread { get; private set; }
@@ -42,6 +44,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
     public long AgentId => Thread.AgentId;
     public ComposerViewModel Composer { get; }
     public RightPanelViewModel RightPanel { get; }
+    /// <summary>The header's Tools chip: this thread's MCP servers (decision 0020).</summary>
+    public ThreadToolsViewModel Tools { get; }
     public AgentModel Model => model;
 
     /// <summary>The transcript and its cards.</summary>
@@ -73,6 +77,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
         var token = follow.Token;
         _ = Task.Run(() => FollowAsync(token), token);
         _ = LoadPlanModeAsync(token);
+        _ = Tools.LoadAsync();
     }
 
     private async Task FollowAsync(CancellationToken cancellationToken)

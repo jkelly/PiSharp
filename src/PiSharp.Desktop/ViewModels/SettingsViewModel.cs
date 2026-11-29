@@ -1,11 +1,12 @@
 // Decision 0019 (PiSharp Desktop): Settings, as in the mockup's sections. Accounts (GET /v1/desk/accounts; add an API key, sign in to ChatGPT
 // or GitHub Copilot by browser or device code and poll the flow; remove), Defaults for new threads (kept by the app), Tools (the Workbench
 // ToolsSettings approval mode; PUT /v1/desk/settings/tools), Host (status, autostart, stop or restart), Appearance (dark or light) and
-// About. Keys are sent once and never shown or kept by the app.
+// About. Keys are sent once and never shown or kept by the app. Tools & MCP (decision 0020) is ToolsPageViewModel, loaded when it is first shown.
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PiSharp.Desktop.Services;
+using PiSharp.Desktop.ViewModels.Tools;
 using PiSharp.Durable.Client;
 
 namespace PiSharp.Desktop.ViewModels;
@@ -41,10 +42,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly Action<string> applyTheme;
     private ToolsSettings tools = new();
 
-    public SettingsViewModel(AppServices services, DeskModelCatalog catalog, Action<string> applyTheme)
+    public SettingsViewModel(AppServices services, DeskModelCatalog catalog, Action<string> applyTheme, IReadOnlyList<DeskProject>? projects = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         this.services = services;
+        ToolsPage = new ToolsPageViewModel(services, projects);
         this.applyTheme = applyTheme;
         var prefs = services.Preferences;
         DefaultPicker.Load(catalog, prefs.DefaultProvider is { } p && prefs.DefaultModel is { } m ? new ModelRef(p, m) : null);
@@ -61,7 +63,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         notifyApprovals = prefs.NotifyApprovals;
     }
 
-    public IReadOnlyList<string> Sections { get; } = ["Accounts", "Defaults", "Tools", "Host", "Appearance", "About"];
+    public IReadOnlyList<string> Sections { get; } = ["Accounts", "Defaults", "Tools", ToolsAndMcp, "Host", "Appearance", "About"];
+
+    /// <summary>The Tools &amp; MCP section's name.</summary>
+    public const string ToolsAndMcp = "Tools & MCP";
+
+    /// <summary>Settings › Tools &amp; MCP.</summary>
+    public ToolsPageViewModel ToolsPage { get; }
     public ObservableCollection<AccountRow> Accounts { get; } = [];
     public IReadOnlyList<KeyProvider> KeyProviders { get; } =
     [
@@ -153,6 +161,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     [RelayCommand] private void Show(string name) => Section = name;
+
+    partial void OnSectionChanged(string value)
+    {
+        if (value == ToolsAndMcp && !ToolsPage.Loaded) _ = ToolsPage.LoadAsync();
+    }
     [RelayCommand] private void SetTheme(string name) => Theme = name;
 
     /// <summary>Loads accounts, tools and host status.</summary>

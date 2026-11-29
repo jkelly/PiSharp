@@ -34,9 +34,12 @@ public sealed partial class ApprovalRow : TranscriptRow
         Title = approval.Tool is "bash" or "powershell" or "shell" ? "Allow this command?" : $"Allow {approval.Tool}?";
         Detail = Describe(approval);
         AlwaysLabel = AlwaysText(approval);
+        IsAlwaysAsk = DeskToolCatalog.AlwaysAsks(approval.Tool);
     }
 
     public DeskApproval Approval { get; }
+    /// <summary>A tool that changes the app: it asks in every access mode (decision 0020), so the card says so.</summary>
+    public bool IsAlwaysAsk { get; }
     public string Title { get; }
     public string Tool => Approval.Tool;
     /// <summary>The command or path, as the card's code block.</summary>

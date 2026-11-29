@@ -37,6 +37,7 @@ public sealed partial class InboxApprovalViewModel : ObservableObject
         Title = approval.Tool is "bash" or "powershell" or "shell" ? "Allow this command?" : $"Allow {approval.Tool}?";
         Detail = ApprovalRow.Describe(approval);
         AlwaysLabel = ApprovalRow.AlwaysText(approval);
+        IsAlwaysAsk = DeskToolCatalog.AlwaysAsks(approval.Tool);
         Waiting = $"waiting {Ago(approval.CreatedAt, now)} · {TaskApi.Clock((long)approval.CreatedAt)}";
         if (run is not null)
             RunLine = $"Started {(run.StartedAt is { } started ? TaskApi.Clock(started) : "—")} by {TaskApi.ReasonText(run.Reason).ToLowerInvariant()} · the run is paused until you answer";
@@ -53,6 +54,8 @@ public sealed partial class InboxApprovalViewModel : ObservableObject
     public string ModelName { get; }
     public string Detail { get; }
     public string AlwaysLabel { get; }
+    /// <summary>A tool that changes the app: it asks in every access mode (decision 0020).</summary>
+    public bool IsAlwaysAsk { get; }
     public string Waiting { get; }
     public string? RunLine { get; }
     public string OpenLabel => IsTaskRun ? "Open run" : "Open thread";

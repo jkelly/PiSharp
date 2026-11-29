@@ -15,7 +15,7 @@ namespace PiSharp.Desktop.Services;
 public sealed record DeskEvent(string Type, JsonNode? Data);
 
 /// <summary>The host's <c>/v1/desk</c> API.</summary>
-public sealed class DeskClient : IDisposable
+public sealed partial class DeskClient : IDisposable
 {
     private readonly DurableDeviceClient device;
     private readonly HttpClient stream;
