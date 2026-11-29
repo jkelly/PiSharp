@@ -1,6 +1,6 @@
 # PiSharp Desktop: a Windows agent workbench and scheduled Agent Tasks on Pi Durable
 
-Status: plan approved by the project owner on 2026-11-28; mockups (phase P1) approved on 2026-11-28; phase P2 in progress on branch `feature/desktop`. Nothing is packed or released. The plan, its status and the mockups are kept outside the repository, in the owner's planning folder (`PiSharp Desktop\PLAN.md`, `Mockups\`).
+Status: plan approved by the project owner on 2026-11-28; mockups (phase P1) approved on 2026-11-28; phases P2–P9 built on branch `feature/desktop` on 2026-11-28 (local commits, not pushed or merged), with a real-model check of threads and every task trigger. Nothing is packed or released. The plan, its status and the mockups are kept outside the repository, in the owner's planning folder (`PiSharp Desktop\PLAN.md`, `Mockups\`).
 
 ## Context
 
