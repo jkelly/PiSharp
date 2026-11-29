@@ -115,7 +115,7 @@
           <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="6">
             <StackPanel>
               <Button Style="{StaticResource NavLink}" Command="{Binding NavigateCommand}" CommandParameter="tasks"
-                      Tag="{Binding ActiveNav, Converter={StaticResource Eq}, ConverterParameter=tasks}">
+                      Tag="{Binding ActiveNav, Converter={StaticResource Active}, ConverterParameter=tasks}">
                 <DockPanel>
                   <TextBlock Text="&#xE823;" Style="{StaticResource Icon}" Width="16" Margin="0,0,10,0" />
                   <Border Style="{StaticResource Count}" DockPanel.Dock="Right" Visibility="{Binding TasksCount, Converter={StaticResource Present}}">
@@ -124,13 +124,15 @@
                   <TextBlock Text="Tasks" VerticalAlignment="Center" />
                 </DockPanel>
               </Button>
-              <Button Style="{StaticResource NavLink}" Command="{Binding NavigateCommand}" CommandParameter="runs">
+              <Button Style="{StaticResource NavLink}" Command="{Binding NavigateCommand}" CommandParameter="runs"
+                      Tag="{Binding ActiveNav, Converter={StaticResource Active}, ConverterParameter=runs}">
                 <DockPanel>
                   <TextBlock Text="&#xE9D5;" Style="{StaticResource Icon}" Width="16" Margin="0,0,10,0" />
                   <TextBlock Text="Runs" VerticalAlignment="Center" />
                 </DockPanel>
               </Button>
-              <Button Style="{StaticResource NavLink}" Command="{Binding NavigateCommand}" CommandParameter="inbox">
+              <Button Style="{StaticResource NavLink}" Command="{Binding NavigateCommand}" CommandParameter="inbox"
+                      Tag="{Binding ActiveNav, Converter={StaticResource Active}, ConverterParameter=inbox}">
                 <DockPanel>
                   <TextBlock Text="&#xE715;" Style="{StaticResource Icon}" Width="16" Margin="0,0,10,0" />
                   <Border Style="{StaticResource CountWarn}" DockPanel.Dock="Right" Visibility="{Binding InboxCount, Converter={StaticResource Present}}">
@@ -139,7 +141,8 @@
                   <TextBlock Text="Inbox" VerticalAlignment="Center" />
                 </DockPanel>
               </Button>
-              <Button Style="{StaticResource NavLink}" Command="{Binding NavigateCommand}" CommandParameter="settings">
+              <Button Style="{StaticResource NavLink}" Command="{Binding NavigateCommand}" CommandParameter="settings"
+                      Tag="{Binding ActiveNav, Converter={StaticResource Active}, ConverterParameter=settings}">
                 <DockPanel>
                   <TextBlock Text="&#xE713;" Style="{StaticResource Icon}" Width="16" Margin="0,0,10,0" />
                   <TextBlock Text="Settings" VerticalAlignment="Center" />

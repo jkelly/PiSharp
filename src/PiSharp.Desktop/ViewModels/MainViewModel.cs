@@ -26,6 +26,7 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
     private readonly AppServices services;
     private readonly Action<string> applyTheme;
     private readonly HashSet<string> seenApprovals = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> notifiedRuns = new(StringComparer.Ordinal);
     private CancellationTokenSource? events;
     private bool approvalsSeeded;
 
@@ -150,10 +151,10 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
     {
         try
         {
-            var tasks = await services.Host.Tasks.TasksAsync().ConfigureAwait(true);
+            var tasks = await services.Host.Tasks.ListAsync().ConfigureAwait(true);
             TasksCount = tasks.Count(task => task.Enabled);
             var next = tasks.Where(task => task.Enabled && task.NextAt > 0).OrderBy(task => task.NextAt).FirstOrDefault();
-            NextTaskText = next is null ? null : $"Next task: {next.Name} at {TaskApi.Time(next.NextAt)}";
+            NextTaskText = next is null ? null : $"Next task: {next.Name} at {TaskApi.Day(next.NextAt, DateTimeOffset.Now)}";
         }
         catch (DurableApiException) { TasksCount = 0; }
     }
@@ -201,13 +202,53 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
                     Status = DeskJson.Read<DeskStatus>(evt.Data);
                     break;
                 case "tasks":
-                    _ = LoadTaskCountAsync();
-                    if (CurrentPage is TasksViewModel tasks) _ = tasks.LoadAsync();
-                    if (CurrentPage is RunsViewModel runs) _ = runs.LoadAsync();
+                    _ = OnTasksChangedAsync(DeskJson.Read<DeskTaskChange>(evt.Data) ?? new DeskTaskChange());
                     break;
             }
         }
         catch (System.Text.Json.JsonException failure) { Error = "The host sent an event the app cannot read: " + failure.Message; }
+    }
+
+    /// <summary>A <c>tasks</c> event: refreshes what it names on the open page, and raises a notification when a run starts waiting or fails.</summary>
+    public async Task OnTasksChangedAsync(DeskTaskChange change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        _ = LoadTaskCountAsync();
+        try
+        {
+            switch (CurrentPage)
+            {
+                case TasksViewModel tasks: await tasks.RefreshAsync(change.TaskId).ConfigureAwait(true); break;
+                case RunsViewModel runs: await runs.RefreshRunAsync(change.RunId).ConfigureAwait(true); break;
+                case InboxViewModel inbox when change.RunId is not null: await inbox.LoadAsync().ConfigureAwait(true); break;
+            }
+            if (change.RunId is { } runId && services.Host.IsConnected)
+                NotifyRun(await services.Host.Tasks.TaskRunAsync(runId).ConfigureAwait(true));
+        }
+        catch (DurableApiException) { /* The run may be gone; the next event or load shows the truth. */ }
+        catch (HttpRequestException) { /* The event stream's health check reports a lost host. */ }
+    }
+
+    /// <summary>Shows a notification when a run is <c>waiting</c> or <c>failed</c>, once per run and status; clicking it opens the run's thread.</summary>
+    public void NotifyRun(AgentTaskRunInfo run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        if (run.Status is not ("waiting" or "failed")) return;
+        if (notifiedRuns.TryGetValue(run.Id, out var last) && last == run.Status) return;
+        notifiedRuns[run.Id] = run.Status;
+        var name = run.TaskName.Length > 0 ? run.TaskName : run.TaskId;
+        // An approval already raised its own notification for the same wait.
+        if (run.Status == "waiting" && (!services.Preferences.NotifyApprovals || Approvals.Any(approval => approval.SessionId == run.SessionId))) return;
+        var (title, text) = run.Status == "waiting"
+            ? ("Task run needs you", $"{name} is waiting for an approval or an answer.")
+            : ("Task run failed", $"{name}: {Cut(run.Error is { Length: > 0 } error ? error : "the run failed.", 140)}");
+        var session = run.SessionId;
+        services.Notifier.Notify(title, text, () =>
+        {
+            if (session is not null) OpenThread(session);
+            else ShowRuns(run.TaskId);
+            ActivateRequested?.Invoke();
+        });
     }
 
     private void SetApprovals(IReadOnlyList<DeskApproval> approvals)
@@ -258,7 +299,13 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
     {
         if (CurrentThread?.SessionId == sessionId && ActiveNav == "thread") return;
         var thread = Threads.FirstOrDefault(each => each.SessionId == sessionId);
-        if (thread is null) return;
+        if (thread is null)
+        {
+            // A task run's thread may be newer than the last threads event.
+            _ = ReloadThreadsAndOpenAsync(sessionId);
+            return;
+        }
+        if (!CanLeavePage()) return;
         CurrentThread?.Dispose();
         var view = new ThreadViewModel(services, thread, Projects.FirstOrDefault(project => project.Id == thread.ProjectId), Catalog);
         view.Deleted += deleted =>
@@ -279,9 +326,65 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
     [RelayCommand]
     private void OpenThreadRow(ThreadRowViewModel row) => OpenThread(row.SessionId);
 
+    private async Task ReloadThreadsAndOpenAsync(string sessionId)
+    {
+        if (!services.Host.IsConnected) return;
+        try
+        {
+            Threads = await services.Host.Desk.ThreadsAsync().ConfigureAwait(true);
+            Regroup();
+        }
+        catch (DurableApiException failure)
+        {
+            Error = failure.Message;
+            return;
+        }
+        if (Threads.Any(each => each.SessionId == sessionId)) OpenThread(sessionId);
+        else Error = "That thread is not on this host any more.";
+    }
+
+    /// <summary>False when the open page (the task editor) has unsaved changes the person wants to keep.</summary>
+    private bool CanLeavePage() => CurrentPage is not TaskEditorViewModel editor || editor.ConfirmLeave();
+
+    /// <summary>Opens the task editor: a new task, or <paramref name="taskId"/> read from the host.</summary>
+    public void EditTask(string? taskId) => _ = EditTaskAsync(taskId);
+
+    public async Task EditTaskAsync(string? taskId)
+    {
+        if (!services.Host.IsConnected || !CanLeavePage()) return;
+        try
+        {
+            var tasks = await services.Host.Tasks.ListAsync().ConfigureAwait(true);
+            var task = taskId is null ? null : tasks.FirstOrDefault(each => each.Id == taskId) ?? await services.Host.Tasks.GetAsync(taskId).ConfigureAwait(true);
+            ShowPage(new TaskEditorViewModel(services, this, task, tasks), "tasks");
+        }
+        catch (DurableApiException failure) { Error = failure.Message; }
+    }
+
+    public void ShowTasks() => Navigate("tasks");
+
+    public void ShowRuns(string? taskId)
+    {
+        if (!CanLeavePage()) return;
+        var runs = new RunsViewModel(services, this, taskId);
+        ShowPage(runs, "runs");
+        _ = runs.LoadAsync();
+    }
+
+    private void ShowPage(object page, string nav)
+    {
+        Overlay = null;
+        CurrentThread?.Dispose();
+        CurrentThread = null;
+        CurrentPage = page;
+        ActiveNav = nav;
+        Regroup();
+    }
+
     [RelayCommand]
     public void Navigate(string page)
     {
+        if (!CanLeavePage()) return;
         Overlay = null;
         object target = page switch
         {

@@ -28,9 +28,16 @@ public sealed class RecordingNotifier : INotifier
 {
     public List<(string Title, string Text)> Shown { get; } = [];
 
+    /// <summary>The click action of each notification in <see cref="Shown"/>.</summary>
+    public List<Action?> Clicks { get; } = [];
+
     public void Notify(string title, string text, Action? onClick = null)
     {
-        lock (Shown) Shown.Add((title, text));
+        lock (Shown)
+        {
+            Shown.Add((title, text));
+            Clicks.Add(onClick);
+        }
     }
 }
 
@@ -42,6 +49,7 @@ public interface IShell
     string? SaveFile(string suggestedName, string filter);
     void Open(string pathOrUrl);
     bool Confirm(string title, string text);
+    void Copy(string text);
 }
 
 /// <summary>A shell that picks nothing and confirms everything (tests).</summary>
@@ -52,7 +60,18 @@ public sealed class NullShell : IShell
     public IReadOnlyList<string> PickFiles() => [];
     public string? SaveFile(string suggestedName, string filter) => null;
     public void Open(string pathOrUrl) => Opened.Add(pathOrUrl);
-    public bool Confirm(string title, string text) => true;
+    public bool Confirm(string title, string text)
+    {
+        Confirmed.Add(title);
+        return Confirms;
+    }
+
+    /// <summary>What <see cref="Confirm"/> answers.</summary>
+    public bool Confirms { get; set; } = true;
+    /// <summary>The titles of the confirmations asked.</summary>
+    public List<string> Confirmed { get; } = [];
+    public List<string> Copied { get; } = [];
+    public void Copy(string text) => Copied.Add(text);
 }
 
 /// <summary>The app's own settings, in <c>desktop-app.json</c> in the data folder.</summary>

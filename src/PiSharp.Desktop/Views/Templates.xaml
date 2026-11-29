@@ -16,6 +16,7 @@
   <DataTemplate DataType="{x:Type tvm:TasksViewModel}"><tv:TasksView /></DataTemplate>
   <DataTemplate DataType="{x:Type tvm:RunsViewModel}"><tv:RunsView /></DataTemplate>
   <DataTemplate DataType="{x:Type tvm:InboxViewModel}"><tv:InboxView /></DataTemplate>
+  <DataTemplate DataType="{x:Type tvm:TaskEditorViewModel}"><tv:TaskEditorView /></DataTemplate>
 
   <!-- The right panel's placeholder until PiSharp.Desktop.Panels provides DiffPanel, TerminalPanel and GitPanel. -->
   <DataTemplate DataType="{x:Type th:PanelPlaceholder}">

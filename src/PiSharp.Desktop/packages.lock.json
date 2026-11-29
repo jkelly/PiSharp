@@ -37,6 +37,11 @@
         "resolved": "6.3.1.120",
         "contentHash": "6ASBKPzAg64BLDlFOJo4Ypr1sA/6hB5+TfHLJaZYUSTE0jgxvKlVqKeo/ISTG9qEMxu604qUu6BGugmJkfdrNw=="
       },
+      "Cronos": {
+        "type": "Transitive",
+        "resolved": "0.13.0",
+        "contentHash": "Nkve+Yi0+ol3ntSBRHeW0ka9cJQ8vndSUvvkXqF9LVqwpoqWueyxu/HS275r98RDOmF7/mzRnZW5XXUBXob+TA=="
+      },
       "HtmlSanitizer": {
         "type": "Transitive",
         "resolved": "9.1.973",
@@ -107,18 +112,18 @@
       "pisharp.agent": {
         "type": "Project",
         "dependencies": {
-          "PiSharp.AI": "[1.5.0.1, )",
-          "PiSharp.Contracts": "[1.5.0.1, )"
+          "PiSharp.AI": "[1.7.0, )",
+          "PiSharp.Contracts": "[1.7.0, )"
         }
       },
       "pisharp.agents.workbench": {
         "type": "Project",
         "dependencies": {
           "Microsoft.Data.Sqlite": "[10.0.12, 10.0.12]",
-          "PiSharp.Durable.Client": "[1.5.0.1, )",
-          "PiSharp.Durable.Hosting": "[1.5.0.1, )",
-          "PiSharp.ModelRuntime": "[1.5.0.1, )",
-          "PiSharp.Web.Common": "[1.5.0.1, )",
+          "PiSharp.Durable.Client": "[1.7.0, )",
+          "PiSharp.Durable.Hosting": "[1.7.0, )",
+          "PiSharp.ModelRuntime": "[1.7.0, )",
+          "PiSharp.Web.Common": "[1.7.0, )",
           "SQLitePCLRaw.bundle_e_sqlite3": "[2.1.12, 2.1.12]",
           "SQLitePCLRaw.core": "[2.1.12, 2.1.12]",
           "SQLitePCLRaw.lib.e_sqlite3": "[2.1.12, 2.1.12]",
@@ -128,23 +133,23 @@
       "pisharp.ai": {
         "type": "Project",
         "dependencies": {
-          "PiSharp.Contracts": "[1.5.0.1, )",
-          "PiSharp.Telemetry": "[1.5.0.1, )"
+          "PiSharp.Contracts": "[1.7.0, )",
+          "PiSharp.Telemetry": "[1.7.0, )"
         }
       },
       "pisharp.codemode": {
         "type": "Project",
         "dependencies": {
           "Jint": "[4.16.3, 4.16.3]",
-          "PiSharp.Contracts": "[1.5.0.1, )",
-          "PiSharp.Extensions.Abstractions": "[1.5.0.1, )"
+          "PiSharp.Contracts": "[1.7.0, )",
+          "PiSharp.Extensions.Abstractions": "[1.7.0, )"
         }
       },
       "pisharp.codingagent": {
         "type": "Project",
         "dependencies": {
-          "PiSharp.Agent": "[1.5.0.1, )",
-          "PiSharp.Sessions": "[1.5.0.1, )"
+          "PiSharp.Agent": "[1.7.0, )",
+          "PiSharp.Sessions": "[1.7.0, )"
         }
       },
       "pisharp.contracts": {
@@ -155,14 +160,14 @@
         "dependencies": {
           "AvalonEdit": "[6.3.1.120, 6.3.1.120]",
           "Microsoft.Web.WebView2": "[1.0.4314.35, 1.0.4314.35]",
-          "PiSharp.Agents.Workbench": "[1.5.0.1, )"
+          "PiSharp.Agents.Workbench": "[1.7.0, )"
         }
       },
       "pisharp.durable": {
         "type": "Project",
         "dependencies": {
-          "PiSharp.AI": "[1.5.0.1, )",
-          "PiSharp.Contracts": "[1.5.0.1, )"
+          "PiSharp.AI": "[1.7.0, )",
+          "PiSharp.Contracts": "[1.7.0, )"
         }
       },
       "pisharp.durable.client": {
@@ -171,16 +176,17 @@
       "pisharp.durable.hosting": {
         "type": "Project",
         "dependencies": {
-          "PiSharp.Durable": "[1.5.0.1, )",
-          "PiSharp.Durable.Sqlite": "[1.5.0.1, )",
-          "PiSharp.Durable.Tools": "[1.5.0.1, )"
+          "Cronos": "[0.13.0, 0.13.0]",
+          "PiSharp.Durable": "[1.7.0, )",
+          "PiSharp.Durable.Sqlite": "[1.7.0, )",
+          "PiSharp.Durable.Tools": "[1.7.0, )"
         }
       },
       "pisharp.durable.sqlite": {
         "type": "Project",
         "dependencies": {
           "Microsoft.Data.Sqlite": "[10.0.12, 10.0.12]",
-          "PiSharp.Durable": "[1.5.0.1, )",
+          "PiSharp.Durable": "[1.7.0, )",
           "SQLitePCLRaw.bundle_e_sqlite3": "[2.1.12, 2.1.12]",
           "SQLitePCLRaw.core": "[2.1.12, 2.1.12]",
           "SQLitePCLRaw.lib.e_sqlite3": "[2.1.12, 2.1.12]",
@@ -190,52 +196,52 @@
       "pisharp.durable.tools": {
         "type": "Project",
         "dependencies": {
-          "PiSharp.Codemode": "[1.5.0.1, )",
-          "PiSharp.Durable": "[1.5.0.1, )",
-          "PiSharp.Tools": "[1.5.0.1, )"
+          "PiSharp.Codemode": "[1.7.0, )",
+          "PiSharp.Durable": "[1.7.0, )",
+          "PiSharp.Tools": "[1.7.0, )"
         }
       },
       "pisharp.extensions.abstractions": {
         "type": "Project",
         "dependencies": {
-          "PiSharp.Contracts": "[1.5.0.1, )"
+          "PiSharp.Contracts": "[1.7.0, )"
         }
       },
       "pisharp.extensions.agent": {
         "type": "Project",
         "dependencies": {
-          "PiSharp.Agent": "[1.5.0.1, )",
-          "PiSharp.Extensions.Runtime": "[1.5.0.1, )"
+          "PiSharp.Agent": "[1.7.0, )",
+          "PiSharp.Extensions.Runtime": "[1.7.0, )"
         }
       },
       "pisharp.extensions.runtime": {
         "type": "Project",
         "dependencies": {
-          "PiSharp.Extensions.Abstractions": "[1.5.0.1, )"
+          "PiSharp.Extensions.Abstractions": "[1.7.0, )"
         }
       },
       "pisharp.modelruntime": {
         "type": "Project",
         "dependencies": {
-          "PiSharp.CodingAgent": "[1.5.0.1, )",
-          "PiSharp.Extensions.Agent": "[1.5.0.1, )",
-          "PiSharp.Extensions.Runtime": "[1.5.0.1, )",
-          "PiSharp.Rpc": "[1.5.0.1, )",
-          "PiSharp.Tools": "[1.5.0.1, )"
+          "PiSharp.CodingAgent": "[1.7.0, )",
+          "PiSharp.Extensions.Agent": "[1.7.0, )",
+          "PiSharp.Extensions.Runtime": "[1.7.0, )",
+          "PiSharp.Rpc": "[1.7.0, )",
+          "PiSharp.Tools": "[1.7.0, )"
         }
       },
       "pisharp.rpc": {
         "type": "Project",
         "dependencies": {
-          "PiSharp.CodingAgent": "[1.5.0.1, )",
-          "PiSharp.Contracts": "[1.5.0.1, )",
-          "PiSharp.Extensions.Abstractions": "[1.5.0.1, )"
+          "PiSharp.CodingAgent": "[1.7.0, )",
+          "PiSharp.Contracts": "[1.7.0, )",
+          "PiSharp.Extensions.Abstractions": "[1.7.0, )"
         }
       },
       "pisharp.sessions": {
         "type": "Project",
         "dependencies": {
-          "PiSharp.Contracts": "[1.5.0.1, )"
+          "PiSharp.Contracts": "[1.7.0, )"
         }
       },
       "pisharp.telemetry": {
@@ -244,8 +250,8 @@
       "pisharp.tools": {
         "type": "Project",
         "dependencies": {
-          "PiSharp.Agent": "[1.5.0.1, )",
-          "PiSharp.Contracts": "[1.5.0.1, )"
+          "PiSharp.Agent": "[1.7.0, )",
+          "PiSharp.Contracts": "[1.7.0, )"
         }
       },
       "pisharp.web.common": {

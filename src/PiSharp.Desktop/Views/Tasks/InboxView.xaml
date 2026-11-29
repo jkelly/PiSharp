@@ -1,87 +1,265 @@
-<!-- Decision 0019 (PiSharp Desktop): the Inbox of pages/inbox.html: approvals waiting (allow once, always, deny, open), threads waiting on a
-     question, and recent failed runs. -->
+<!-- Decision 0019 (PiSharp Desktop, P8): the Inbox of pages/inbox.html: approvals (with their thread or task run) answered inline,
+     questions answered inline, recent failed runs (retry, open), and runs that finished while you were away. -->
 <UserControl x:Class="PiSharp.Desktop.Views.Tasks.InboxView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:c="clr-namespace:PiSharp.Desktop.Controls"
+             xmlns:th="clr-namespace:PiSharp.Desktop.ViewModels.Threads"
              xmlns:t="clr-namespace:PiSharp.Desktop.ViewModels.Tasks">
+  <UserControl.Resources>
+    <Style x:Key="Item" TargetType="Border" BasedOn="{StaticResource Card}">
+      <Setter Property="Padding" Value="16,14" />
+      <Setter Property="Margin" Value="0,0,0,10" />
+    </Style>
+    <Style x:Key="SectionTitle" TargetType="StackPanel">
+      <Setter Property="Orientation" Value="Horizontal" />
+      <Setter Property="Margin" Value="0,10,0,10" />
+    </Style>
+  </UserControl.Resources>
   <DockPanel>
     <Border DockPanel.Dock="Top" Height="52" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="18,0,12,0">
       <DockPanel>
-        <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" c:Ui.Glyph="&#xE72C;" Content="Refresh" Command="{Binding LoadCommand}" VerticalAlignment="Center" />
-        <TextBlock VerticalAlignment="Center" FontSize="13"><Run Text="Inbox" FontWeight="SemiBold" /><Run Text="   " /><Run Text="{Binding Count, Mode=OneWay, StringFormat='{}{0} waiting on you'}" Foreground="{DynamicResource Faint}" /></TextBlock>
+        <Border DockPanel.Dock="Right" Style="{StaticResource SegBar}" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal">
+            <RadioButton Style="{StaticResource Seg}" GroupName="InboxSection" Content="All" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=all}" />
+            <RadioButton Style="{StaticResource Seg}" GroupName="InboxSection" Content="Approvals" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=approvals}" />
+            <RadioButton Style="{StaticResource Seg}" GroupName="InboxSection" Content="Questions" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=questions}" />
+            <RadioButton Style="{StaticResource Seg}" GroupName="InboxSection" Content="Failures" IsChecked="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=failures}" />
+          </StackPanel>
+        </Border>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock Text="Inbox" Style="{StaticResource H1}" FontSize="13.5" />
+          <Border Style="{StaticResource ChipWarn}" Height="22" Margin="10,0,0,0" Visibility="{Binding Count, Converter={StaticResource Present}}">
+            <StackPanel Orientation="Horizontal">
+              <Ellipse Width="6" Height="6" Fill="{DynamicResource Warn}" Margin="0,0,6,0" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding CountText}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
       </DockPanel>
     </Border>
-    <TextBlock DockPanel.Dock="Top" Text="{Binding Error}" Foreground="{DynamicResource Danger}" Margin="18,10,18,0" TextWrapping="Wrap" Visibility="{Binding Error, Converter={StaticResource Present}}" />
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-      <StackPanel Margin="18,14,18,32" MaxWidth="860" HorizontalAlignment="Left">
-        <Border Style="{StaticResource Card}" Padding="24" Margin="0,0,0,18" Visibility="{Binding Count, Converter={StaticResource Present}, ConverterParameter=not}">
+      <StackPanel Margin="28,22,28,40" MaxWidth="900">
+        <TextBlock Text="Inbox" Style="{StaticResource H2}" />
+        <TextBlock Text="Approvals, questions and results from threads and task runs. The host keeps them waiting until you answer, even with the window closed."
+                   Style="{StaticResource MutedText}" Margin="0,4,0,8" />
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" Margin="0,0,0,10" TextWrapping="Wrap" Visibility="{Binding Error, Converter={StaticResource Present}}" />
+
+        <Border Style="{StaticResource Card}" Padding="24,32" Margin="0,10,0,0" Visibility="{Binding Nothing, Converter={StaticResource Vis}}">
           <StackPanel HorizontalAlignment="Center">
-            <TextBlock Text="&#xE73E;" Style="{StaticResource Icon}" FontSize="24" HorizontalAlignment="Center" Foreground="{DynamicResource Ok}" />
-            <TextBlock Text="Nothing waiting on you" Style="{StaticResource H3}" HorizontalAlignment="Center" Margin="0,10,0,0" />
+            <TextBlock Text="&#xE73E;" Style="{StaticResource Icon}" FontSize="26" HorizontalAlignment="Center" Foreground="{DynamicResource Ok}" />
+            <TextBlock Text="Nothing needs you" Style="{StaticResource H3}" HorizontalAlignment="Center" Margin="0,10,0,4" />
+            <TextBlock Text="Approvals and questions from threads and task runs show up here." Style="{StaticResource MutedText}" TextAlignment="Center" />
           </StackPanel>
         </Border>
 
-        <TextBlock Text="APPROVALS" Style="{StaticResource Label}" Visibility="{Binding Approvals.Count, Converter={StaticResource Present}}" />
-        <ItemsControl ItemsSource="{Binding Approvals}" Focusable="False" Margin="0,0,0,18">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate DataType="{x:Type t:InboxApprovalViewModel}">
-              <Border Style="{StaticResource Card}" BorderBrush="{DynamicResource WarnBorder}" Padding="16,12" Margin="0,0,0,10">
-                <StackPanel>
+        <!-- Needs you -->
+        <StackPanel Visibility="{Binding NeedsYou, Converter={StaticResource Vis}}">
+          <StackPanel Style="{StaticResource SectionTitle}">
+            <Ellipse Width="7" Height="7" Fill="{DynamicResource Warn}" Margin="0,0,8,0" VerticalAlignment="Center" />
+            <TextBlock Text="Needs you" FontWeight="SemiBold" FontSize="13" />
+            <TextBlock Text="{Binding Count, StringFormat=' ({0})'}" Foreground="{DynamicResource Faint}" FontSize="13" />
+          </StackPanel>
+
+          <ItemsControl ItemsSource="{Binding Approvals}" Focusable="False">
+            <ItemsControl.Style>
+              <Style TargetType="ItemsControl">
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding Section}" Value="questions"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                  <DataTrigger Binding="{Binding Section}" Value="failures"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </ItemsControl.Style>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type t:InboxApprovalViewModel}">
+                <Border Style="{StaticResource Item}">
                   <DockPanel>
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding Waiting}" Style="{StaticResource FaintText}" FontSize="12" />
-                    <TextBlock FontSize="13"><Run Text="{Binding Tool, Mode=OneWay}" FontWeight="SemiBold" /><Run Text=" " /><Run Text="{Binding Where, Mode=OneWay}" Foreground="{DynamicResource Muted}" /></TextBlock>
+                    <TextBlock DockPanel.Dock="Left" Text="&#xE83D;" Style="{StaticResource Icon}" Foreground="{DynamicResource Warn}" VerticalAlignment="Top" Margin="0,2,12,0" />
+                    <StackPanel>
+                      <DockPanel Margin="0,0,0,4">
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Waiting}" Style="{StaticResource FaintText}" VerticalAlignment="Center" />
+                        <WrapPanel>
+                          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0" />
+                          <Border Style="{StaticResource Chip}" Height="20" Margin="0,0,8,0"><TextBlock Text="{Binding Tool}" FontSize="11.5" VerticalAlignment="Center" /></Border>
+                          <TextBlock FontSize="12.5" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"><Run Text="{Binding Where, Mode=OneWay}" /><Run Text=" " /><Run Text="{Binding WhereName, Mode=OneWay}" Foreground="{DynamicResource Text}" /></TextBlock>
+                          <Border Style="{StaticResource Chip}" Height="20" Margin="0,0,6,0" Visibility="{Binding ProjectName, Converter={StaticResource Present}}"><TextBlock Text="{Binding ProjectName}" FontSize="11.5" VerticalAlignment="Center" /></Border>
+                          <Border Style="{StaticResource Chip}" Height="20" Margin="0,0,6,0" Visibility="{Binding Worktree, Converter={StaticResource Vis}}"><TextBlock Text="worktree" FontSize="11.5" VerticalAlignment="Center" /></Border>
+                          <Border Style="{StaticResource Chip}" Height="20" Visibility="{Binding ModelName, Converter={StaticResource Present}}"><TextBlock Text="{Binding ModelName}" FontSize="11.5" VerticalAlignment="Center" /></Border>
+                        </WrapPanel>
+                      </DockPanel>
+                      <TextBlock Text="{Binding RunLine}" Style="{StaticResource FaintText}" Margin="0,0,0,6" Visibility="{Binding RunLine, Converter={StaticResource Present}}" />
+                      <Border Style="{StaticResource CodeBox}" Margin="0,4,0,10">
+                        <TextBox Template="{StaticResource PlainText}" IsReadOnly="True" Text="{Binding Detail, Mode=OneWay}" FontFamily="{StaticResource FontMono}" FontSize="12.5"
+                                 FontWeight="SemiBold" Foreground="{DynamicResource Text}" Background="Transparent" BorderThickness="0" TextWrapping="Wrap" />
+                      </Border>
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" c:Ui.Glyph="&#xE8A7;" Content="{Binding OpenLabel}" Command="{Binding OpenCommand}" />
+                        <StackPanel Orientation="Horizontal" Visibility="{Binding Resolved, Converter={StaticResource Present}, ConverterParameter=not}">
+                          <Button Style="{StaticResource BtnSmPrimary}" Content="Allow once" Command="{Binding AllowOnceCommand}" Margin="0,0,6,0" />
+                          <Button Style="{StaticResource BtnSm}" Content="Always allow" ToolTip="{Binding AlwaysLabel}" Command="{Binding AllowAlwaysCommand}" Margin="0,0,6,0" />
+                          <Button Style="{StaticResource BtnSmDanger}" Content="Deny" Command="{Binding DenyCommand}" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding Resolved}" Foreground="{DynamicResource Ok}" FontSize="12.5" VerticalAlignment="Center" Visibility="{Binding Resolved, Converter={StaticResource Present}}" />
+                      </DockPanel>
+                      <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12" Margin="0,6,0,0" Visibility="{Binding Error, Converter={StaticResource Present}}" />
+                    </StackPanel>
                   </DockPanel>
-                  <Border Style="{StaticResource CodeBox}" Margin="0,8,0,10">
-                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Mono}" FontSize="12" TextWrapping="Wrap" />
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <ItemsControl ItemsSource="{Binding Questions}" Focusable="False">
+            <ItemsControl.Style>
+              <Style TargetType="ItemsControl">
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding Section}" Value="approvals"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                  <DataTrigger Binding="{Binding Section}" Value="failures"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </ItemsControl.Style>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type t:InboxQuestionViewModel}">
+                <Border Style="{StaticResource Item}">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Left" Text="&#xE897;" Style="{StaticResource Icon}" Foreground="{DynamicResource Info}" VerticalAlignment="Top" Margin="0,2,12,0" />
+                    <StackPanel>
+                      <DockPanel Margin="0,0,0,8">
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding When}" Style="{StaticResource FaintText}" VerticalAlignment="Center" />
+                        <WrapPanel>
+                          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0" />
+                          <TextBlock FontSize="12.5" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"><Run Text="{Binding Where, Mode=OneWay}" /><Run Text=" " /><Run Text="{Binding ThreadName, Mode=OneWay}" Foreground="{DynamicResource Text}" /></TextBlock>
+                          <Border Style="{StaticResource Chip}" Height="20" Visibility="{Binding ProjectName, Converter={StaticResource Present}}"><TextBlock Text="{Binding ProjectName}" FontSize="11.5" VerticalAlignment="Center" /></Border>
+                        </WrapPanel>
+                      </DockPanel>
+                      <!-- The question form (CardRows' QuestionRow). -->
+                      <ContentControl Content="{Binding Card}" Focusable="False" Visibility="{Binding Resolved, Converter={StaticResource Present}, ConverterParameter=not}">
+                        <ContentControl.ContentTemplate>
+                          <DataTemplate DataType="{x:Type th:QuestionRow}">
+                            <StackPanel>
+                              <ItemsControl ItemsSource="{Binding Questions}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate DataType="{x:Type th:QuestionItem}">
+                                    <StackPanel Margin="0,0,0,8">
+                                      <TextBlock Text="{Binding Question}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                      <ItemsControl ItemsSource="{Binding Options}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                          <DataTemplate DataType="{x:Type th:QuestionOption}">
+                                            <ToggleButton Style="{StaticResource Option}" IsChecked="{Binding IsSelected, Mode=OneWay}" Margin="0,0,0,6"
+                                                          Command="{Binding DataContext.PickCommand, RelativeSource={RelativeSource AncestorType=ItemsControl, AncestorLevel=1}}" CommandParameter="{Binding}">
+                                              <TextBlock TextWrapping="Wrap"><Run Text="{Binding Label, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Description, Mode=OneWay}" Foreground="{DynamicResource Muted}" /></TextBlock>
+                                            </ToggleButton>
+                                          </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                      </ItemsControl>
+                                      <TextBox Style="{StaticResource Input}" MinHeight="28" Padding="8,3" Text="{Binding Other, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="Or type your own answer" />
+                                    </StackPanel>
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                              <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource BtnSmPrimary}" Content="Answer" Command="{Binding AnswerCommand}" Margin="0,0,6,0" />
+                                <Button Style="{StaticResource BtnSm}" Content="Decline" Command="{Binding DeclineCommand}" />
+                              </StackPanel>
+                              <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12" Margin="0,6,0,0" Visibility="{Binding Error, Converter={StaticResource Present}}" />
+                            </StackPanel>
+                          </DataTemplate>
+                        </ContentControl.ContentTemplate>
+                      </ContentControl>
+                      <TextBlock Text="Open the thread to review it." Style="{StaticResource MutedText}" Visibility="{Binding HasCard, Converter={StaticResource Vis}, ConverterParameter=not}" />
+                      <DockPanel Margin="0,6,0,0">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" c:Ui.Glyph="&#xE8A7;" Content="Open thread" Command="{Binding OpenCommand}" />
+                        <TextBlock Text="{Binding Resolved}" Foreground="{DynamicResource Ok}" FontSize="12.5" VerticalAlignment="Center" />
+                      </DockPanel>
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+
+        <!-- Failures -->
+        <StackPanel Visibility="{Binding Failures.Count, Converter={StaticResource Present}}">
+          <StackPanel.Style>
+            <Style TargetType="StackPanel">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding Section}" Value="approvals"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                <DataTrigger Binding="{Binding Section}" Value="questions"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </StackPanel.Style>
+          <StackPanel Style="{StaticResource SectionTitle}">
+            <Ellipse Width="7" Height="7" Fill="{DynamicResource Danger}" Margin="0,0,8,0" VerticalAlignment="Center" />
+            <TextBlock Text="Recent failures" FontWeight="SemiBold" FontSize="13" />
+          </StackPanel>
+          <ItemsControl ItemsSource="{Binding Failures}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type t:RunRowViewModel}">
+                <Border Style="{StaticResource Item}">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Left" Text="&#xEA39;" Style="{StaticResource Icon}" Foreground="{DynamicResource Danger}" VerticalAlignment="Top" Margin="0,2,12,0" />
+                    <StackPanel>
+                      <DockPanel Margin="0,0,0,6">
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Started}" Style="{StaticResource FaintText}" VerticalAlignment="Center" />
+                        <WrapPanel>
+                          <TextBlock Text="{Binding TaskName}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0" />
+                          <Border Style="{StaticResource ChipDanger}" Height="20" Margin="0,0,6,0"><TextBlock Text="Failed" FontSize="11.5" VerticalAlignment="Center" /></Border>
+                          <Border Style="{StaticResource Chip}" Height="20" Margin="0,0,6,0"><TextBlock Text="{Binding Reason}" FontSize="11.5" VerticalAlignment="Center" /></Border>
+                          <Border Style="{StaticResource Chip}" Height="20" Visibility="{Binding ModelName, Converter={StaticResource Present}}"><TextBlock Text="{Binding ModelName}" FontSize="11.5" VerticalAlignment="Center" /></Border>
+                        </WrapPanel>
+                      </DockPanel>
+                      <TextBlock Text="{Binding Error}" Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,0,0,8" Visibility="{Binding Error, Converter={StaticResource Present}}" />
+                      <StackPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE72C;" Content="Retry" Margin="0,0,6,0"
+                                Command="{Binding DataContext.RetryCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                        <Button Style="{StaticResource BtnSmGhost}" c:Ui.Glyph="&#xE8A7;" Content="Open run" Visibility="{Binding HasThread, Converter={StaticResource Vis}}"
+                                Command="{Binding DataContext.OpenRunCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+
+        <!-- Finished while you were away -->
+        <StackPanel Visibility="{Binding Finished.Count, Converter={StaticResource Present}}">
+          <StackPanel.Style>
+            <Style TargetType="StackPanel">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding Section}" Value="approvals"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                <DataTrigger Binding="{Binding Section}" Value="questions"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                <DataTrigger Binding="{Binding Section}" Value="failures"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </StackPanel.Style>
+          <StackPanel Style="{StaticResource SectionTitle}">
+            <Ellipse Width="7" Height="7" Fill="{DynamicResource Ok}" Margin="0,0,8,0" VerticalAlignment="Center" />
+            <TextBlock Text="Finished while you were away" FontWeight="SemiBold" FontSize="13" />
+          </StackPanel>
+          <Border Style="{StaticResource Card}">
+            <ItemsControl ItemsSource="{Binding Finished}" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type t:RunRowViewModel}">
+                  <Border Padding="16,10" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1">
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding Started}" Style="{StaticResource FaintText}" VerticalAlignment="Center" />
+                      <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" Content="Open" Margin="0,0,10,0" Visibility="{Binding HasThread, Converter={StaticResource Vis}}"
+                              Command="{Binding DataContext.OpenRunCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                      <TextBlock DockPanel.Dock="Left" Text="&#xE73E;" Style="{StaticResource Icon}" Foreground="{DynamicResource Ok}" Margin="0,0,12,0" />
+                      <StackPanel>
+                        <TextBlock Text="{Binding TaskName}" FontWeight="SemiBold" FontSize="13" />
+                        <TextBlock Style="{StaticResource FaintText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"><Run Text="{Binding ModelName, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Duration, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Cost, Mode=OneWay}" /></TextBlock>
+                      </StackPanel>
+                    </DockPanel>
                   </Border>
-                  <StackPanel Orientation="Horizontal" Visibility="{Binding Resolved, Converter={StaticResource Present}, ConverterParameter=not}">
-                    <Button Style="{StaticResource BtnSmPrimary}" Content="Allow once" Command="{Binding AllowOnceCommand}" Margin="0,0,6,0" />
-                    <Button Style="{StaticResource BtnSm}" Content="{Binding AlwaysLabel}" Command="{Binding AllowAlwaysCommand}" Margin="0,0,6,0" />
-                    <Button Style="{StaticResource BtnSmDanger}" Content="Deny" Command="{Binding DenyCommand}" Margin="0,0,6,0" />
-                    <Button Style="{StaticResource BtnSmGhost}" Content="Open thread" Command="{Binding OpenCommand}" />
-                  </StackPanel>
-                  <TextBlock Text="{Binding Resolved}" Style="{StaticResource MutedText}" Visibility="{Binding Resolved, Converter={StaticResource Present}}" />
-                  <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12.5" Margin="0,6,0,0" TextWrapping="Wrap" Visibility="{Binding Error, Converter={StaticResource Present}}" />
-                </StackPanel>
-              </Border>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-
-        <TextBlock Text="QUESTIONS" Style="{StaticResource Label}" Visibility="{Binding Questions.Count, Converter={StaticResource Present}}" />
-        <ItemsControl ItemsSource="{Binding Questions}" Focusable="False" Margin="0,0,0,18">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate DataType="{x:Type t:InboxQuestion}">
-              <Border Style="{StaticResource Card}" Padding="16,11" Margin="0,0,0,8">
-                <DockPanel>
-                  <Button DockPanel.Dock="Right" Style="{StaticResource BtnSm}" Content="Answer"
-                          Command="{Binding DataContext.OpenQuestionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                  <TextBlock Text="&#xE9CE;" Style="{StaticResource Icon}" Foreground="{DynamicResource Info}" Margin="0,0,10,0" VerticalAlignment="Center" />
-                  <TextBlock VerticalAlignment="Center" FontSize="13"><Run Text="{Binding Title, Mode=OneWay}" FontWeight="Medium" /><Run Text="  is waiting for an answer" Foreground="{DynamicResource Muted}" /></TextBlock>
-                </DockPanel>
-              </Border>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-
-        <TextBlock Text="RECENT FAILURES" Style="{StaticResource Label}" Visibility="{Binding Failures.Count, Converter={StaticResource Present}}" />
-        <ItemsControl ItemsSource="{Binding Failures}" Focusable="False">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate DataType="{x:Type t:RunRowViewModel}">
-              <Border Style="{StaticResource Card}" BorderBrush="{DynamicResource DangerBorder}" Padding="16,11" Margin="0,0,0,8">
-                <DockPanel>
-                  <Button DockPanel.Dock="Right" Style="{StaticResource BtnSm}" Content="Open run" Visibility="{Binding HasThread, Converter={StaticResource Vis}}"
-                          Command="{Binding DataContext.OpenRunCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                  <StackPanel>
-                    <TextBlock FontSize="13"><Run Text="{Binding TaskName, Mode=OneWay}" FontWeight="Medium" /><Run Text=" · " Foreground="{DynamicResource Faint}" /><Run Text="{Binding Started, Mode=OneWay}" Foreground="{DynamicResource Faint}" /></TextBlock>
-                    <TextBlock Text="{Binding Run.Error}" Style="{StaticResource MutedText}" FontSize="12" TextWrapping="Wrap" />
-                  </StackPanel>
-                </DockPanel>
-              </Border>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Border>
+        </StackPanel>
       </StackPanel>
     </ScrollViewer>
   </DockPanel>

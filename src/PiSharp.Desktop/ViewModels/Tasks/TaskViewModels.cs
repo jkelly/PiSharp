@@ -1,8 +1,10 @@
-// Decision 0019 (PiSharp Desktop, P8 app side): simple working list views over the Agent Tasks API, as navigation targets until the full task
-// editor lands. Tasks (GET /v1/tasks; enable, run now, pause or resume all), Runs (GET /v1/task-runs, filtered by status; open the run's
-// thread) and Inbox (the host's approvals with allow once / always / deny, threads waiting on a question, recent failed runs).
+// Decision 0019 (PiSharp Desktop, P8): the Tasks screen of pages/tasks.html over the Agent Tasks API (docs/desktop-host-api.md section 3).
+// All tasks (filter chips, a project filter; per row the enable switch, the schedule or trigger, model, next and last run, and a menu with
+// edit, run now, pause or resume, runs and delete) and Chains (each chained task as an A → B link). Pause all / Resume all in the header.
+// Rows refresh one task at a time when the host's `tasks` events name it.
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Text.Json.Nodes;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PiSharp.Desktop.Services;
@@ -14,71 +16,183 @@ namespace PiSharp.Desktop.ViewModels.Tasks;
 public interface ITaskNavigation
 {
     void OpenThread(string sessionId);
+    /// <summary>Opens the task editor for a task, or for a new one when <paramref name="taskId"/> is null.</summary>
+    void EditTask(string? taskId);
+    void ShowTasks();
+    /// <summary>The Runs screen, of one task or all.</summary>
+    void ShowRuns(string? taskId);
     IReadOnlyList<DeskProject> Projects { get; }
     IReadOnlyList<DeskThread> Threads { get; }
     IReadOnlyList<DeskApproval> Approvals { get; }
+    DeskModelCatalog Catalog { get; }
 }
 
-/// <summary>A task row.</summary>
+/// <summary>A task row (and a card of the chain view).</summary>
 public sealed partial class TaskRowViewModel : ObservableObject
 {
     private readonly TasksViewModel owner;
+    private bool replacing;
 
-    public TaskRowViewModel(AgentTaskInfo task, string? projectName, TasksViewModel owner)
+    public TaskRowViewModel(AgentTaskInfo task, TasksViewModel owner)
     {
+        ArgumentNullException.ThrowIfNull(task);
         Info = task;
         this.owner = owner;
         enabled = task.Enabled;
-        ProjectName = projectName ?? task.Cwd ?? "";
     }
 
     public AgentTaskInfo Info { get; private set; }
+    public string Id => Info.Id ?? "";
     public string Name => Info.Name;
-    public string ProjectName { get; }
-    public string Workspace => Info.Workspace?["mode"]?.ToString() switch { "worktree-per-run" => "new worktree per run", "reuse-worktree" => "reused worktree", _ => "project folder" };
-    public string Schedule => TaskApi.Describe(Info);
-    public string Model => Info.Model?.ModelId ?? "default";
-    public string NextRun => Info.Enabled ? TaskApi.Time(Info.NextAt) : "paused";
-    public string LastStatus => Info.LastRun?.Status ?? "";
-    public string LastRun => Info.LastRun is { } run ? TaskApi.Time(run.EndedAt ?? run.StartedAt ?? run.QueuedAt) : "Never run";
+    public string ProjectName => owner.ProjectName(Info);
+    public string Workspace => TaskApi.WorkspaceText(Info.Workspace);
+    public string Subtitle => $"{ProjectName} · {Workspace}";
+    public string Target => TaskApi.TargetSummary(Info.Target);
+    public string WhenGlyph => TaskApi.WhenGlyph(Info);
+    public string WhenTitle => TaskApi.WhenTitle(Info);
+    public string WhenDetail => TaskApi.WhenDetail(Info, owner.TaskName);
+    public string ModelName => TaskApi.ModelName(owner.Catalog, Info.Model);
+    public string? ModelLogo => TaskApi.ModelLogo(owner.Catalog, Info.Model);
+    public bool IsPaused => !Info.Enabled;
+    public bool HasChain => Info.Chain is not null;
+    public bool HasTriggers => Info.Triggers is { Count: > 0 };
+    public bool HasSchedule => Info.Schedule is not null;
+    public string PauseLabel => Info.Enabled ? "Pause" : "Resume";
+
+    /// <summary>"Tomorrow 03:00", "On next commit", "After chain", "Paused".</summary>
+    public string NextRun
+    {
+        get
+        {
+            if (!Info.Enabled) return "Paused";
+            if (Info.NextAt is > 0) return TaskApi.Day(Info.NextAt, owner.Now());
+            if (Info.Triggers is { Count: > 0 } triggers)
+                return triggers[0].Kind switch { "file-change" => "On next change", "git-commit" => "On next commit", _ => "On webhook call" };
+            if (Info.Chain is not null) return "After chain";
+            return Info.Schedule is { Kind: "once" } ? "Done" : "Manual";
+        }
+    }
+
+    /// <summary>"in 16 h", "one run at a time", "waits for a success".</summary>
+    public string NextDetail
+    {
+        get
+        {
+            if (!Info.Enabled) return "";
+            if (Info.NextAt is > 0) return TaskApi.Relative(Info.NextAt, owner.Now());
+            if (Info.Triggers is { Count: > 0 }) return Info.Overlap switch { "parallel" => "runs in parallel", "queue" => "queues one run", _ => "one run at a time" };
+            if (Info.Chain is { } chain) return chain.On switch { "success" => "waits for a success", "failure" => "waits for a failure", _ => "waits for a run" };
+            return "Run now only";
+        }
+    }
+
+    public bool HasLastRun => Info.LastRun is not null;
+    public string LastStatus => TaskApi.StatusLabel(Info.LastRun?.Status);
+    public string LastTone => TaskApi.StatusTone(Info.LastRun?.Status);
+    public string LastGlyph => TaskApi.StatusGlyph(Info.LastRun?.Status);
+
+    /// <summary>"Today 03:00 · 4m 12s · $0.03", the error of a failed run, or "Never run".</summary>
+    public string LastDetail
+    {
+        get
+        {
+            if (Info.LastRun is not { } run) return "Never run";
+            var now = owner.Now();
+            var parts = new List<string> { TaskApi.Day(run.EndedAt ?? run.StartedAt ?? run.QueuedAt, now) };
+            if (run.Status == "failed" && run.Error is { Length: > 0 } error) parts.Add(error.Length > 40 ? error[..40] + "…" : error);
+            else if (TaskApi.Duration(run, now.ToUnixTimeMilliseconds()) is { } duration) parts.Add(duration);
+            if (run.CostUsd is not null) parts.Add(TaskApi.Cost(run.CostUsd));
+            return string.Join(" · ", parts);
+        }
+    }
 
     [ObservableProperty] private bool enabled;
 
     partial void OnEnabledChanged(bool value)
     {
-        if (value != Info.Enabled) _ = owner.SetEnabledAsync(this, value);
+        if (!replacing && value != Info.Enabled) _ = owner.SetEnabledAsync(this, value);
     }
 
     internal void Replace(AgentTaskInfo task)
     {
         Info = task;
+        replacing = true;
+        try { Enabled = task.Enabled; }
+        finally { replacing = false; }
         OnPropertyChanged(string.Empty);
     }
 
+    [RelayCommand] private void Edit() => owner.Navigation.EditTask(Id);
     [RelayCommand] private Task RunNow() => owner.RunNowAsync(this);
+    [RelayCommand] private Task TogglePause() => owner.TogglePauseAsync(this);
+    [RelayCommand] private void ViewRuns() => owner.Navigation.ShowRuns(Id);
+    [RelayCommand] private Task Delete() => owner.DeleteAsync(this);
+}
+
+/// <summary>A chain: <see cref="From"/>'s run ends, then <see cref="To"/> runs.</summary>
+public sealed record ChainLinkViewModel(TaskRowViewModel? From, string FromName, TaskRowViewModel To)
+{
+    public string OnLabel => To.Info.Chain?.On switch { "success" => "on success", "failure" => "on failure", _ => "when it finishes" };
+    public string OnTone => To.Info.Chain?.On switch { "success" => "ok", "failure" => "failed", _ => "idle" };
+    public bool Missing => From is null;
 }
 
 /// <summary>The Tasks screen.</summary>
 public sealed partial class TasksViewModel : ObservableObject
 {
     private readonly AppServices services;
-    private readonly ITaskNavigation navigation;
+    private List<AgentTaskInfo> all = [];
 
     public TasksViewModel(AppServices services, ITaskNavigation navigation)
     {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(navigation);
         this.services = services;
-        this.navigation = navigation;
+        Navigation = navigation;
+        ProjectChoices = [new Choice("", "All projects"), .. navigation.Projects.Select(project => new Choice(project.Id, project.Name))];
+        projectFilter = ProjectChoices[0];
     }
 
+    internal ITaskNavigation Navigation { get; }
+    internal DeskModelCatalog Catalog => Navigation.Catalog;
+
+    /// <summary>The clock (tests replace it).</summary>
+    public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.Now;
+
     public ObservableCollection<TaskRowViewModel> Tasks { get; } = [];
+    public ObservableCollection<ChainLinkViewModel> Chains { get; } = [];
+    public IReadOnlyList<Choice> ProjectChoices { get; }
+    public IReadOnlyList<AgentTaskInfo> All => all;
 
     [ObservableProperty] private bool loading;
+    [ObservableProperty] private bool loaded;
     [ObservableProperty] private string? error;
     [ObservableProperty] private string? notice;
     [ObservableProperty] private bool paused;
+    /// <summary><c>all</c> or <c>chains</c>.</summary>
+    [ObservableProperty] private string tab = "all";
+    /// <summary><c>all</c>, <c>scheduled</c>, <c>triggers</c>, <c>chained</c> or <c>paused</c>.</summary>
     [ObservableProperty] private string filter = "all";
+    [ObservableProperty] private Choice projectFilter;
 
-    public string Summary => $"{Tasks.Count.ToString(CultureInfo.InvariantCulture)} tasks · {Tasks.Count(task => task.Enabled).ToString(CultureInfo.InvariantCulture)} enabled";
+    public int AllCount => all.Count;
+    public int ScheduledCount => all.Count(task => task.Schedule is not null);
+    public int TriggerCount => all.Count(task => task.Triggers is { Count: > 0 });
+    public int ChainedCount => all.Count(task => task.Chain is not null);
+    public int PausedCount => all.Count(task => !task.Enabled);
+    public bool IsEmpty => Loaded && all.Count == 0;
+    public bool NoMatch => all.Count > 0 && Tasks.Count == 0;
+
+    public string Summary => $"{all.Count.ToString(CultureInfo.InvariantCulture)} tasks · {all.Count(task => task.Enabled).ToString(CultureInfo.InvariantCulture)} enabled";
+
+    partial void OnFilterChanged(string value) => Rebuild();
+    partial void OnProjectFilterChanged(Choice value) => Rebuild();
+
+    internal string ProjectName(AgentTaskInfo task) =>
+        Navigation.Projects.FirstOrDefault(project => project.Id == task.ProjectId)?.Name
+        ?? (task.Cwd is { Length: > 0 } cwd ? Path.GetFileName(cwd.TrimEnd('\\', '/')) : "");
+
+    internal string? TaskName(string id) => all.FirstOrDefault(task => task.Id == id)?.Name;
 
     [RelayCommand]
     public async Task LoadAsync()
@@ -88,38 +202,136 @@ public sealed partial class TasksViewModel : ObservableObject
         Error = null;
         try
         {
-            var tasks = await services.Host.Tasks.TasksAsync().ConfigureAwait(true);
-            Tasks.Clear();
-            foreach (var task in tasks)
-                Tasks.Add(new TaskRowViewModel(task, navigation.Projects.FirstOrDefault(project => project.Id == task.ProjectId)?.Name, this));
-            Paused = (await services.Host.Desk.StatusAsync().ConfigureAwait(true)).TasksPaused;
-            OnPropertyChanged(nameof(Summary));
+            all = [.. await services.Host.Tasks.ListAsync().ConfigureAwait(true)];
+            Rebuild();
+            try { Paused = (await services.Host.Desk.StatusAsync().ConfigureAwait(true)).TasksPaused; }
+            catch (DurableApiException) { /* The list is what matters. */ }
         }
         catch (DurableApiException failure) { Error = failure.Message; }
-        finally { Loading = false; }
+        catch (HttpRequestException failure) { Error = failure.Message; }
+        finally
+        {
+            Loading = false;
+            Loaded = true;
+            OnPropertyChanged(nameof(IsEmpty));
+        }
+    }
+
+    /// <summary>Re-reads one task (a <c>tasks</c> event named it), or the whole list.</summary>
+    public async Task RefreshAsync(string? taskId)
+    {
+        if (taskId is null)
+        {
+            await LoadAsync().ConfigureAwait(true);
+            return;
+        }
+        try
+        {
+            var task = await services.Host.Tasks.GetAsync(taskId).ConfigureAwait(true);
+            var index = all.FindIndex(each => each.Id == taskId);
+            if (index >= 0) all[index] = task;
+            else all.Add(task);
+        }
+        catch (DurableApiException failure) when (failure.Status == 404 || failure.Code == "not_found")
+        {
+            all.RemoveAll(each => each.Id == taskId);
+        }
+        catch (DurableApiException failure) { Error = failure.Message; return; }
+        Rebuild();
+    }
+
+    /// <summary>Rebuilds the visible rows and chains from the loaded tasks, reusing rows so switches keep their state.</summary>
+    public void Rebuild()
+    {
+        var rows = Tasks.ToDictionary(row => row.Id, StringComparer.Ordinal);
+        Tasks.Clear();
+        var byId = new Dictionary<string, TaskRowViewModel>(StringComparer.Ordinal);
+        foreach (var task in all)
+        {
+            var row = rows.TryGetValue(task.Id ?? "", out var existing) ? existing : new TaskRowViewModel(task, this);
+            if (!ReferenceEquals(row.Info, task)) row.Replace(task);
+            byId[row.Id] = row;
+            if (Matches(task)) Tasks.Add(row);
+        }
+        Chains.Clear();
+        foreach (var task in all.Where(task => task.Chain is not null))
+        {
+            var after = task.Chain!.AfterTaskId;
+            var from = byId.GetValueOrDefault(after);
+            Chains.Add(new ChainLinkViewModel(from, from?.Name ?? $"Deleted task ({after})", byId[task.Id ?? ""]));
+        }
+        foreach (var name in new[] { nameof(AllCount), nameof(ScheduledCount), nameof(TriggerCount), nameof(ChainedCount), nameof(PausedCount), nameof(Summary), nameof(IsEmpty), nameof(NoMatch), nameof(All) })
+            OnPropertyChanged(name);
+    }
+
+    private bool Matches(AgentTaskInfo task)
+    {
+        if (ProjectFilter.Value.Length > 0 && task.ProjectId != ProjectFilter.Value) return false;
+        return Filter switch
+        {
+            "scheduled" => task.Schedule is not null,
+            "triggers" => task.Triggers is { Count: > 0 },
+            "chained" => task.Chain is not null,
+            "paused" => !task.Enabled,
+            _ => true,
+        };
+    }
+
+    private void Replace(AgentTaskInfo task)
+    {
+        var index = all.FindIndex(each => each.Id == task.Id);
+        if (index >= 0) all[index] = task;
+        Rebuild();
     }
 
     internal async Task SetEnabledAsync(TaskRowViewModel row, bool enabled)
     {
-        try
-        {
-            if (await services.Host.Tasks.SetEnabledAsync(row.Info.Id, enabled).ConfigureAwait(true) is { } updated) row.Replace(updated);
-            OnPropertyChanged(nameof(Summary));
-        }
+        Error = null;
+        try { Replace(await services.Host.Tasks.UpdateAsync(row.Id, new JsonObject { ["enabled"] = enabled }).ConfigureAwait(true)); }
         catch (DurableApiException failure)
         {
             Error = failure.Message;
-            row.Enabled = row.Info.Enabled;
+            row.Replace(row.Info);
         }
+    }
+
+    internal async Task TogglePauseAsync(TaskRowViewModel row)
+    {
+        Error = null;
+        try
+        {
+            Replace(row.Info.Enabled
+                ? await services.Host.Tasks.PauseAsync(row.Id).ConfigureAwait(true)
+                : await services.Host.Tasks.ResumeAsync(row.Id).ConfigureAwait(true));
+        }
+        catch (DurableApiException failure) { Error = failure.Message; }
     }
 
     internal async Task RunNowAsync(TaskRowViewModel row)
     {
+        Error = null;
         try
         {
-            var run = await services.Host.Tasks.RunNowAsync(row.Info.Id).ConfigureAwait(true);
-            Notice = run is null ? $"{row.Name} started." : $"{row.Name}: run {run.Id} {run.Status}.";
-            if (run?.SessionId is { } session) services.Notifier.Notify("Task started", row.Name, () => navigation.OpenThread(session));
+            var run = await services.Host.Tasks.RunAsync(row.Id).ConfigureAwait(true);
+            Notice = $"Run started: {row.Name} ({TaskApi.StatusLabel(run.Status).ToLowerInvariant()}).";
+            if (run.SessionId is { } session) services.Notifier.Notify("Run started", row.Name, () => Navigation.OpenThread(session));
+        }
+        catch (DurableApiException failure) { Error = failure.Message; }
+    }
+
+    internal async Task DeleteAsync(TaskRowViewModel row)
+    {
+        var chained = all.Where(task => task.Chain?.AfterTaskId == row.Id).Select(task => task.Name).ToList();
+        var text = $"Delete \"{row.Name}\"? Its queued runs are cancelled and its trigger tokens revoked. Past runs stay in the history." +
+            (chained.Count > 0 ? $" {string.Join(", ", chained)} no longer run as a chain." : "");
+        if (!services.Shell.Confirm("Delete task", text)) return;
+        Error = null;
+        try
+        {
+            await services.Host.Tasks.DeleteAsync(row.Id).ConfigureAwait(true);
+            all.RemoveAll(task => task.Id == row.Id);
+            Rebuild();
+            Notice = $"Deleted {row.Name}.";
         }
         catch (DurableApiException failure) { Error = failure.Message; }
     }
@@ -127,187 +339,14 @@ public sealed partial class TasksViewModel : ObservableObject
     [RelayCommand]
     private async Task TogglePauseAll()
     {
+        Error = null;
         try { Paused = await services.Host.Tasks.PauseAllAsync(!Paused).ConfigureAwait(true); }
         catch (DurableApiException failure) { Error = failure.Message; }
     }
 
-    [RelayCommand]
-    private void NewTask() => Notice = "The task editor is coming in a later phase. Create tasks with `pisharp durable tasks` for now.";
-}
-
-/// <summary>A run row.</summary>
-public sealed record RunRowViewModel(AgentTaskRunInfo Run)
-{
-    public string Status => Run.Status;
-    public string TaskName => Run.TaskName ?? Run.TaskId ?? "";
-    public string Trigger => Run.Reason is { } reason
-        ? reason.Kind + (reason.Detail is { } detail ? " · " + Transcript.Describe(detail) : "")
-        : "";
-    public string Started => Run.StartedAt is { } at ? TaskApi.Time(at) : "Not started";
-    public string Duration => Run.StartedAt is { } start
-        ? Format(TimeSpan.FromMilliseconds((Run.EndedAt ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) - start)) + (Run.EndedAt is null ? " and counting" : "")
-        : "—";
-    public string Cost => Run.CostUsd is { } cost ? "$" + cost.ToString("0.00", CultureInfo.InvariantCulture) : "—";
-    public bool HasThread => Run.SessionId is not null;
-
-    private static string Format(TimeSpan span) => span.TotalHours >= 1
-        ? $"{(int)span.TotalHours}h {span.Minutes}m"
-        : span.TotalMinutes >= 1 ? $"{(int)span.TotalMinutes}m {span.Seconds}s" : $"{span.Seconds}s";
-}
-
-/// <summary>The Runs screen.</summary>
-public sealed partial class RunsViewModel : ObservableObject
-{
-    private readonly AppServices services;
-    private readonly ITaskNavigation navigation;
-
-    public RunsViewModel(AppServices services, ITaskNavigation navigation)
-    {
-        this.services = services;
-        this.navigation = navigation;
-    }
-
-    public ObservableCollection<RunRowViewModel> Runs { get; } = [];
-    public IReadOnlyList<Choice> Filters { get; } =
-    [
-        new("", "All"), new("succeeded", "OK"), new("failed", "Failed"), new("waiting", "Needs approval"), new("queued", "Queued"),
-    ];
-
-    [ObservableProperty] private Choice? filter;
-    [ObservableProperty] private string? error;
-    [ObservableProperty] private string stats = "";
-
-    partial void OnFilterChanged(Choice? value) => _ = LoadAsync();
-
-    [RelayCommand]
-    public async Task LoadAsync()
-    {
-        if (!services.Host.IsConnected) return;
-        Error = null;
-        try
-        {
-            var runs = await services.Host.Tasks.RunsAsync(100, Filter?.Value is { Length: > 0 } status ? status : null).ConfigureAwait(true);
-            Runs.Clear();
-            foreach (var run in runs) Runs.Add(new RunRowViewModel(run));
-            var ended = runs.Count(run => run.Status is "succeeded" or "failed");
-            var ok = runs.Count(run => run.Status == "succeeded");
-            Stats = $"{runs.Count.ToString(CultureInfo.InvariantCulture)} runs · " +
-                (ended > 0 ? $"{(ok * 100 / ended).ToString(CultureInfo.InvariantCulture)}% succeeded" : "none finished") +
-                $" · ${runs.Sum(run => run.CostUsd ?? 0).ToString("0.00", CultureInfo.InvariantCulture)} spent";
-        }
-        catch (DurableApiException failure) { Error = failure.Message; }
-    }
-
-    [RelayCommand] private void SetFilter(Choice choice) => Filter = choice;
-
-    [RelayCommand]
-    private void OpenThread(RunRowViewModel row)
-    {
-        if (row.Run.SessionId is { } session) navigation.OpenThread(session);
-    }
-}
-
-/// <summary>An approval in the Inbox.</summary>
-public sealed partial class InboxApprovalViewModel : ObservableObject
-{
-    private readonly AppServices services;
-    private readonly ITaskNavigation navigation;
-
-    public InboxApprovalViewModel(AppServices services, ITaskNavigation navigation, DeskApproval approval, string where)
-    {
-        this.services = services;
-        this.navigation = navigation;
-        Approval = approval;
-        Where = where;
-        Detail = Threads.ApprovalRow.Describe(approval);
-        AlwaysLabel = Threads.ApprovalRow.AlwaysText(approval);
-    }
-
-    public DeskApproval Approval { get; }
-    public string Tool => Approval.Tool;
-    public string Where { get; }
-    public string Detail { get; }
-    public string AlwaysLabel { get; }
-    public string Waiting => SidebarGrouping.Ago(Approval.CreatedAt, DateTimeOffset.UtcNow);
-    [ObservableProperty] private string? resolved;
-    [ObservableProperty] private string? error;
-
-    [RelayCommand] private Task AllowOnce() => Decide(ApprovalChoices.AllowOnce, "Allowed once");
-    [RelayCommand] private Task AllowAlways() => Decide(ApprovalChoices.Always, "Always allowed");
-    [RelayCommand] private Task Deny() => Decide(ApprovalChoices.Deny, "Denied");
-    [RelayCommand] private void Open() => navigation.OpenThread(Approval.SessionId);
-
-    private async Task Decide(string choice, string label)
-    {
-        try
-        {
-            await services.Host.Desk.DecideAsync(Approval.Id, choice).ConfigureAwait(true);
-            Resolved = label;
-        }
-        catch (DurableApiException failure) { Error = failure.Message; }
-    }
-}
-
-/// <summary>A thread waiting on a question, in the Inbox.</summary>
-public sealed record InboxQuestion(DeskThread Thread)
-{
-    public string Title => Thread.Name;
-}
-
-/// <summary>The Inbox screen.</summary>
-public sealed partial class InboxViewModel : ObservableObject
-{
-    private readonly AppServices services;
-    private readonly ITaskNavigation navigation;
-
-    public InboxViewModel(AppServices services, ITaskNavigation navigation)
-    {
-        this.services = services;
-        this.navigation = navigation;
-    }
-
-    public ObservableCollection<InboxApprovalViewModel> Approvals { get; } = [];
-    public ObservableCollection<InboxQuestion> Questions { get; } = [];
-    public ObservableCollection<RunRowViewModel> Failures { get; } = [];
-
-    [ObservableProperty] private string? error;
-    public int Count => Approvals.Count + Questions.Count;
-
-    /// <summary>Rebuilds approvals and questions from the main window's lists.</summary>
-    public void Refresh()
-    {
-        Approvals.Clear();
-        foreach (var approval in navigation.Approvals.OrderBy(approval => approval.CreatedAt))
-        {
-            var thread = navigation.Threads.FirstOrDefault(each => each.SessionId == approval.SessionId);
-            var where = approval.Source?.Kind == "task-run" ? $"in task run {approval.Source.RunId}" : $"in thread {thread?.Name ?? approval.SessionId}";
-            Approvals.Add(new InboxApprovalViewModel(services, navigation, approval, where));
-        }
-        Questions.Clear();
-        var approving = navigation.Approvals.Select(approval => approval.SessionId).ToHashSet(StringComparer.Ordinal);
-        foreach (var thread in navigation.Threads.Where(thread => thread.Waiting && !approving.Contains(thread.SessionId))) Questions.Add(new InboxQuestion(thread));
-        OnPropertyChanged(nameof(Count));
-    }
-
-    [RelayCommand]
-    public async Task LoadAsync()
-    {
-        Refresh();
-        if (!services.Host.IsConnected) return;
-        try
-        {
-            var failed = await services.Host.Tasks.RunsAsync(10, "failed").ConfigureAwait(true);
-            Failures.Clear();
-            foreach (var run in failed) Failures.Add(new RunRowViewModel(run));
-        }
-        catch (DurableApiException failure) { Error = failure.Message; }
-    }
-
-    [RelayCommand] private void OpenQuestion(InboxQuestion question) => navigation.OpenThread(question.Thread.SessionId);
-
-    [RelayCommand]
-    private void OpenRun(RunRowViewModel row)
-    {
-        if (row.Run.SessionId is { } session) navigation.OpenThread(session);
-    }
+    [RelayCommand] private void NewTask() => Navigation.EditTask(null);
+    [RelayCommand] private void ShowAllRuns() => Navigation.ShowRuns(null);
+    [RelayCommand] private void SetTab(string value) => Tab = value;
+    [RelayCommand] private void SetFilter(string value) => Filter = value;
+    [RelayCommand] private void DismissNotice() => Notice = null;
 }

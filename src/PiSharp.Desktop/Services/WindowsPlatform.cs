@@ -54,6 +54,12 @@ public sealed class WpfShell : IShell
 
     public bool Confirm(string title, string text) =>
         MessageBox.Show(Application.Current?.MainWindow!, text, title, MessageBoxButton.OKCancel, MessageBoxImage.Warning) == MessageBoxResult.OK;
+
+    public void Copy(string text)
+    {
+        try { Clipboard.SetText(text); }
+        catch (System.Runtime.InteropServices.COMException) { /* Another app holds the clipboard. */ }
+    }
 }
 
 /// <summary>Switches between the dark and light themes.</summary>

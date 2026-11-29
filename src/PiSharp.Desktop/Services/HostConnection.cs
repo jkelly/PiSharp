@@ -1,6 +1,6 @@
 // Decision 0019 (PiSharp Desktop): finds or starts the background host (docs/desktop-host-api.md section 1). 1. Read host.json and token.
 // 2. GET /healthz. 3. If that fails, start PiSharp.Desktop.Host.exe from the app's own folder, detached, and poll host.json and /healthz for
-// up to 15 s. A connected host gives the app a DurableDeviceClient (threads), a DeskClient (/v1/desk) and a TaskApi (/v1/tasks).
+// up to 15 s. A connected host gives the app a DurableDeviceClient (threads), a DeskClient (/v1/desk) and a TaskClient (/v1/tasks).
 using System.Diagnostics;
 using System.Net.Http.Headers;
 using PiSharp.Durable.Client;
@@ -73,7 +73,7 @@ public sealed class HostConnection : IDisposable
     public DeskClient Desk => desk ?? throw new InvalidOperationException("The host is not connected.");
 
     /// <summary>The /v1/tasks API.</summary>
-    public TaskApi Tasks => new(Device);
+    public TaskClient Tasks => Device.Tasks;
 
     public bool IsConnected => State == HostState.Connected;
 

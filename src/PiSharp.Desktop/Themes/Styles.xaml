@@ -12,6 +12,7 @@
   <c:BoolVisibility x:Key="Vis" />
   <c:PresentVisibility x:Key="Present" />
   <c:EqualsConverter x:Key="Eq" />
+  <c:ActiveConverter x:Key="Active" />
   <c:LogoConverter x:Key="Logo" />
   <c:PriceConverter x:Key="Price" />
 

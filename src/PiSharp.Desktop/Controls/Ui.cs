@@ -80,6 +80,15 @@ public sealed class EqualsConverter : IValueConverter
     }
 }
 
+/// <summary><c>active</c> when the value's text equals the parameter, else null: the <c>NavLink</c> style's Tag.</summary>
+public sealed class ActiveConverter : IValueConverter
+{
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        string.Equals(value?.ToString(), parameter?.ToString(), StringComparison.Ordinal) ? "active" : null;
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
 /// <summary>Negates a bool.</summary>
 public sealed class Not : IValueConverter
 {

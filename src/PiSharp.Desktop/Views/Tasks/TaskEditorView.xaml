@@ -1,0 +1,556 @@
+<!-- Decision 0019 (PiSharp Desktop, P8): the task editor of pages/task-edit.html: numbered sections What, Where, When, After and Guardrails
+     in one scrolling column, the breadcrumb with the enabled switch on top, and Delete, Run now, Cancel and Save at the bottom. -->
+<UserControl x:Class="PiSharp.Desktop.Views.Tasks.TaskEditorView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:PiSharp.Desktop.Controls"
+             xmlns:s="clr-namespace:PiSharp.Desktop.Services"
+             xmlns:vm="clr-namespace:PiSharp.Desktop.ViewModels"
+             xmlns:t="clr-namespace:PiSharp.Desktop.ViewModels.Tasks">
+  <UserControl.Resources>
+    <Style x:Key="Section" TargetType="Border" BasedOn="{StaticResource Card}">
+      <Setter Property="Margin" Value="0,0,0,16" />
+      <Setter Property="Padding" Value="18,14,18,18" />
+    </Style>
+    <Style x:Key="SectionNumber" TargetType="Border">
+      <Setter Property="Width" Value="22" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="Background" Value="{DynamicResource Surface3}" />
+      <Setter Property="Margin" Value="0,0,10,0" />
+      <Setter Property="TextElement.FontSize" Value="11.5" />
+      <Setter Property="TextElement.Foreground" Value="{DynamicResource Muted}" />
+    </Style>
+    <Style x:Key="Field" TargetType="StackPanel">
+      <Setter Property="Margin" Value="0,0,0,14" />
+    </Style>
+  </UserControl.Resources>
+
+  <DockPanel>
+    <!-- Breadcrumb -->
+    <Border DockPanel.Dock="Top" Height="52" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="18,0,12,0">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock Text="Enabled" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <ToggleButton Style="{StaticResource Switch}" IsChecked="{Binding Enabled}" VerticalAlignment="Center" Margin="0,0,14,0" />
+          <Button Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE9D5;" Content="View runs" Command="{Binding ViewRunsCommand}"
+                  Visibility="{Binding IsNew, Converter={StaticResource Vis}, ConverterParameter=not}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Button Template="{StaticResource Bare}" Command="{Binding CancelCommand}" Cursor="Hand">
+            <TextBlock Text="Tasks" Foreground="{DynamicResource Muted}" FontSize="13" />
+          </Button>
+          <TextBlock Text="&#xE76C;" Style="{StaticResource Icon}" FontSize="10" Foreground="{DynamicResource Faint}" Margin="8,0" />
+          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" MaxWidth="420" VerticalAlignment="Center" />
+          <Border Style="{StaticResource Chip}" Height="20" Margin="10,0,0,0" Visibility="{Binding TaskId, Converter={StaticResource Present}}">
+            <TextBlock Text="{Binding TaskId}" FontFamily="{StaticResource FontMono}" FontSize="11.5" VerticalAlignment="Center" />
+          </Border>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- Footer -->
+    <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="18,10" Background="{DynamicResource Bg}">
+      <DockPanel>
+        <Button DockPanel.Dock="Left" Style="{StaticResource BtnDanger}" c:Ui.Glyph="&#xE74D;" Content="Delete" Command="{Binding DeleteCommand}" Margin="0,0,14,0"
+                Visibility="{Binding IsNew, Converter={StaticResource Vis}, ConverterParameter=not}" />
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button Style="{StaticResource Btn}" c:Ui.Glyph="&#xE768;" Content="Run now" Command="{Binding RunNowCommand}" Margin="0,0,8,0"
+                  Visibility="{Binding IsNew, Converter={StaticResource Vis}, ConverterParameter=not}" />
+          <Button Style="{StaticResource Btn}" Content="Cancel" Command="{Binding CancelCommand}" Margin="0,0,8,0" />
+          <Button Style="{StaticResource BtnPrimary}" c:Ui.Glyph="&#xE73E;" Content="Save" Command="{Binding SaveCommand}" />
+        </StackPanel>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="{Binding Footer}" Style="{StaticResource FaintText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+          <TextBlock Text="{Binding Notice}" FontSize="12" Foreground="{DynamicResource Ok}" Visibility="{Binding Notice, Converter={StaticResource Present}}" />
+          <TextBlock Text="{Binding Error}" FontSize="12" Foreground="{DynamicResource Danger}" TextWrapping="Wrap" Visibility="{Binding Error, Converter={StaticResource Present}}" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="24,20,24,32" MaxWidth="820">
+        <!-- Validation -->
+        <Border Style="{StaticResource CalloutDanger}" Margin="0,0,0,16" Visibility="{Binding Errors.Count, Converter={StaticResource Present}}">
+          <StackPanel>
+            <TextBlock Text="Fix these before saving" FontWeight="SemiBold" Foreground="{DynamicResource Danger}" Margin="0,0,0,6" />
+            <ItemsControl ItemsSource="{Binding Errors}" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate><TextBlock Text="{Binding StringFormat='• {0}'}" TextWrapping="Wrap" FontSize="12.5" Margin="0,1" /></DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+        <!-- 1 What -->
+        <Border Style="{StaticResource Section}">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+              <Border Style="{StaticResource SectionNumber}"><TextBlock Text="1" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+              <TextBlock Text="What" Style="{StaticResource H3}" VerticalAlignment="Center" />
+              <TextBlock Text="What the agent does on each run" Style="{StaticResource FaintText}" VerticalAlignment="Center" Margin="10,0,0,0" />
+            </StackPanel>
+            <StackPanel Style="{StaticResource Field}">
+              <TextBlock Text="Name" Style="{StaticResource Label}" />
+              <TextBox Style="{StaticResource Input}" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="Nightly dependency audit" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+              <TextBlock Text="Run a" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="0,0,14,0" />
+              <Border Style="{StaticResource SegBar}">
+                <StackPanel Orientation="Horizontal">
+                  <RadioButton Style="{StaticResource Seg}" GroupName="Target" Content="Prompt" IsChecked="{Binding TargetKind, Converter={StaticResource Eq}, ConverterParameter=prompt}" />
+                  <RadioButton Style="{StaticResource Seg}" GroupName="Target" Content="Job" IsChecked="{Binding TargetKind, Converter={StaticResource Eq}, ConverterParameter=job}" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+            <StackPanel Style="{StaticResource Field}" Visibility="{Binding TargetKind, Converter={StaticResource Eq}, ConverterParameter=prompt}">
+              <TextBlock Text="Prompt" Style="{StaticResource Label}" />
+              <TextBox Style="{StaticResource Area}" MinHeight="96" Text="{Binding Prompt, UpdateSourceTrigger=PropertyChanged}"
+                       c:Ui.Placeholder="What should the agent do on each run?" />
+              <WrapPanel Margin="0,8,0,0">
+                <TextBlock Text="Each run starts a new thread with this as the first message. Insert:" Style="{StaticResource FaintText}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <ItemsControl ItemsSource="{Binding Variables}" Focusable="False">
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type t:PromptVariable}">
+                      <Button Style="{StaticResource ChipBtn}" Height="22" Margin="0,2,6,2" ToolTip="{Binding Meaning}"
+                              Command="{Binding DataContext.InsertVariableCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
+                        <TextBlock Text="{Binding Name}" FontFamily="{StaticResource FontMono}" FontSize="11.5" />
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="and, for chained tasks, {{previous.*}}" Style="{StaticResource FaintText}" VerticalAlignment="Center" />
+              </WrapPanel>
+            </StackPanel>
+            <Grid Margin="0,0,0,14" Visibility="{Binding TargetKind, Converter={StaticResource Eq}, ConverterParameter=job}">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="14" /><ColumnDefinition Width="2*" /></Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock Text="Job id" Style="{StaticResource Label}" />
+                <TextBox Style="{StaticResource InputMono}" Text="{Binding JobId, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="release-watch" />
+              </StackPanel>
+              <StackPanel Grid.Column="2">
+                <TextBlock Text="Input (JSON)" Style="{StaticResource Label}" />
+                <TextBox Style="{StaticResource Area}" FontFamily="{StaticResource FontMono}" Text="{Binding JobInput, UpdateSourceTrigger=PropertyChanged}" />
+              </StackPanel>
+            </Grid>
+            <Grid Margin="0,0,0,14">
+              <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="14" /><ColumnDefinition /></Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock Text="Project" Style="{StaticResource Label}" />
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource IconBtn}" Content="&#xE838;" ToolTip="Choose a folder" Command="{Binding BrowseFolderCommand}" Margin="6,0,0,0" />
+                  <ComboBox ItemsSource="{Binding Projects}" SelectedItem="{Binding Project}">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate DataType="{x:Type s:DeskProject}">
+                        <TextBlock TextTrimming="CharacterEllipsis"><Run Text="{Binding Name, Mode=OneWay}" /><Run Text=" — " Foreground="{DynamicResource Faint}" /><Run Text="{Binding Path, Mode=OneWay}" Foreground="{DynamicResource Faint}" /></TextBlock>
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                </DockPanel>
+                <TextBlock Text="{Binding Cwd}" Style="{StaticResource FaintText}" FontFamily="{StaticResource FontMono}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+              </StackPanel>
+              <StackPanel Grid.Column="2">
+                <TextBlock Text="Thinking level" Style="{StaticResource Label}" />
+                <ComboBox ItemsSource="{Binding ThinkingChoices}" SelectedItem="{Binding Thinking}" DisplayMemberPath="Label" />
+              </StackPanel>
+            </Grid>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="14" /><ColumnDefinition /></Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock Text="Provider" Style="{StaticResource Label}" />
+                <DockPanel>
+                  <ContentControl DockPanel.Dock="Left" Content="{Binding Picker.LogoKey}" ContentTemplate="{StaticResource LogoTemplate}" Width="16" Height="16" Margin="2,0,10,0" Focusable="False" />
+                  <ComboBox ItemsSource="{Binding Picker.Providers}" SelectedItem="{Binding Picker.Provider}" DisplayMemberPath="Name" />
+                </DockPanel>
+              </StackPanel>
+              <StackPanel Grid.Column="2">
+                <TextBlock Text="Model" Style="{StaticResource Label}" />
+                <ComboBox ItemsSource="{Binding Picker.Models}" SelectedItem="{Binding Picker.Model}" DisplayMemberPath="Name" />
+              </StackPanel>
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- 2 Where -->
+        <Border Style="{StaticResource Section}">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+              <Border Style="{StaticResource SectionNumber}"><TextBlock Text="2" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+              <TextBlock Text="Where" Style="{StaticResource H3}" VerticalAlignment="Center" />
+              <TextBlock Text="The folder the agent works in" Style="{StaticResource FaintText}" VerticalAlignment="Center" Margin="10,0,0,0" />
+            </StackPanel>
+            <RadioButton Style="{StaticResource RadioCard}" GroupName="Workspace" Margin="0,0,0,8" IsChecked="{Binding WorkspaceMode, Converter={StaticResource Eq}, ConverterParameter=in-place}">
+              <StackPanel>
+                <TextBlock Text="In the project folder" FontWeight="Medium" FontSize="13" />
+                <TextBlock Text="Works in your working copy. Edits and commands follow the approval policy below." Style="{StaticResource MutedText}" FontSize="12" />
+              </StackPanel>
+            </RadioButton>
+            <RadioButton Style="{StaticResource RadioCard}" GroupName="Workspace" Margin="0,0,0,8" IsChecked="{Binding WorkspaceMode, Converter={StaticResource Eq}, ConverterParameter=worktree-per-run}">
+              <StackPanel>
+                <TextBlock Text="New git worktree per run" FontWeight="Medium" FontSize="13" />
+                <TextBlock Text="Each run gets a fresh checkout on its own branch. Review the diff in the run's thread, then merge or discard." Style="{StaticResource MutedText}" FontSize="12" />
+                <Grid Margin="0,10,0,2" Visibility="{Binding WorkspaceMode, Converter={StaticResource Eq}, ConverterParameter=worktree-per-run}">
+                  <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="14" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="Base branch" Style="{StaticResource Label}" />
+                    <TextBox Style="{StaticResource InputMono}" Text="{Binding BaseBranch, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="origin/main" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2">
+                    <TextBlock Text="Branch name" Style="{StaticResource Label}" />
+                    <TextBox Style="{StaticResource InputMono}" Text="{Binding BranchTemplate, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="task/{task}-{run}" />
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
+            </RadioButton>
+            <RadioButton Style="{StaticResource RadioCard}" GroupName="Workspace" IsChecked="{Binding WorkspaceMode, Converter={StaticResource Eq}, ConverterParameter=reuse-worktree}">
+              <StackPanel>
+                <TextBlock Text="Reuse one worktree" FontWeight="Medium" FontSize="13" />
+                <TextBlock Text="Every run continues in one worktree on one branch. Changes pile up until you merge them." Style="{StaticResource MutedText}" FontSize="12" />
+                <Grid Margin="0,10,0,2" Visibility="{Binding WorkspaceMode, Converter={StaticResource Eq}, ConverterParameter=reuse-worktree}">
+                  <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="14" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="Branch" Style="{StaticResource Label}" />
+                    <TextBox Style="{StaticResource InputMono}" Text="{Binding ReuseBranch, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="task/dependency-audit" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2">
+                    <TextBlock Text="Base branch (first run)" Style="{StaticResource Label}" />
+                    <TextBox Style="{StaticResource InputMono}" Text="{Binding BaseBranch, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="origin/main" />
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
+            </RadioButton>
+          </StackPanel>
+        </Border>
+
+        <!-- 3 When -->
+        <Border Style="{StaticResource Section}">
+          <StackPanel>
+            <DockPanel Margin="0,0,0,14">
+              <Border DockPanel.Dock="Right" Style="{StaticResource SegBar}">
+                <StackPanel Orientation="Horizontal">
+                  <RadioButton Style="{StaticResource Seg}" GroupName="Schedule" Content="Cron" IsChecked="{Binding ScheduleKind, Converter={StaticResource Eq}, ConverterParameter=cron}" />
+                  <RadioButton Style="{StaticResource Seg}" GroupName="Schedule" Content="Once" IsChecked="{Binding ScheduleKind, Converter={StaticResource Eq}, ConverterParameter=once}" />
+                  <RadioButton Style="{StaticResource Seg}" GroupName="Schedule" Content="Interval" IsChecked="{Binding ScheduleKind, Converter={StaticResource Eq}, ConverterParameter=interval}" />
+                  <RadioButton Style="{StaticResource Seg}" GroupName="Schedule" Content="No clock" IsChecked="{Binding ScheduleKind, Converter={StaticResource Eq}, ConverterParameter=none}" />
+                </StackPanel>
+              </Border>
+              <StackPanel Orientation="Horizontal">
+                <Border Style="{StaticResource SectionNumber}"><TextBlock Text="3" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                <TextBlock Text="When" Style="{StaticResource H3}" VerticalAlignment="Center" />
+                <TextBlock Text="A schedule and triggers" Style="{StaticResource FaintText}" VerticalAlignment="Center" Margin="10,0,0,0" />
+              </StackPanel>
+            </DockPanel>
+
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="16" /><ColumnDefinition Width="220" /></Grid.ColumnDefinitions>
+              <StackPanel>
+                <!-- Cron -->
+                <StackPanel Visibility="{Binding ScheduleKind, Converter={StaticResource Eq}, ConverterParameter=cron}">
+                  <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="12" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                    <StackPanel>
+                      <TextBlock Text="Cron expression" Style="{StaticResource Label}" />
+                      <TextBox Style="{StaticResource InputMono}" Text="{Binding CronExpression, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="0 3 * * *" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                      <TextBlock Text="Time zone" Style="{StaticResource Label}" />
+                      <ComboBox ItemsSource="{Binding TimeZones}" SelectedItem="{Binding TimeZone}" DisplayMemberPath="Label" />
+                    </StackPanel>
+                  </Grid>
+                  <WrapPanel Margin="0,0,0,10">
+                    <TextBlock Text="Presets" Style="{StaticResource FaintText}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <ItemsControl ItemsSource="{Binding CronPresets}" Focusable="False">
+                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:Choice}">
+                          <Button Style="{StaticResource ChipBtn}" Content="{Binding Label}" Margin="0,2,6,2" ToolTip="{Binding Value}"
+                                  Command="{Binding DataContext.ApplyPresetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </WrapPanel>
+                </StackPanel>
+                <!-- Once -->
+                <Grid Margin="0,0,0,10" Visibility="{Binding ScheduleKind, Converter={StaticResource Eq}, ConverterParameter=once}">
+                  <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="12" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="Date" Style="{StaticResource Label}" />
+                    <DatePicker SelectedDate="{Binding OnceDate}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2">
+                    <TextBlock Text="Time (HH:mm, this PC's time)" Style="{StaticResource Label}" />
+                    <TextBox Style="{StaticResource InputMono}" Text="{Binding OnceTime, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="09:00" />
+                  </StackPanel>
+                </Grid>
+                <!-- Interval -->
+                <StackPanel Margin="0,0,0,10" Visibility="{Binding ScheduleKind, Converter={StaticResource Eq}, ConverterParameter=interval}">
+                  <TextBlock Text="Every" Style="{StaticResource Label}" />
+                  <StackPanel Orientation="Horizontal">
+                    <TextBox Style="{StaticResource InputMono}" Width="90" Text="{Binding IntervalEvery, UpdateSourceTrigger=PropertyChanged}" />
+                    <ComboBox Width="130" Margin="8,0,0,0" ItemsSource="{Binding IntervalUnits}" SelectedItem="{Binding IntervalUnit}" DisplayMemberPath="Label" />
+                  </StackPanel>
+                  <TextBlock Text="Counted from when the task was created (or its interval last changed)." Style="{StaticResource FaintText}" Margin="0,6,0,0" />
+                </StackPanel>
+                <!-- Description / error -->
+                <Border CornerRadius="8" Padding="10,8" Background="{DynamicResource Surface2}" BorderBrush="{DynamicResource Border}" BorderThickness="1"
+                        Visibility="{Binding PreviewDescription, Converter={StaticResource Present}}">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE73E;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Ok}" Margin="0,0,8,0" />
+                    <TextBlock Text="{Binding PreviewDescription}" FontSize="12.5" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
+                <Border Style="{StaticResource CalloutDanger}" Padding="10,8" Visibility="{Binding PreviewError, Converter={StaticResource Present}}" Margin="0,6,0,0">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE783;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Danger}" Margin="0,0,8,0" />
+                    <TextBlock Text="{Binding PreviewError}" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource Danger}" />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+              <!-- Next 5 runs -->
+
+
+              <Border Grid.Column="2" CornerRadius="10" Background="{DynamicResource Surface2}" BorderBrush="{DynamicResource Border}" BorderThickness="1" Padding="12,10" VerticalAlignment="Top">
+                <StackPanel>
+                  <TextBlock Text="Next 5 runs" Style="{StaticResource FaintText}" Margin="0,0,0,6" />
+                  <ItemsControl ItemsSource="{Binding PreviewTimes}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate DataType="{x:Type t:PreviewTime}">
+                        <Grid Margin="0,2">
+                          <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                          <TextBlock Text="{Binding Day}" FontSize="12.5" Foreground="{DynamicResource Muted}" />
+                          <TextBlock Grid.Column="1" Text="{Binding Clock}" FontFamily="{StaticResource FontMono}" FontSize="12.5" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Text="—" Style="{StaticResource FaintText}" Visibility="{Binding PreviewTimes.Count, Converter={StaticResource Present}, ConverterParameter=not}" />
+                  <TextBlock Text="{Binding PreviewNote}" Style="{StaticResource FaintText}" FontSize="11.5" Margin="0,8,0,0" />
+                </StackPanel>
+              </Border>
+            </Grid>
+
+            <!-- Triggers -->
+            <Border BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Margin="0,16,0,0" Padding="0,14,0,0">
+              <StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                  <TextBlock Text="Also start a run on" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                  <ToggleButton Style="{StaticResource ChipBtn}" c:Ui.Glyph="&#xE8A5;" Content="File change" IsChecked="{Binding FileTrigger}" Margin="0,0,6,0" />
+                  <ToggleButton Style="{StaticResource ChipBtn}" c:Ui.Glyph="&#xE8F4;" Content="Git commit" IsChecked="{Binding GitTrigger}" Margin="0,0,6,0" />
+                  <ToggleButton Style="{StaticResource ChipBtn}" c:Ui.Glyph="&#xE774;" Content="Webhook" IsChecked="{Binding WebhookTrigger}" />
+                </StackPanel>
+
+                <!-- File change -->
+                <Border Style="{StaticResource Callout}" Background="Transparent" BorderBrush="{DynamicResource Border}" Margin="0,0,0,10" Visibility="{Binding FileTrigger, Converter={StaticResource Vis}}">
+                  <StackPanel>
+                    <TextBlock Text="Paths (globs, relative to the project)" Style="{StaticResource Label}" />
+                    <Border CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource BorderStrong}" Background="{DynamicResource Surface2}" Padding="6,4">
+                      <WrapPanel>
+                        <ItemsControl ItemsSource="{Binding Globs}" Focusable="False">
+                          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <Border Style="{StaticResource Chip}" Margin="0,2,6,2" Padding="9,0,4,0">
+                                <StackPanel Orientation="Horizontal">
+                                  <TextBlock Text="{Binding}" FontFamily="{StaticResource FontMono}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Text}" />
+                                  <Button Style="{StaticResource IconBtnSm}" Width="18" Height="18" FontSize="9" Content="&#xE711;" Margin="4,0,0,0"
+                                          Command="{Binding DataContext.RemoveGlobCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                </StackPanel>
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBox Style="{StaticResource BareInput}" FontFamily="{StaticResource FontMono}" FontSize="12.5" MinWidth="240" AcceptsReturn="False"
+                                 Text="{Binding NewGlob, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="Add a glob, e.g. src/**/*.cs, and press Enter"
+                                 Tag="{Binding AddGlobCommand}" KeyDown="OnEnterRunsCommand" />
+                      </WrapPanel>
+                    </Border>
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                      <TextBlock Text="Debounce" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                      <TextBox Style="{StaticResource InputMono}" Width="80" Text="{Binding DebounceSeconds, UpdateSourceTrigger=PropertyChanged}" />
+                      <TextBlock Text="seconds" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </StackPanel>
+                    <TextBlock Text="Waits until files stop changing for the debounce time, then starts one run with the changed files in its reason." Style="{StaticResource FaintText}" Margin="0,8,0,0" />
+                  </StackPanel>
+                </Border>
+
+                <!-- Git commit -->
+                <Border Style="{StaticResource Callout}" Background="Transparent" BorderBrush="{DynamicResource Border}" Margin="0,0,0,10" Visibility="{Binding GitTrigger, Converter={StaticResource Vis}}">
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="2*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <StackPanel>
+                      <TextBlock Text="Ref to watch" Style="{StaticResource Label}" />
+                      <TextBox Style="{StaticResource InputMono}" Text="{Binding GitRef, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="refs/remotes/origin/main" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                      <TextBlock Text="Check every (seconds)" Style="{StaticResource Label}" />
+                      <TextBox Style="{StaticResource InputMono}" Text="{Binding PollSeconds, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+
+                <!-- Webhook -->
+                <Border Style="{StaticResource Callout}" Background="Transparent" BorderBrush="{DynamicResource Border}" Visibility="{Binding WebhookTrigger, Converter={StaticResource Vis}}">
+                  <StackPanel>
+                    <TextBlock Text="URL" Style="{StaticResource Label}" />
+                    <DockPanel Margin="0,0,0,10">
+                      <Button DockPanel.Dock="Right" Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE8C8;" Content="Copy" Command="{Binding CopyUrlCommand}" Margin="8,0,0,0" />
+                      <TextBox Style="{StaticResource InputMono}" Text="{Binding WebhookUrl, Mode=OneWay}" IsReadOnly="True" />
+                    </DockPanel>
+                    <TextBlock Text="Trigger token" Style="{StaticResource Label}" />
+                    <DockPanel Margin="0,0,0,4">
+                      <Button DockPanel.Dock="Right" Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE72C;" Content="Create token" Command="{Binding CreateTokenCommand}" Margin="8,0,0,0" />
+                      <Button DockPanel.Dock="Right" Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE8C8;" Content="Copy" Command="{Binding CopyTokenCommand}" Margin="8,0,0,0"
+                              Visibility="{Binding IssuedToken, Converter={StaticResource Present}}" />
+                      <TextBox Style="{StaticResource InputMono}" Text="{Binding IssuedToken, Mode=OneWay}" IsReadOnly="True" c:Ui.Placeholder="No token shown. Create one to call this URL from outside." />
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource FaintText}" Margin="0,0,0,10"
+                               Text="The token may only start this task and is shown once: copy it now. The host listens only on 127.0.0.1. Deleting the task revokes its tokens." />
+                    <TextBlock Text="{Binding TokenError}" Foreground="{DynamicResource Danger}" FontSize="12.5" Margin="0,0,0,8" Visibility="{Binding TokenError, Converter={StaticResource Present}}" />
+                    <DockPanel Margin="0,0,0,4">
+                      <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" c:Ui.Glyph="&#xE8C8;" Content="Copy" Command="{Binding CopyCurlCommand}" />
+                      <TextBlock Text="Sample" Style="{StaticResource Label}" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <Border Style="{StaticResource CodeBox}">
+                      <TextBox Template="{StaticResource PlainText}" IsReadOnly="True" Text="{Binding CurlExample, Mode=OneWay}" FontFamily="{StaticResource FontMono}" FontSize="12"
+                               Foreground="{DynamicResource Text2}" Background="Transparent" BorderThickness="0" TextWrapping="Wrap" />
+                    </Border>
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Border>
+
+        <!-- 4 After -->
+        <Border Style="{StaticResource Section}">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+              <Border Style="{StaticResource SectionNumber}"><TextBlock Text="4" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+              <TextBlock Text="After" Style="{StaticResource H3}" VerticalAlignment="Center" />
+              <TextBlock Text="Chain this task after another" Style="{StaticResource FaintText}" VerticalAlignment="Center" Margin="10,0,0,0" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+              <TextBlock Text="Run this task after" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <ComboBox Width="260" ItemsSource="{Binding ChainTasks}" SelectedItem="{Binding ChainAfter}" DisplayMemberPath="Label" />
+              <ComboBox Width="130" Margin="10,0,0,0" ItemsSource="{Binding ChainOnChoices}" SelectedItem="{Binding ChainOn}" DisplayMemberPath="Label" IsEnabled="{Binding HasChain}" />
+            </StackPanel>
+            <TextBlock Text="The prompt can use what the previous run left" Style="{StaticResource Label}" />
+            <ItemsControl ItemsSource="{Binding ChainVariables}" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type t:PromptVariable}">
+                  <Grid Margin="0,3">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="190" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding Name}" FontFamily="{StaticResource FontMono}" FontSize="12" FontWeight="SemiBold" />
+                    <TextBlock Grid.Column="1" Text="{Binding Meaning}" Style="{StaticResource MutedText}" FontSize="12.5" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+        <!-- 5 Guardrails -->
+        <Border Style="{StaticResource Section}">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+              <Border Style="{StaticResource SectionNumber}"><TextBlock Text="5" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+              <TextBlock Text="Guardrails" Style="{StaticResource H3}" VerticalAlignment="Center" />
+              <TextBlock Text="Nobody is watching, so decide up front" Style="{StaticResource FaintText}" VerticalAlignment="Center" Margin="10,0,0,0" />
+            </StackPanel>
+            <TextBlock Text="When the agent wants to run a command or change a file" Style="{StaticResource Label}" />
+            <RadioButton Style="{StaticResource RadioCard}" GroupName="Approvals" Margin="0,0,0,8" IsChecked="{Binding ApprovalMode, Converter={StaticResource Eq}, ConverterParameter=auto-allow}">
+              <StackPanel>
+                <TextBlock Text="Auto-allow listed commands" FontWeight="Medium" FontSize="13" />
+                <TextBlock Text="Calls that match a rule run without asking. Anything else that changes state pauses the run and notifies you." Style="{StaticResource MutedText}" FontSize="12" />
+              </StackPanel>
+            </RadioButton>
+            <RadioButton Style="{StaticResource RadioCard}" GroupName="Approvals" Margin="0,0,0,8" IsChecked="{Binding ApprovalMode, Converter={StaticResource Eq}, ConverterParameter=ask}">
+              <StackPanel>
+                <TextBlock Text="Pause and notify me" FontWeight="Medium" FontSize="13" />
+                <TextBlock Text="Every command and edit waits for you. You get a Windows notification and an Inbox item." Style="{StaticResource MutedText}" FontSize="12" />
+              </StackPanel>
+            </RadioButton>
+            <RadioButton Style="{StaticResource RadioCard}" GroupName="Approvals" Margin="0,0,0,10" IsChecked="{Binding ApprovalMode, Converter={StaticResource Eq}, ConverterParameter=deny}">
+              <StackPanel>
+                <TextBlock Text="Deny anything else" FontWeight="Medium" FontSize="13" />
+                <TextBlock Text="Only allow-listed calls run. Everything else is refused without asking, so the run never waits." Style="{StaticResource MutedText}" FontSize="12" />
+              </StackPanel>
+            </RadioButton>
+
+
+            <TextBlock Text="Allow" Style="{StaticResource Label}" />
+            <Border CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource BorderStrong}" Background="{DynamicResource Surface2}" Padding="6,4" Margin="0,0,0,16">
+              <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                  <ComboBox Width="120" IsEditable="True" ItemsSource="{Binding RuleTools}" Text="{Binding NewRuleTool, UpdateSourceTrigger=PropertyChanged}" Margin="6,0,6,0" />
+                  <Button Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE710;" Content="Add" Command="{Binding AddRuleCommand}" />
+                </StackPanel>
+                <WrapPanel>
+                  <ItemsControl ItemsSource="{Binding Rules}" Focusable="False">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate DataType="{x:Type t:TaskRuleRow}">
+                        <Border Style="{StaticResource Chip}" Margin="0,2,6,2" Padding="9,0,4,0" ToolTip="{Binding Tool}">
+                          <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Label}" FontFamily="{StaticResource FontMono}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource Text}" />
+                            <Button Style="{StaticResource IconBtnSm}" Width="18" Height="18" FontSize="9" Content="&#xE711;" Margin="4,0,0,0"
+                                    Command="{Binding DataContext.RemoveRuleCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                          </StackPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBox Style="{StaticResource BareInput}" FontFamily="{StaticResource FontMono}" FontSize="12.5" MinWidth="220" AcceptsReturn="False"
+                           Text="{Binding NewRulePrefix, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="Add a command prefix and press Enter"
+                           Tag="{Binding AddRuleCommand}" KeyDown="OnEnterRunsCommand" />
+                </WrapPanel>
+              </DockPanel>
+            </Border>
+
+            <Grid Margin="0,0,0,14">
+              <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="14" /><ColumnDefinition /></Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock Text="If the previous run is still going" Style="{StaticResource Label}" />
+                <Border Style="{StaticResource SegBar}">
+                  <StackPanel Orientation="Horizontal">
+                    <RadioButton Style="{StaticResource Seg}" GroupName="Overlap" Content="Skip" IsChecked="{Binding Overlap, Converter={StaticResource Eq}, ConverterParameter=skip}" />
+                    <RadioButton Style="{StaticResource Seg}" GroupName="Overlap" Content="Queue" IsChecked="{Binding Overlap, Converter={StaticResource Eq}, ConverterParameter=queue}" />
+                    <RadioButton Style="{StaticResource Seg}" GroupName="Overlap" Content="Run in parallel" IsChecked="{Binding Overlap, Converter={StaticResource Eq}, ConverterParameter=parallel}" />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+              <StackPanel Grid.Column="2">
+                <TextBlock Text="Slots missed while the host was off" Style="{StaticResource Label}" />
+                <Border Style="{StaticResource SegBar}">
+                  <StackPanel Orientation="Horizontal">
+                    <RadioButton Style="{StaticResource Seg}" GroupName="Missed" Content="Skip" IsChecked="{Binding Missed, Converter={StaticResource Eq}, ConverterParameter=skip}" />
+                    <RadioButton Style="{StaticResource Seg}" GroupName="Missed" Content="Run once" IsChecked="{Binding Missed, Converter={StaticResource Eq}, ConverterParameter=run-once}" />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </Grid>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="14" /><ColumnDefinition /></Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock Text="Timeout" Style="{StaticResource Label}" />
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Text="minutes" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                  <TextBox Style="{StaticResource Input}" Text="{Binding TimeoutMinutes, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="No limit" />
+                </DockPanel>
+              </StackPanel>
+              <StackPanel Grid.Column="2">
+                <TextBlock Text="Budget cap per run" Style="{StaticResource Label}" />
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Left" Text="$" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                  <TextBox Style="{StaticResource Input}" Text="{Binding BudgetUsd, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="No cap" />
+                </DockPanel>
+                <TextBlock Text="The run stops when it reaches the cap." Style="{StaticResource FaintText}" Margin="0,4,0,0" />
+              </StackPanel>
+            </Grid>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>
