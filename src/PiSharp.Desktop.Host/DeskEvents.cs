@@ -72,7 +72,9 @@ internal sealed class DeskEvents
                 var kinds = new List<string>();
                 while (channel.Reader.TryRead(out var signal))
                 {
-                    if (signal.Kind == DeskEventKinds.Tasks) await WriteAsync(http, signal.Kind, signal.Data ?? new JsonObject(), token).ConfigureAwait(false);
+                    // tasks, and mcp/tools signals that carry data, are sent as they are; the others coalesce into one snapshot each.
+                    if (signal.Kind == DeskEventKinds.Tasks || signal.Data is not null && signal.Kind is DeskEventKinds.Mcp or DeskEventKinds.Tools)
+                        await WriteAsync(http, signal.Kind, signal.Data ?? new JsonObject(), token).ConfigureAwait(false);
                     else if (!kinds.Contains(signal.Kind)) kinds.Add(signal.Kind);
                 }
                 foreach (var kind in kinds) await WriteAsync(http, kind, await snapshot(kind, token).ConfigureAwait(false), token).ConfigureAwait(false);

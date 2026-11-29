@@ -50,14 +50,14 @@ internal static partial class Program
             await WaitUntilAsync(async () => (await app.Expect(200, HttpMethod.Get, "/v1/desk/skills")).AsArray().Count == 2, "the user skills load");
             var sessionId = await ThreadAsync(app, project, accessMode: null);
             // Settings › Tools asks by default; read_skill never asks.
-            var answer = await SayAsync(app, sessionId, "tool: read_skill {\"name\":\"deploy\"}", "read-1");
+            var answer = await SkillSayAsync(app, sessionId, "tool: read_skill {\"name\":\"deploy\"}", "read-1");
             Check(answer.Contains("Tool finished: read_skill", StringComparison.Ordinal), "read_skill ran without an approval: " + answer);
             var transcript = (await app.Get($"/v1/sessions/{sessionId}/agents/1/transcript")).Text;
             Check(transcript.Contains("Run the deploy steps in order.", StringComparison.Ordinal), "the project skill's body: " + transcript);
             Check(!transcript.Contains("user body", StringComparison.Ordinal), "the project skill shadows the user's");
             Check(transcript.Contains("reference.md", StringComparison.Ordinal) && transcript.Contains("go.ps1", StringComparison.Ordinal), "the other files");
             Check(!transcript.Contains("SKILL.md\\n", StringComparison.Ordinal), "SKILL.md is not listed as another file");
-            await SayAsync(app, sessionId, "tool: read_skill {\"name\":\"missing\"}", "read-2");
+            await SkillSayAsync(app, sessionId, "tool: read_skill {\"name\":\"missing\"}", "read-2");
             transcript = (await app.Get($"/v1/sessions/{sessionId}/agents/1/transcript")).Text;
             Check(transcript.Contains("No skill named", StringComparison.Ordinal), "an unknown skill is an error");
             var entries = (await app.Get($"/v1/sessions/{sessionId}/agents/1/entries?limit=500")).Text;
@@ -103,10 +103,10 @@ internal static partial class Program
             if (!OperatingSystem.IsWindows()) return;
             var project = await app.ProjectAsync();
             var sessionId = await ThreadAsync(app, project, "auto");
-            await SayAsync(app, sessionId, "tool: script__good {\"text\":\"fine\"}", "good-1");
+            await SkillSayAsync(app, sessionId, "tool: script__good {\"text\":\"fine\"}", "good-1");
             var good1 = await ToolResultAsync(app, sessionId, "script__good");
             Check(!good1.IsError && good1.Text.Contains("fine", StringComparison.Ordinal), "the valid tool runs: " + good1.Text);
-            await SayAsync(app, sessionId, "tool: script__nocommand {}", "bad-1");
+            await SkillSayAsync(app, sessionId, "tool: script__nocommand {}", "bad-1");
             Check((await ToolResultAsync(app, sessionId, "script__nocommand")).IsError, "an invalid tool is not installed");
         });
 
@@ -125,7 +125,7 @@ internal static partial class Program
             Equal("project", (string)echo["scope"]!, "scope");
             Equal(false, (bool)echo["trusted"]!, "a project tool starts untrusted");
             var sessionId = await ThreadAsync(app, project, accessMode: null);
-            await SayAsync(app, sessionId, "tool: script__echo {\"text\":\"too early\"}", "echo-0");
+            await SkillSayAsync(app, sessionId, "tool: script__echo {\"text\":\"too early\"}", "echo-0");
             var early = await ToolResultAsync(app, sessionId, "script__echo");
             Check(early.IsError && !early.Text.Contains("too early", StringComparison.Ordinal), "an untrusted tool is not installed: " + early.Text);
 
@@ -134,7 +134,7 @@ internal static partial class Program
             var state = await File.ReadAllTextAsync(Path.Join(app.Data, "script-tools-state.json"));
             Check(state.Contains("trusted", StringComparison.Ordinal) && state.Length > 40, "trust is stored: " + state);
             // A read tool runs without an approval, in Settings › Tools' Ask mode.
-            var answer = await SayAsync(app, sessionId, "tool: script__echo {\"text\":\"hello script\"}", "echo-1");
+            var answer = await SkillSayAsync(app, sessionId, "tool: script__echo {\"text\":\"hello script\"}", "echo-1");
             Check(answer.Contains("Tool finished: script__echo", StringComparison.Ordinal) && answer.Contains("hello script", StringComparison.Ordinal),
                 "the tool gets its arguments on stdin and its stdout is the result: " + answer);
             Equal(0, (await app.Expect(200, HttpMethod.Get, "/v1/desk/approvals")).AsArray().Count, "no approval for a read tool");
@@ -143,7 +143,7 @@ internal static partial class Program
             await File.WriteAllTextAsync(file, """{ "description": "Echo stdin, changed", "command": "cmd.exe", "args": ["/d", "/c", "sort"], "effect": "read" }""");
             await WaitUntilAsync(async () => (await app.Expect(200, HttpMethod.Get, "/v1/desk/script-tools?projectId=" + projectId)).AsArray()
                 .Any(tool => (string)tool!["name"]! == "echo" && (string)tool["description"]! == "Echo stdin, changed" && !(bool)tool["trusted"]!), "the change untrusts the tool");
-            await SayAsync(app, sessionId, "tool: script__echo {\"text\":\"after change\"}", "echo-2");
+            await SkillSayAsync(app, sessionId, "tool: script__echo {\"text\":\"after change\"}", "echo-2");
             var after = await ToolResultAsync(app, sessionId, "script__echo");
             Check(after.IsError && !after.Text.Contains("after change", StringComparison.Ordinal), "the session loses the untrusted tool: " + after.Text);
 
@@ -173,22 +173,22 @@ internal static partial class Program
             var project = await app.ProjectAsync();
             var sessionId = await ThreadAsync(app, project, "auto");
 
-            await SayAsync(app, sessionId, "tool: script__env {\"n\":7}", "env-1");
+            await SkillSayAsync(app, sessionId, "tool: script__env {\"n\":7}", "env-1");
             var env = await ToolResultAsync(app, sessionId, "script__env");
             Check(!env.IsError && env.Text.Contains("ARGS={\"n\":7}", StringComparison.Ordinal), "PISHARP_TOOL_ARGS: " + env.Text);
             Check(env.Text.Contains("CWD=" + (string)project["path"]!, StringComparison.OrdinalIgnoreCase), "PISHARP_SESSION_CWD is the session's cwd: " + env.Text);
 
-            await SayAsync(app, sessionId, "tool: script__where {}", "where-1");
+            await SkillSayAsync(app, sessionId, "tool: script__where {}", "where-1");
             var where = await ToolResultAsync(app, sessionId, "script__where");
             Check(where.Text.Trim().Equals(Path.GetFullPath(tools), StringComparison.OrdinalIgnoreCase), "cwd tool runs in the tool's folder: " + where.Text);
 
-            await SayAsync(app, sessionId, "tool: script__fail {}", "fail-1");
+            await SkillSayAsync(app, sessionId, "tool: script__fail {}", "fail-1");
             var fail = await ToolResultAsync(app, sessionId, "script__fail");
             Check(fail.IsError && fail.Text.Contains("exited with code 3", StringComparison.Ordinal) && fail.Text.Contains("something broke", StringComparison.Ordinal),
                 "a non-zero exit is an error with stderr: " + fail.Text);
 
             var started = DateTime.UtcNow;
-            await SayAsync(app, sessionId, "tool: script__slow {}", "slow-1");
+            await SkillSayAsync(app, sessionId, "tool: script__slow {}", "slow-1");
             Check(DateTime.UtcNow - started < TimeSpan.FromSeconds(20), "the timeout stops the call");
             var slow = await ToolResultAsync(app, sessionId, "script__slow");
             Check(slow.IsError && slow.Text.Contains("timed out after 2 s", StringComparison.Ordinal), "a timeout is an error: " + slow.Text);
@@ -243,7 +243,7 @@ internal static partial class Program
             var listed = (await app.Expect(200, HttpMethod.Get, "/v1/desk/script-tools")).AsArray();
             Check(listed.Any(tool => (string)tool!["name"]! == "late"), "the new tool is listed");
             // The open session gets the new set at its next request.
-            var answer = await SayAsync(app, sessionId, "tool: script__late {}", "late-1");
+            var answer = await SkillSayAsync(app, sessionId, "tool: script__late {}", "late-1");
             Check(answer.Contains("added later", StringComparison.Ordinal), "the session runs the new tool: " + answer);
 
             Skill(Path.Join((string)project["path"]!, ".claude", "skills"), "fresh", "---\nname: fresh\ndescription: A fresh skill\n---\nfresh body\n");
@@ -288,7 +288,7 @@ internal static partial class Program
     }
 
     /// <summary>Sends a message and waits for its answer; returns the response's JSON text.</summary>
-    private static async Task<string> SayAsync(HostApp app, string sessionId, string content, string requestId) =>
+    private static async Task<string> SkillSayAsync(HostApp app, string sessionId, string content, string requestId) =>
         (await app.Expect(200, HttpMethod.Post, $"/v1/sessions/{sessionId}/agents/1/messages", new JsonObject
         {
             ["content"] = content, ["requestId"] = requestId, ["waitMs"] = 30000,

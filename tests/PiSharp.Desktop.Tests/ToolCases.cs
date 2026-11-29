@@ -111,8 +111,15 @@ internal static partial class Program
 
     private static async Task Until(Func<bool> condition, string what)
     {
-        for (var i = 0; i < 250 && !condition(); i++) await Task.Delay(20);
-        Check(condition(), what);
+        // The view models change their collections off the test thread (there is no dispatcher here), so a read can meet a change in
+        // progress: that read counts as "not yet".
+        bool Holds()
+        {
+            try { return condition(); }
+            catch (InvalidOperationException) { return false; }
+        }
+        for (var i = 0; i < 250 && !Holds(); i++) await Task.Delay(20);
+        Check(Holds(), what);
     }
 
     private static IReadOnlyList<SeenRequest> CallsTo(FakeHost host, string method, string pathPrefix) =>
