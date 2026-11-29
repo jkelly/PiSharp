@@ -592,5 +592,5 @@ internal static class McpCommand
     /// <summary>resolve-config-value.ts resolveConfigValueOrThrow: `$NAME` and `${NAME}` from the environment, `$$` and `$!`
     /// escapes, and `!command` run through the shell (owner decision 0004), with the upstream error texts.</summary>
     internal static string ResolveConfigValue(string config, string description, Func<string, string?> environment) =>
-        new PiSharp.Cli.Models.ConfigValueResolver(environment).ResolveOrThrow(config, description);
+        McpChannels.ResolveConfigValue(config, description, environment);
 }

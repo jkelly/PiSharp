@@ -32,5 +32,7 @@
     <PackageReference Include="SQLitePCLRaw.core" Version="$(PiSharpSqlitePclRawVersion)" />
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="$(PiSharpSqlitePclRawVersion)" />
     <PackageReference Include="SQLitePCLRaw.provider.e_sqlite3" Version="$(PiSharpSqlitePclRawVersion)" />
+    <!-- Decision 0020: mcp-secrets.json (Tools/Mcp) is protected with DPAPI for the current user. -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="$(PiSharpProtectedDataVersion)" />
   </ItemGroup>
 </Project>
