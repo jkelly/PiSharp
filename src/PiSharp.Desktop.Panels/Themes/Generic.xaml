@@ -1,0 +1,8 @@
+<!-- Decision 0019 (P7): this assembly's theme dictionary. WPF looks here last for a PanelBrushes key the app does not define, so the panels
+     fall back to the dark defaults. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="/PiSharp.Desktop.Panels;component/Themes/PanelBrushes.xaml" />
+  </ResourceDictionary.MergedDictionaries>
+</ResourceDictionary>
