@@ -1,5 +1,5 @@
 <!-- Decision 0019 (PiSharp Desktop): a thread, as pages/thread.html draws it: the header (project › title, branch and worktree chips,
-     spend, open folder, the thread menu, the panel toggle), the task-run banner, the transcript (user bubbles, Markdown, "Thought",
+     the Tools chip of decision 0020, spend, open folder, the thread menu, the panel toggle), the task-run banner, the transcript (user bubbles, Markdown, "Thought",
      collapsible tool cards and groups, approval, question, plan-review and failure cards), the composer (queue, attachments, text,
      provider → model, thinking, access, plan, send or stop), and the right panel's host with its Diff / Terminal / Git tabs. -->
 <UserControl x:Class="PiSharp.Desktop.Views.ThreadView"
@@ -8,7 +8,8 @@
              xmlns:c="clr-namespace:PiSharp.Desktop.Controls"
              xmlns:th="clr-namespace:PiSharp.Desktop.ViewModels.Threads"
              xmlns:vm="clr-namespace:PiSharp.Desktop.ViewModels"
-             xmlns:s="clr-namespace:PiSharp.Desktop.Services">
+             xmlns:s="clr-namespace:PiSharp.Desktop.Services"
+             xmlns:tools="clr-namespace:PiSharp.Desktop.ViewModels.Tools">
   <UserControl.Resources>
     <!-- Transcript rows -->
     <DataTemplate DataType="{x:Type th:UserRow}">
@@ -115,6 +116,10 @@
             <DockPanel Margin="0,0,0,10">
               <TextBlock Text="&#xEA18;" Style="{StaticResource Icon}" Foreground="{DynamicResource Warn}" Margin="0,0,8,0" />
               <Border Style="{StaticResource Chip}" DockPanel.Dock="Right"><TextBlock Text="{Binding Tool}" VerticalAlignment="Center" /></Border>
+              <Border Style="{StaticResource ChipWarn}" DockPanel.Dock="Right" Margin="0,0,6,0" Visibility="{Binding IsAlwaysAsk, Converter={StaticResource Vis}}"
+                      ToolTip="This tool changes the app, so it asks in every access mode, auto included">
+                <TextBlock Text="Always asks" VerticalAlignment="Center" />
+              </Border>
               <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
             </DockPanel>
             <Border Style="{StaticResource CodeBox}" Margin="0,0,0,10">
@@ -242,6 +247,36 @@
       <Border DockPanel.Dock="Top" Height="52" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="18,0,12,0">
         <DockPanel>
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+            <!-- Tools chip (decision 0020): this thread's MCP servers -->
+            <ToggleButton x:Name="ToolsChip" Style="{StaticResource ChipBtn}" c:Ui.Glyph="&#xE90F;" Content="{Binding Tools.Label}" Margin="0,0,6,0"
+                          IsChecked="{Binding Tools.IsOpen}" ToolTip="{Binding Tools.Hint}" />
+            <Popup IsOpen="{Binding Tools.IsOpen}" PlacementTarget="{Binding ElementName=ToolsChip}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
+              <Border Style="{StaticResource Menu}" Width="320" DataContext="{Binding Tools}">
+                <StackPanel>
+                  <TextBlock Style="{StaticResource MenuLabel}" Text="MCP servers for this thread" />
+                  <TextBlock Text="No MCP servers. Add them in Settings › Tools &amp; MCP." Style="{StaticResource FaintText}" TextWrapping="Wrap" Margin="10,4,10,8"
+                             Visibility="{Binding IsEmpty, Converter={StaticResource Vis}}" />
+                  <ItemsControl ItemsSource="{Binding Servers}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate DataType="{x:Type tools:ThreadServerChoice}">
+                        <CheckBox IsChecked="{Binding IsChecked}" IsEnabled="{Binding IsAvailable}" Margin="10,3,10,3" FontSize="13">
+                          <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Note}" Style="{StaticResource FaintText}" Margin="10,0,0,0" VerticalAlignment="Center" />
+                            <Ellipse Style="{StaticResource Dot}" Tag="{Binding Dot}" Margin="0,0,8,0" />
+                            <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis"><Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding ScopeLabel, Mode=OneWay}" Foreground="{DynamicResource Faint}" FontSize="11.5" /></TextBlock>
+                          </DockPanel>
+                        </CheckBox>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <Separator Background="{DynamicResource Border}" Margin="0,4" />
+                  <Button x:Name="Defaults" Style="{StaticResource MenuItem}" c:Ui.Glyph="&#xE72C;" Content="Use defaults" Command="{Binding UseDefaultsCommand}" HorizontalContentAlignment="Left" />
+                  <TextBlock Text="{Binding Hint}" Style="{StaticResource FaintText}" TextWrapping="Wrap" Margin="10,2,10,4" />
+                  <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12" TextWrapping="Wrap" Margin="10,2,10,4"
+                             Visibility="{Binding Error, Converter={StaticResource Present}}" />
+                </StackPanel>
+              </Border>
+            </Popup>
             <Border Style="{StaticResource Chip}" Margin="0,0,6,0" ToolTip="Spend for this thread" Visibility="{Binding SpendText, Converter={StaticResource Present}}">
               <TextBlock Text="{Binding SpendText}" VerticalAlignment="Center" />
             </Border>

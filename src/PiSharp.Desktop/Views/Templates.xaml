@@ -6,7 +6,9 @@
                     xmlns:th="clr-namespace:PiSharp.Desktop.ViewModels.Threads"
                     xmlns:tvm="clr-namespace:PiSharp.Desktop.ViewModels.Tasks"
                     xmlns:v="clr-namespace:PiSharp.Desktop.Views"
-                    xmlns:tv="clr-namespace:PiSharp.Desktop.Views.Tasks">
+                    xmlns:tv="clr-namespace:PiSharp.Desktop.Views.Tasks"
+                    xmlns:ovm="clr-namespace:PiSharp.Desktop.ViewModels.Tools"
+                    xmlns:ov="clr-namespace:PiSharp.Desktop.Views.Tools">
   <DataTemplate DataType="{x:Type vm:WelcomeViewModel}"><v:WelcomeView /></DataTemplate>
   <DataTemplate DataType="{x:Type th:ThreadViewModel}"><v:ThreadView /></DataTemplate>
   <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><v:SettingsView /></DataTemplate>
@@ -17,6 +19,10 @@
   <DataTemplate DataType="{x:Type tvm:RunsViewModel}"><tv:RunsView /></DataTemplate>
   <DataTemplate DataType="{x:Type tvm:InboxViewModel}"><tv:InboxView /></DataTemplate>
   <DataTemplate DataType="{x:Type tvm:TaskEditorViewModel}"><tv:TaskEditorView /></DataTemplate>
+  <DataTemplate DataType="{x:Type ovm:ToolsPageViewModel}"><ov:ToolsSettingsView /></DataTemplate>
+  <DataTemplate DataType="{x:Type ovm:McpServerEditorViewModel}"><ov:McpServerDialog /></DataTemplate>
+  <DataTemplate DataType="{x:Type ovm:McpImportViewModel}"><ov:McpImportDialog /></DataTemplate>
+  <DataTemplate DataType="{x:Type ovm:McpLogsViewModel}"><ov:McpLogsDialog /></DataTemplate>
 
   <!-- The right panel's placeholder until PiSharp.Desktop.Panels provides DiffPanel, TerminalPanel and GitPanel. -->
   <DataTemplate DataType="{x:Type th:PanelPlaceholder}">

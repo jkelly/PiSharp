@@ -1,6 +1,6 @@
 <!-- Decision 0019 (PiSharp Desktop): Settings, as pages/settings.html: a section list on the left; Accounts (add an API key, sign in with
-     ChatGPT or GitHub Copilot, remove), Defaults for new threads, Tools (the host's approval mode), Host (status, autostart, stop,
-     restart), Appearance and About on the right. -->
+     ChatGPT or GitHub Copilot, remove), Defaults for new threads, Tools (the host's approval mode), Tools & MCP (decision 0020), Host
+     (status, autostart, stop, restart), Appearance and About on the right. -->
 <UserControl x:Class="PiSharp.Desktop.Views.SettingsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -226,6 +226,10 @@
             </StackPanel>
           </Border>
         </StackPanel>
+
+        <!-- Tools & MCP (decision 0020): Views/Tools/ToolsSettingsView, through Templates.xaml -->
+        <ContentControl Content="{Binding ToolsPage}" Focusable="False" HorizontalAlignment="Left" VerticalAlignment="Top"
+                        Visibility="{Binding Section, Converter={StaticResource Eq}, ConverterParameter='Tools &amp; MCP'}" />
 
         <!-- Host -->
         <StackPanel Style="{StaticResource Pane}" Visibility="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=Host}">

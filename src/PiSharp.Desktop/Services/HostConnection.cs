@@ -119,6 +119,14 @@ public sealed class HostConnection : IDisposable
 
     private string? token;
 
+    /// <summary><paramref name="text"/> with the host's token, and any <c>Bearer …</c> value, shown as dots (the connect snippets).</summary>
+    public string MaskToken(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (token is { Length: > 0 } secret) text = text.Replace(secret, "••••••••", StringComparison.Ordinal);
+        return System.Text.RegularExpressions.Regex.Replace(text, @"Bearer\s+(?!••••••••)[^\s""'\\]+", "Bearer ••••••••");
+    }
+
     private async Task<bool> TryAttachAsync(CancellationToken cancellationToken)
     {
         if (HostDiscovery.TryRead(DataDirectory) is not { } found) return false;
