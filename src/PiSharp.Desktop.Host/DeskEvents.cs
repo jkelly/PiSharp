@@ -15,6 +15,10 @@ internal static class DeskEventKinds
     public const string Threads = "threads";
     public const string Status = "status";
     public const string Tasks = "tasks";
+    /// <summary>Decision 0020: an MCP server changed (data <c>{ name?, projectId? }</c>); the app reads <c>/v1/desk/mcp/servers</c> again.</summary>
+    public const string Mcp = "mcp";
+    /// <summary>Decision 0020: skills or script tools changed (data <c>{}</c>).</summary>
+    public const string Tools = "tools";
 }
 
 /// <summary>One signal: a kind, and for <c>tasks</c> its data.</summary>

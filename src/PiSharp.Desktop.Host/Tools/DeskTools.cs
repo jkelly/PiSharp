@@ -1,0 +1,100 @@
+// Decision 0020 (docs/desktop-host-api.md, section 5): the seams of the desk's tools. Three areas implement them, each in its own folder:
+// Tools/Mcp (MCP servers the person adds), Tools/Self (the app's own context, desk_* tools, app docs and the host's own MCP endpoint) and
+// Tools/Skills (skills and script tools). Without an area's files every one of its seams is a no-op.
+//
+// Order: Open runs before the device opens; Install runs for every session's registry as the session opens (after the default registry
+// and web-approval); Attach runs once the device is open; Map maps the area's routes under /v1/desk; Close runs as the desk closes, before
+// the device closes. Policy answers a tool call's approval policy (WebApproval.SetPolicy): AlwaysAsk from any area wins over Allow.
+using Microsoft.AspNetCore.Routing;
+using PiSharp.Durable;
+using PiSharp.Durable.Hosting;
+using PiSharp.WebAgent.Chat;
+
+namespace PiSharp.Desktop.Host;
+
+/// <summary>The desk's tool seams (no-ops without the area files).</summary>
+internal static partial class DeskTools
+{
+    // ─── MCP servers (Tools/Mcp) ────────────────────────────────────────────
+    static partial void OpenMcp(Desk desk);
+    static partial void InstallMcp(Desk desk, HostedSessionContext context, IRegistry registry);
+    static partial void AttachMcp(Desk desk, DurableDeviceHost host);
+    static partial void PolicyMcp(Desk desk, string sessionId, string tool, ref ToolCallPolicy? policy);
+    static partial void MapMcp(Desk desk, RouteGroupBuilder group);
+    static partial void CloseMcp(Desk desk, ref Task? closing);
+
+    // ─── The app itself (Tools/Self) ────────────────────────────────────────
+    static partial void OpenSelf(Desk desk);
+    static partial void InstallSelf(Desk desk, HostedSessionContext context, IRegistry registry);
+    static partial void AttachSelf(Desk desk, DurableDeviceHost host);
+    static partial void PolicySelf(Desk desk, string sessionId, string tool, ref ToolCallPolicy? policy);
+    static partial void MapSelf(Desk desk, RouteGroupBuilder group);
+    static partial void CloseSelf(Desk desk, ref Task? closing);
+
+    // ─── Skills and script tools (Tools/Skills) ─────────────────────────────
+    static partial void OpenSkills(Desk desk);
+    static partial void InstallSkills(Desk desk, HostedSessionContext context, IRegistry registry);
+    static partial void AttachSkills(Desk desk, DurableDeviceHost host);
+    static partial void PolicySkills(Desk desk, string sessionId, string tool, ref ToolCallPolicy? policy);
+    static partial void MapSkills(Desk desk, RouteGroupBuilder group);
+    static partial void CloseSkills(Desk desk, ref Task? closing);
+
+    public static void Open(Desk desk)
+    {
+        OpenMcp(desk);
+        OpenSelf(desk);
+        OpenSkills(desk);
+    }
+
+    public static void Install(Desk desk, HostedSessionContext context, IRegistry registry)
+    {
+        InstallMcp(desk, context, registry);
+        InstallSelf(desk, context, registry);
+        InstallSkills(desk, context, registry);
+    }
+
+    public static void Attach(Desk desk, DurableDeviceHost host)
+    {
+        AttachMcp(desk, host);
+        AttachSelf(desk, host);
+        AttachSkills(desk, host);
+    }
+
+    public static ToolCallPolicy? Policy(Desk desk, string sessionId, string tool)
+    {
+        ToolCallPolicy? mcp = null, self = null, skills = null;
+        PolicyMcp(desk, sessionId, tool, ref mcp);
+        PolicySelf(desk, sessionId, tool, ref self);
+        PolicySkills(desk, sessionId, tool, ref skills);
+        ToolCallPolicy?[] answers = [mcp, self, skills];
+        if (answers.Contains(ToolCallPolicy.AlwaysAsk)) return ToolCallPolicy.AlwaysAsk;
+        return answers.Contains(ToolCallPolicy.Allow) ? ToolCallPolicy.Allow : null;
+    }
+
+    public static void Map(Desk desk, RouteGroupBuilder group)
+    {
+        MapMcp(desk, group);
+        MapSelf(desk, group);
+        MapSkills(desk, group);
+    }
+
+    public static async Task CloseAsync(Desk desk)
+    {
+        Task? mcp = null, self = null, skills = null;
+        CloseSkills(desk, ref skills);
+        CloseSelf(desk, ref self);
+        CloseMcp(desk, ref mcp);
+        foreach (var closing in new[] { skills, self, mcp })
+        {
+            if (closing is null) continue;
+            try { await closing.ConfigureAwait(false); }
+            catch (Exception error) when (error is not OperationCanceledException) { desk.Log.LogDeskToolsCloseFailed(error); }
+        }
+    }
+}
+
+internal static partial class DeskToolsLog
+{
+    [Microsoft.Extensions.Logging.LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Warning, Message = "Closing the desk's tools failed")]
+    public static partial void LogDeskToolsCloseFailed(this Microsoft.Extensions.Logging.ILogger logger, Exception error);
+}

@@ -148,7 +148,18 @@ internal static class DeskRoutes
             return Json(await desk.StartSignInAsync(String(body, "provider"), String(body, "method"), http.RequestAborted).ConfigureAwait(false));
         });
         group.MapGet("/accounts/sign-in/{flowId}", (string flowId) => Json(desk.SignInStatusOf(flowId)));
+
+        // Decision 0020 (section 5): MCP servers, the app's own tools, skills and script tools.
+        DeskTools.Map(desk, group);
     }
+
+    // ─── For the tool areas (Tools/*) ───────────────────────────────────────
+
+    /// <summary>A JSON answer with the desk's options.</summary>
+    internal static IResult JsonResult<T>(T value, int status = 200) => Json(value, status);
+
+    /// <summary>The request's JSON object body (at most 256 KB; empty is <c>{}</c>).</summary>
+    internal static Task<JsonObject> ReadBodyAsync(HttpContext http) => BodyAsync(http);
 
     private static async Task<JsonNode> SnapshotAsync(Desk desk, string kind, CancellationToken token) => kind switch
     {

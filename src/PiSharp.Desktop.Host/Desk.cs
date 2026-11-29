@@ -73,8 +73,22 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
             SessionStream = sessionId => SpendMetadata.Chat(StreamFields(sessionId), sessionId),
         };
         options = DeskTasks.ConfigureOptions(this, options);
+        // Decision 0020: the desk's tools (MCP servers, the app's own tools, skills and script tools) join every session's registry.
+        DeskTools.Open(this);
+        var registryOf = options.CreateRegistry ?? DurableDeviceHost.DefaultRegistry;
+        options = options with
+        {
+            CreateRegistry = context =>
+            {
+                var registry = registryOf(context);
+                DeskTools.Install(this, context, registry);
+                return registry;
+            },
+        };
+        WebApproval.SetPolicy(broker, (sessionId, tool) => DeskTools.Policy(this, sessionId, tool));
         var device = await DurableDeviceHost.OpenAsync(options, cancellationToken).ConfigureAwait(false);
         Volatile.Write(ref host, device);
+        DeskTools.Attach(this, device);
         WebApproval.SetOverrides(broker, OverrideFor);
         broker.Changed += _ => events.Signal(DeskEventKinds.Approvals, DeskEventKinds.Threads, DeskEventKinds.Status);
         DeskTasks.AttachHost(this, device);
@@ -482,7 +496,9 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
             catch (OperationCanceledException) { /* Stopped. */ }
         }
         DeskTasks.DetachHost(this);
+        await DeskTools.CloseAsync(this).ConfigureAwait(false);
         WebApproval.SetOverrides(broker, null);
+        WebApproval.SetPolicy(broker, null);
         if (Interlocked.Exchange(ref host, null) is { } device) await device.DisposeAsync().ConfigureAwait(false);
         stop.Dispose();
     }

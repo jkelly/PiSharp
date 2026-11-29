@@ -276,3 +276,217 @@ commands). `create` takes `--file <task.json>` and options (`--name`, `--prompt`
   - Tasks, task editor, Runs, Inbox, Settings;
   - command palette (Ctrl K);
   - tray icon and Windows notifications.
+
+## 5. Tools: the app itself, MCP servers, skills and script tools (decision 0020)
+
+The host's tools live in `src/PiSharp.Desktop.Host/Tools/`, in three areas: `Tools/Mcp`, `Tools/Self` and `Tools/Skills`. Each plugs into
+the seams of `Tools/DeskTools.cs`:
+- it installs its extensions into every session's registry (`Install`);
+- it answers approval policies (`Policy`, through `WebApproval.SetPolicy`);
+- it maps its routes under `/v1/desk`, with the same token and error shape.
+
+### 5.1 Approval policy
+
+- `WebApproval.SetPolicy(broker, (sessionId, tool) => ToolCallPolicy?)`:
+  - `Allow`: the call never asks, in any mode;
+  - `AlwaysAsk`: the call asks in every mode, auto included, and allow-lists and task allow-lists don't let it through. Only a grant the
+    person gave that session ("always" on one of its approvals) does;
+  - `null`: the call is judged as before (access mode, Settings › Tools, task policy).
+- When areas disagree, `AlwaysAsk` wins over `Allow`.
+- **The tools that change the app always ask:**
+  - `desk_create_task`, `desk_update_task`, `desk_run_task`, `desk_pause_task`;
+  - `desk_start_thread`;
+  - `desk_add_mcp_server`, `desk_update_mcp_server`, `desk_remove_mcp_server`.
+
+  In a task run they wait in the Inbox.
+- An MCP tool is a writer: it asks under Ask and Allow-list, as any unknown tool does, unless its per-tool policy says otherwise (5.3).
+
+### 5.2 The app itself (`Tools/Self`)
+
+**`desk-context` extension.** A prompt section, `desk-context`, rendered for every request of every session. It carries:
+- `PiSharp Desktop <version>`, and that the agent runs inside it, on the user's Windows PC, through the per-user host;
+- the project (name and path), the thread's name, its access mode and its workspace: `in-place`, or `worktree` with its path, branch and
+  base branch;
+- for a task run:
+  - the task's name and id, and the run id;
+  - what fired it: `schedule`, `once`, `interval`, `file`, `commit`, `webhook`, `chain` or `manual`;
+  - for a chain, the previous run's status and summary (trimmed to 600 characters);
+- the names of the MCP servers, skills and script tools this session has;
+- one line pointing to the `desk_*` tools and `search_app_docs`.
+
+The section holds no secrets: no tokens, no keys and no account ids.
+
+**`desk` extension tools.** They run in the host process, against the desk and the task scheduler directly, with no HTTP.
+
+| Tool | Effect | Arguments → result |
+| --- | --- | --- |
+| `desk_status` | read | `{}` → status (section 2), plus counts of MCP servers |
+| `desk_list_projects` | read | `{}` → `[Project]` |
+| `desk_list_threads` | read | `{ projectId?, limit? = 50 }` → `[Thread]`, without transcripts |
+| `desk_read_thread` | read | `{ sessionId, last? = 20 }` → `{ thread, messages: [{ role, text }] }`: text only, each message trimmed to 4,000 characters |
+| `desk_list_tasks` | read | `{}` → `[AgentTask]` (section 3); trigger tokens are never shown |
+| `desk_task_runs` | read | `{ taskId, limit? = 20 }` → `[AgentTaskRun]` |
+| `desk_list_mcp_servers` | read | `{ projectId? }` → `[McpServer]` (5.3), with config secrets masked |
+| `search_app_docs` | read | `{ query, limit? = 5 }` → `[{ doc, heading, text }]` |
+| `desk_create_task` | always asks | a `POST /v1/tasks` body → `AgentTask` |
+| `desk_update_task` | always asks | `{ taskId, ...the fields of PUT /v1/tasks/{id} }` → `AgentTask` |
+| `desk_run_task` | always asks | `{ taskId }` → `AgentTaskRun` |
+| `desk_pause_task` | always asks | `{ taskId, paused }` → `AgentTask` |
+| `desk_start_thread` | always asks | `NewThread` (section 2) → `Thread` |
+| `desk_add_mcp_server` | always asks | `{ name, scope: "user" \| "project", projectId?, config }` → `McpServer` |
+| `desk_update_mcp_server` | always asks | `{ name, projectId?, enabled?, config? }` → `McpServer` |
+| `desk_remove_mcp_server` | always asks | `{ name, projectId? }` → `{ removed: true }` |
+
+- A failure comes back as a tool error with the desk's message.
+- No tool deletes a task or a thread.
+- The read tools get the `Allow` policy, so they never ask.
+
+**App docs.** `docs/desktop.md`, `docs/desktop-host-api.md` and `docs/desktop-tools.md` are embedded in the host. `search_app_docs` splits
+them at their `##` and `###` headings and ranks the sections by the query's words: case-insensitive, with heading matches counting double.
+
+**The host as an MCP server.** `POST /v1/desk/mcp` is a streamable-HTTP MCP endpoint that takes the host's bearer token. It answers with
+JSON only; `GET` and `DELETE` get `405`.
+- Methods:
+  - `initialize` (protocol `2025-06-18`, server name `pisharp-desktop`);
+  - `notifications/initialized`;
+  - `ping`;
+  - `tools/list`;
+  - `tools/call`.
+- Tools:
+  - the `desk` read tools, always;
+  - the write tools, only while outside clients may change the app. The switch is `GET` and `PUT /v1/desk/settings/outside-clients`
+    with `{ allowChanges: bool }`, off by default.
+- An outside client's writes don't ask, because there is no session to ask in. Turning the switch on is the consent.
+- `GET /v1/desk/mcp/connect` → `{ url, claudeCode, json }`: the endpoint URL, a `claude mcp add --transport http …` command line, and an
+  `mcpServers` JSON entry. The last two include the token and back the app's copy buttons.
+
+### 5.3 MCP servers (`Tools/Mcp`)
+
+**Config files** use the CLI's format (`McpConfigurationReader`):
+- A stdio server is `{ command, args?, env?, cwd? }`; an HTTP server is `{ url, headers? }`. Both sit under
+  `{ "mcpServers": { "<name>": … } }`.
+- Each entry can also have `enabled`, `exposure`, `toolExposure`, `timeout` and `description`. `exposure` is `direct`, `deferred`,
+  `codemode` or `hidden`; `codemode` is treated as `deferred`.
+- User servers are in `<data>\mcp.json`, and project servers in `<project>\.pisharp\mcp.json`.
+- A value `"secret:<key>"` in `env` or `headers` is read from the host's secrets. They are kept in `<data>\mcp-secrets.json`, protected
+  with DPAPI for the current user.
+- The CLI's `$VAR`, `${VAR}` and `!command` values also work.
+
+**Trust.**
+- A project server is off until the person trusts it (`PATCH … { trusted: true }`).
+- Trust stores a hash of the server's config. Any change to that config makes the server untrusted again.
+- User servers are trusted.
+
+**State** lives in `<data>\mcp-state.json`: trust hashes, per-tool policies and the server choices of threads.
+
+**Connections.** The host owns one connection per scope, project and server, shared by every session that uses it.
+- A connection opens lazily: when a session that uses the server opens, or on `restart`.
+- A failed connection retries after 1 s, then 2 s, 4 s and so on, up to 60 s. After 5 tries it stays `failed` until `restart`.
+- `notifications/tools/list_changed` refreshes the server's tools. Every session's registry gets the new set at its next model request.
+- stderr and `notifications/message` go to `<data>\logs\mcp-<scope>-<name>.log` and to a 500-line ring, which `logs` reads.
+- OAuth sign-in for HTTP servers isn't supported yet: such a server reports `needs-auth`. A bearer token in a header, given as a `secret:`
+  value, works.
+
+**Tools** go into one extension per server, `mcp.<name>`, installed in the registries of the sessions that use the server.
+- Tool names are `<server>__<tool>`. Characters outside `[A-Za-z0-9_-]` become `_`, and names are cut to 64 characters.
+- `direct` tools are offered to the model. `deferred` ones are `Deferred`: the model loads them with `tool_search`.
+- `hidden` tools, and tools whose policy is `deny`, aren't installed.
+- MCP tools keep `ToolReplay.Unsafe`, so a call interrupted by a restart isn't sent again. The run reports the call as interrupted.
+
+**Which sessions use which servers.**
+- A thread uses every enabled, trusted user server, plus its project's enabled, trusted servers.
+- A thread can make its own choice instead, with `PUT /v1/desk/threads/{sessionId}/mcp-servers`.
+- A task run uses the same servers as a new thread of its project.
+
+**Per-tool policy:**
+- `allow`: the tool never asks;
+- `ask`: it always asks;
+- `deny`: it isn't offered;
+- none: it's judged by the access mode.
+
+**`McpServer`** has these fields:
+- `name`, `scope` (`user` or `project`), `projectId?` and `source`;
+- `transport` (`stdio` or `http`), with `command?` and `args?`, or `url?`;
+- `enabled`, `trusted` and `exposure`;
+- `state`: `disabled`, `untrusted`, `idle`, `connecting`, `connected`, `failed` or `needs-auth`, with `error?`;
+- `tools`: `[McpTool]`;
+- `config`: the raw entry. Every `env` and `headers` value that isn't a `secret:…` reference is shown as `"•••"`.
+
+**`McpTool`** = `{ name, toolName, description, policy: "allow" | "ask" | "deny" | null, readOnlyHint? }`. `name` is the server's tool
+name, and `toolName` is the name the model sees.
+
+| Route | Body / answer |
+| --- | --- |
+| `GET /v1/desk/mcp/servers?projectId=` | `[McpServer]`: the user servers, plus that project's when `projectId` is given |
+| `POST /v1/desk/mcp/servers` | `{ name, scope, projectId?, config }` → `McpServer`; `409` when the name exists in that scope |
+| `PUT /v1/desk/mcp/servers/{name}?projectId=` | `{ config }` → `McpServer`: replaces the entry, and `"•••"` values keep their stored values |
+| `PATCH /v1/desk/mcp/servers/{name}?projectId=` | `{ enabled?, trusted?, toolPolicy?: { "<tool>": "allow" \| "ask" \| "deny" \| null } }` → `McpServer` |
+| `DELETE /v1/desk/mcp/servers/{name}?projectId=` | `204` |
+| `POST /v1/desk/mcp/servers/{name}/restart?projectId=` | connects now and lists the tools → `McpServer` |
+| `GET /v1/desk/mcp/servers/{name}/logs?projectId=&tail=200` | `{ lines: [string] }` |
+| `PUT /v1/desk/mcp/secrets/{key}` / `DELETE` | `{ value }` → `204`; values are never returned |
+| `GET /v1/desk/mcp/import?projectId=` | `[{ source, path, servers: [{ name, transport, summary, exists }] }]` |
+| `POST /v1/desk/mcp/import` | `{ source, path, names: [string], scope, projectId? }` → `[McpServer]` |
+| `GET /v1/desk/threads/{sessionId}/mcp-servers` / `PUT` | `{ servers: [string] \| null }`; `null` means the default set |
+
+Import sources, listed only where the file exists:
+
+| Source | Files |
+| --- | --- |
+| `claude-code` | `~\.claude.json` (its `mcpServers`), and the project's `.mcp.json` |
+| `claude-desktop` | `%APPDATA%\Claude\claude_desktop_config.json` |
+| `vscode` | the project's `.vscode\mcp.json` (its key is `servers`) |
+| `cursor` | `~\.cursor\mcp.json`, and the project's `.cursor\mcp.json` |
+| `pi` | `~\.pi\agent\mcp.json`, and the project's `.pi\mcp.json` |
+
+Import copies entries as they are, so secrets stay as written. The app offers to move them into `secret:` values.
+
+Events: `mcp` (data `{ name?, projectId? }`) after any change to a server, its state or its tools.
+
+### 5.4 Skills and script tools (`Tools/Skills`)
+
+**Skills** are folders with a `SKILL.md` that starts with front matter giving `name` and `description`.
+- User skills are in `<data>\skills\<name>\SKILL.md`.
+- Project skills are in `<project>\.pisharp\skills\<name>\SKILL.md` and `<project>\.claude\skills\<name>\SKILL.md`.
+- The `desk-skills` extension adds a prompt section that lists each skill's name and description.
+- It also adds a `read_skill` tool: `{ name }` → the skill's body, plus a list of the other files in its folder. It's a read tool
+  (`Allow`).
+
+**Script tools** are files named `<data>\tools\<name>.tool.json` or `<project>\.pisharp\tools\<name>.tool.json`. Each holds
+`{ name, description, parameters, command, args?, cwd?, timeoutSeconds?, effect? }`:
+- `parameters` is a JSON Schema, and `args` an array of strings;
+- `cwd` is `session` or `tool`;
+- `timeoutSeconds` defaults to 60;
+- `effect` is `read`, `write` or `exec`, and defaults to `exec`.
+
+How a call runs:
+- The command gets the arguments as JSON on stdin and in `PISHARP_TOOL_ARGS`, plus `PISHARP_SESSION_CWD`.
+- stdout is the result, trimmed to 64 KB. A non-zero exit is a tool error carrying the last 4 KB of stderr.
+- A timeout kills the process tree.
+- `read` tools get `Allow`. `write` and `exec` tools are judged by the access mode, like any writer.
+- Project script tools need trust, as project MCP servers do.
+- Script tools go into the `scripts` extension as `script__<name>`, with `ToolReplay.Unsafe`.
+- A file watcher reloads them, and every session gets the new set at its next request.
+
+| Route | Answer |
+| --- | --- |
+| `GET /v1/desk/skills?projectId=` | `[{ name, description, scope, path }]` |
+| `GET /v1/desk/script-tools?projectId=` | `[{ name, toolName, description, scope, path, effect, trusted, error? }]` |
+| `PATCH /v1/desk/script-tools/{name}?projectId=` | `{ trusted }` → the script tool |
+| `POST /v1/desk/script-tools/reload` | `204` |
+
+Events: `tools` after skills or script tools change.
+
+### 5.5 App (`PiSharp.Desktop`)
+
+- **Settings › Tools & MCP** has four tabs:
+  - **MCP servers:**
+    - each server's state dot and its tools, with a policy menu per tool;
+    - an Add/Edit dialog: command, args and env for stdio, or URL and headers for HTTP, with a secret toggle per value;
+    - Enable, Trust, Restart, Logs and Remove;
+    - Import from other apps.
+  - **Skills.**
+  - **Script tools,** with Trust.
+  - **App tools:** the `desk_*` tools, the "outside clients may change the app" switch, and the connect snippets with copy buttons.
+- **Tools chip in the thread header:** a popup with a checkbox per server for that thread, and "Use defaults".
+- Approvals for always-ask tools carry an "Always asks" label in the Inbox and in the thread.

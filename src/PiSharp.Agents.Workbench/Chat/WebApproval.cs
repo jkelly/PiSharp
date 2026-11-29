@@ -13,6 +13,10 @@
 // is Ask plus the commands on Settings › Tools' allow-list; Auto asks nothing (workspaces are copies, not sandboxes). The run's own grants
 // ("allow this command in all workspaces") let matching calls through in every mode. A resolver that fails asks (it never lets a call
 // through unchecked). Every other session (every chat) keeps Settings › Tools.
+//
+// Decision 0020: a host may also attach a per-call policy (SetPolicy). Allow lets a call through in every mode; AlwaysAsk asks in every mode
+// (only a grant the person gave the session lets it through). PiSharp Desktop uses it for MCP tool policies and for the tools that change
+// the app itself (tasks, MCP servers), which always ask. The Web Agent attaches none, so nothing changes there.
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using PiSharp.Durable;
@@ -33,6 +37,15 @@ public sealed record ApprovalOverride(ToolApprovalMode Mode, string WorkspaceRoo
     public IReadOnlyList<ToolAllowRule> Grants { get; init; } = [];
 }
 
+/// <summary>A per-call approval policy a host attaches with <see cref="WebApproval.SetPolicy"/>.</summary>
+public enum ToolCallPolicy
+{
+    /// <summary>The call never asks.</summary>
+    Allow,
+    /// <summary>The call asks in every mode, unless the person granted it to this session.</summary>
+    AlwaysAsk,
+}
+
 /// <summary>The <c>web-approval</c> extension: tool calls wait for the user's decision in the browser.</summary>
 public static partial class WebApproval
 {
@@ -48,6 +61,29 @@ public static partial class WebApproval
         ArgumentNullException.ThrowIfNull(broker);
         if (resolver is null) Overrides.Remove(broker);
         else Overrides.AddOrUpdate(broker, resolver);
+    }
+
+    /// <summary>Attaches a per-call policy to <paramref name="broker"/>'s sessions (decision 0020, PiSharp Desktop tools): for a session and a
+    /// tool name it answers <see cref="ToolCallPolicy.Allow"/> (the call never asks, in any mode), <see cref="ToolCallPolicy.AlwaysAsk"/> (the
+    /// call asks in every mode, also auto, read-only tools included; allow-lists and overrides' grants don't let it through, only a grant the
+    /// person gave this session), or null (judged as before). Null removes the resolver. A resolver that throws asks.</summary>
+    public static void SetPolicy(ApprovalBroker broker, Func<string, string, ToolCallPolicy?>? resolver)
+    {
+        ArgumentNullException.ThrowIfNull(broker);
+        if (resolver is null) Policies.Remove(broker);
+        else Policies.AddOrUpdate(broker, resolver);
+    }
+
+    private static readonly ConditionalWeakTable<ApprovalBroker, Func<string, string, ToolCallPolicy?>> Policies = new();
+
+    /// <summary>The policy of a call of <paramref name="tool"/> in <paramref name="sessionId"/>: null without a resolver or an answer;
+    /// <see cref="ToolCallPolicy.AlwaysAsk"/> when the resolver throws.</summary>
+    public static ToolCallPolicy? PolicyFor(ApprovalBroker broker, string sessionId, string tool)
+    {
+        ArgumentNullException.ThrowIfNull(broker);
+        if (!Policies.TryGetValue(broker, out var resolver)) return null;
+        try { return resolver(sessionId, tool); }
+        catch (Exception error) when (error is not OperationCanceledException) { return ToolCallPolicy.AlwaysAsk; }
     }
 
     /// <summary>The override of <paramref name="sessionId"/> on <paramref name="broker"/>, or null when it has none. A resolver that throws
@@ -174,13 +210,16 @@ public static partial class WebApproval
         JsonObjectValue call, IHookApi api, DurableContext context)
     {
         if (!(call.TryGetValue("name", out var name) && name is JsonStringValue { Value: { Length: > 0 } tool })) return null;
-        if (!effects.IsWriter(tool)) return null;
+        var policy = PolicyFor(broker, sessionId, tool);
+        if (policy == ToolCallPolicy.Allow) return null;
+        if (policy is null && !effects.IsWriter(tool)) return null;
         if (await api.MemoAsync(MemoName, context).ConfigureAwait(false) is JsonObjectValue memo) return Apply(memo, tool);
         var arguments = call.TryGetValue("arguments", out var args) && args is JsonObjectValue values ? ToNode(values) : new JsonObject();
         bool needed;
         try
         {
-            needed = OverrideFor(broker, sessionId) is { } over
+            needed = policy == ToolCallPolicy.AlwaysAsk ? !ToolAllowList.Allows(broker.Grants(sessionId), tool, arguments)
+                : OverrideFor(broker, sessionId) is { } over
                 ? NeedsApproval(over, tools(), broker.Grants(sessionId), tool, arguments)
                 : NeedsApproval(tools(), broker.Grants(sessionId), tool, arguments);
         }
