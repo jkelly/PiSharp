@@ -199,6 +199,22 @@ internal static partial class Program
             await WaitUntilAsync(async () => (bool)(await app.Expect(200, HttpMethod.Get, "/v1/tasks/" + taskId))["enabled"]! == false, "the task is paused");
             await WaitUntilAsync(async () => (await app.Get($"/v1/sessions/{sessionId}/agents/1/transcript")).Text.Contains("Tool finished: desk_pause_task", StringComparison.Ordinal),
                 "the model gets the result");
+
+            // A second call of the same tool in the same thread asks again: allow-once covers one call only.
+            await app.Expect(202, HttpMethod.Post, $"/v1/sessions/{sessionId}/agents/1/messages", new JsonObject
+            {
+                ["content"] = "tool: desk_pause_task {\"taskId\":\"" + taskId + "\",\"paused\":false}", ["requestId"] = "pause-2",
+            });
+            JsonObject? second = null;
+            await WaitUntilAsync(async () =>
+            {
+                second = (await app.Expect(200, HttpMethod.Get, "/v1/desk/approvals")).AsArray().FirstOrDefault()?.AsObject();
+                return second is not null;
+            }, "the second call waits for approval too");
+            Check((string)second!["id"]! != (string)approval["id"]!, "a new approval");
+            Equal(false, (bool)(await app.Expect(200, HttpMethod.Get, "/v1/tasks/" + taskId))["enabled"]!, "still paused before the second answer");
+            Equal(204, (await app.SendAsync(HttpMethod.Post, "/v1/desk/approvals/" + (string)second["id"]!, new JsonObject { ["choice"] = "allow-once" })).Status, "allow once again");
+            await WaitUntilAsync(async () => (bool)(await app.Expect(200, HttpMethod.Get, "/v1/tasks/" + taskId))["enabled"]!, "the task is resumed");
         });
 
         yield return Case("self.mcp-endpoint", async () =>

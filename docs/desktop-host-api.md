@@ -370,6 +370,8 @@ JSON only; `GET` and `DELETE` get `405`.
   `{ "mcpServers": { "<name>": … } }`.
 - Each entry can also have `enabled`, `exposure`, `toolExposure`, `timeout` and `description`. `exposure` is `direct`, `deferred`,
   `codemode` or `hidden`; `codemode` is treated as `deferred`.
+- An entry that names neither `exposure` nor `toolExposure` is `auto`: its tools are `direct` when the server has at most 30 tools, and
+  `deferred` above that. `McpServer.exposure` reports `auto` for such an entry.
 - User servers are in `<data>\mcp.json`, and project servers in `<project>\.pisharp\mcp.json`.
 - A value `"secret:<key>"` in `env` or `headers` is read from the host's secrets. They are kept in `<data>\mcp-secrets.json`, protected
   with DPAPI for the current user.

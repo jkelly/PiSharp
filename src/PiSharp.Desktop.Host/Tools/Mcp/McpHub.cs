@@ -133,7 +133,8 @@ internal sealed class McpHub : IAsyncDisposable
         var command = raw["command"] is JsonValue c && c.TryGetValue<string>(out var commandText) ? commandText : null;
         var args = raw["args"] is JsonArray a ? a.Select(item => item is JsonValue v && v.TryGetValue<string>(out var text) ? text : item?.ToJsonString() ?? "").ToList() : null;
         var url = raw["url"] is JsonValue u && u.TryGetValue<string>(out var urlText) ? urlText : null;
-        var exposure = definition.Entry is { } entry ? ExposureName(entry.Config.Exposure)
+        // An entry that names no exposure reports "auto": direct up to DirectToolLimit tools, deferred above (see Build).
+        var exposure = raw["exposure"] is null ? "auto" : definition.Entry is { } entry ? ExposureName(entry.Config.Exposure)
             : raw["exposure"] is JsonValue e && e.TryGetValue<string>(out var exposureText) ? exposureText : "codemode";
         var trusted = Trusted(definition);
         string state;
@@ -551,6 +552,9 @@ internal sealed class McpHub : IAsyncDisposable
         }
     }
 
+    /// <summary>The most tools a server without an <c>exposure</c> offers directly; a larger server's tools are deferred.</summary>
+    internal const int DirectToolLimit = 30;
+
     private (Extension Extension, InstalledServer Installed, string Signature, bool Deferred) Build(McpDefinition definition, McpConnection connection,
         ImmutableArray<McpOfferedTool> offered, IReadOnlyDictionary<string, string> policies)
     {
@@ -560,9 +564,16 @@ internal sealed class McpHub : IAsyncDisposable
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
         var signature = new System.Text.StringBuilder().Append(definition.Hash).Append('|').Append(RuntimeHelpers.GetHashCode(connection)).Append('|');
         var deferred = false;
+        // The CLI's default exposure is codemode (deferred here). In the desktop an entry that names no exposure offers its tools directly,
+        // unless the server has more than DirectToolLimit tools, whose schemas would crowd every request: those stay behind tool_search.
+        // An entry with an exposure or any toolExposure (whose keys may be wildcards) is taken as written.
+        var raw = config.Raw.Value;
+        var directByDefault = raw.ValueKind == System.Text.Json.JsonValueKind.Object && !raw.TryGetProperty("exposure", out _) &&
+            !raw.TryGetProperty("toolExposure", out _) && offered.Length <= DirectToolLimit;
         foreach (var tool in offered)
         {
             var exposure = McpConfigurationReader.GetToolExposure(config, tool.Name);
+            if (directByDefault && exposure == McpExposure.Codemode) exposure = McpExposure.Direct;
             if (exposure == McpExposure.Hidden || policies.GetValueOrDefault(tool.Name) == "deny") continue;
             var name = names[tool.Name];
             var isDeferred = exposure != McpExposure.Direct;
