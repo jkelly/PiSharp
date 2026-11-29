@@ -9,6 +9,13 @@
   <FontFamily x:Key="FontMono">Cascadia Mono, Cascadia Code, Consolas</FontFamily>
   <FontFamily x:Key="FontIcons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
+  <!-- A context menu inherits its font from the element that owns it, and the "…" menus hang off icon buttons, whose font is FontIcons
+       (no letters: every item showed as boxes). Menus always use the UI font. -->
+  <Style TargetType="ContextMenu" BasedOn="{StaticResource {x:Type ContextMenu}}">
+    <Setter Property="FontFamily" Value="{StaticResource FontUi}" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+
   <c:BoolVisibility x:Key="Vis" />
   <c:PresentVisibility x:Key="Present" />
   <c:EqualsConverter x:Key="Eq" />
