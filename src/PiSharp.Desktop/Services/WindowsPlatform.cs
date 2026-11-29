@@ -69,10 +69,16 @@ public static class ThemeManager
         app.ThemeMode = light ? ThemeMode.Light : ThemeMode.Dark;
 #pragma warning restore WPF0001
         var dictionaries = app.Resources.MergedDictionaries;
-        var current = dictionaries.FirstOrDefault(d => d.Source?.OriginalString.EndsWith("Dark.xaml", StringComparison.Ordinal) == true ||
-            d.Source?.OriginalString.EndsWith("Light.xaml", StringComparison.Ordinal) == true);
-        var next = new ResourceDictionary { Source = new Uri($"pack://application:,,,/PiSharp.Desktop;component/Themes/{(light ? "Light" : "Dark")}.xaml") };
-        if (current is null) dictionaries.Add(next);
+        Swap(dictionaries, source => source.Contains("PiSharp.Desktop;component/Themes/", StringComparison.Ordinal),
+            new ResourceDictionary { Source = new Uri($"pack://application:,,,/PiSharp.Desktop;component/Themes/{(light ? "Light" : "Dark")}.xaml") });
+        Swap(dictionaries, source => source.Contains("PiSharp.Desktop.Panels;component/Themes/PanelBrushes", StringComparison.Ordinal), PanelFactory.Brushes(light));
+    }
+
+    private static void Swap(System.Collections.ObjectModel.Collection<ResourceDictionary> dictionaries, Func<string, bool> match, ResourceDictionary next)
+    {
+        var current = dictionaries.FirstOrDefault(d => d.Source is { } source && match(source.OriginalString) &&
+            !source.OriginalString.EndsWith("Styles.xaml", StringComparison.Ordinal));
+        if (current is null) dictionaries.Insert(0, next);
         else dictionaries[dictionaries.IndexOf(current)] = next;
     }
 }

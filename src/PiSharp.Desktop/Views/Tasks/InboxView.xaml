@@ -29,7 +29,7 @@
               <Border Style="{StaticResource Card}" BorderBrush="{DynamicResource WarnBorder}" Padding="16,12" Margin="0,0,0,10">
                 <StackPanel>
                   <DockPanel>
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding Waiting}" Style="{StaticResource Faint}" FontSize="12" />
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Waiting}" Style="{StaticResource FaintText}" FontSize="12" />
                     <TextBlock FontSize="13"><Run Text="{Binding Tool, Mode=OneWay}" FontWeight="SemiBold" /><Run Text=" " /><Run Text="{Binding Where, Mode=OneWay}" Foreground="{DynamicResource Muted}" /></TextBlock>
                   </DockPanel>
                   <Border Style="{StaticResource CodeBox}" Margin="0,8,0,10">
@@ -41,7 +41,7 @@
                     <Button Style="{StaticResource BtnSmDanger}" Content="Deny" Command="{Binding DenyCommand}" Margin="0,0,6,0" />
                     <Button Style="{StaticResource BtnSmGhost}" Content="Open thread" Command="{Binding OpenCommand}" />
                   </StackPanel>
-                  <TextBlock Text="{Binding Resolved}" Style="{StaticResource Muted}" Visibility="{Binding Resolved, Converter={StaticResource Present}}" />
+                  <TextBlock Text="{Binding Resolved}" Style="{StaticResource MutedText}" Visibility="{Binding Resolved, Converter={StaticResource Present}}" />
                   <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12.5" Margin="0,6,0,0" TextWrapping="Wrap" Visibility="{Binding Error, Converter={StaticResource Present}}" />
                 </StackPanel>
               </Border>
@@ -75,7 +75,7 @@
                           Command="{Binding DataContext.OpenRunCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
                   <StackPanel>
                     <TextBlock FontSize="13"><Run Text="{Binding TaskName, Mode=OneWay}" FontWeight="Medium" /><Run Text=" · " Foreground="{DynamicResource Faint}" /><Run Text="{Binding Started, Mode=OneWay}" Foreground="{DynamicResource Faint}" /></TextBlock>
-                    <TextBlock Text="{Binding Run.Error}" Style="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Run.Error}" Style="{StaticResource MutedText}" FontSize="12" TextWrapping="Wrap" />
                   </StackPanel>
                 </DockPanel>
               </Border>

@@ -21,7 +21,7 @@
   <DataTemplate DataType="{x:Type th:PanelPlaceholder}">
     <StackPanel Margin="20,28" MaxWidth="340" HorizontalAlignment="Center">
       <TextBlock Style="{StaticResource H3}" Text="{Binding Title}" HorizontalAlignment="Center" Margin="0,0,0,6" />
-      <TextBlock Style="{StaticResource Muted}" Text="{Binding Text}" TextAlignment="Center" />
+      <TextBlock Style="{StaticResource MutedText}" Text="{Binding Text}" TextAlignment="Center" />
       <Border Style="{StaticResource CodeBox}" Margin="0,14,0,0" HorizontalAlignment="Center">
         <TextBlock Style="{StaticResource Mono}" FontSize="12" Text="{Binding WorkingDirectory}" TextWrapping="Wrap" />
       </Border>

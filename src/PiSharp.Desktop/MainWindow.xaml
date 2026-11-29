@@ -110,7 +110,7 @@
             <TextBlock Text="Projects" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" />
           </DockPanel>
 
-          <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Faint}" FontSize="11.5" Margin="12,8,12,10" TextTrimming="CharacterEllipsis"
+          <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource FaintText}" FontSize="11.5" Margin="12,8,12,10" TextTrimming="CharacterEllipsis"
                      Text="{Binding NextTaskText}" Visibility="{Binding NextTaskText, Converter={StaticResource Present}}" />
           <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="6">
             <StackPanel>
@@ -150,7 +150,7 @@
 
           <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="6,0,6,8">
             <StackPanel>
-              <TextBlock Style="{StaticResource Faint}" Margin="8,6,8,0" Text="No projects yet. Add a folder to start a thread in it."
+              <TextBlock Style="{StaticResource FaintText}" Margin="8,6,8,0" Text="No projects yet. Add a folder to start a thread in it."
                          Visibility="{Binding HasProjects, Converter={StaticResource Vis}, ConverterParameter=not}" />
               <ItemsControl ItemsSource="{Binding Groups}" Style="{StaticResource PlainList}">
                 <ItemsControl.ItemTemplate>

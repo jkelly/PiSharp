@@ -43,7 +43,8 @@ public partial class App : Application
             PreferencesPath = preferences,
         };
         ThemeManager.Apply(services.Preferences.Theme);
-        main = new MainViewModel(services, ThemeManager.Apply);
+        PanelFactory.Install(services.Shell, host.DataDirectory);
+        main =new MainViewModel(services, ThemeManager.Apply);
         var window = new MainWindow { DataContext = main };
         MainWindow = window;
         tray = new TrayIcon(main, () => window.Bring());

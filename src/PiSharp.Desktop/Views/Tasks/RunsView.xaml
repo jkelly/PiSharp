@@ -36,7 +36,7 @@
     <TextBlock DockPanel.Dock="Top" Text="{Binding Error}" Foreground="{DynamicResource Danger}" Margin="18,10,18,0" TextWrapping="Wrap" Visibility="{Binding Error, Converter={StaticResource Present}}" />
     <ScrollViewer VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="18,12,18,32">
-        <TextBlock Text="No runs yet." Style="{StaticResource Muted}" Visibility="{Binding Runs.Count, Converter={StaticResource Present}, ConverterParameter=not}" />
+        <TextBlock Text="No runs yet." Style="{StaticResource MutedText}" Visibility="{Binding Runs.Count, Converter={StaticResource Present}, ConverterParameter=not}" />
         <Border Style="{StaticResource Card}" Visibility="{Binding Runs.Count, Converter={StaticResource Present}}">
           <ItemsControl ItemsSource="{Binding Runs}" Focusable="False">
             <ItemsControl.ItemTemplate>
@@ -51,7 +51,7 @@
                       <TextBlock Text="{Binding Status}" VerticalAlignment="Center" />
                     </Border>
                     <TextBlock Grid.Column="1" Text="{Binding TaskName}" FontWeight="Medium" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
-                    <TextBlock Grid.Column="2" Text="{Binding Trigger}" Style="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                    <TextBlock Grid.Column="2" Text="{Binding Trigger}" Style="{StaticResource MutedText}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
                     <TextBlock Grid.Column="3" Text="{Binding Started}" FontSize="12.5" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="4" Text="{Binding Duration}" FontSize="12.5" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="5" Text="{Binding Cost}" Style="{StaticResource Mono}" FontSize="12" VerticalAlignment="Center" />

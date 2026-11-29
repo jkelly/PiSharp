@@ -33,7 +33,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
         Thread = thread;
         Project = project;
         Composer = new ComposerViewModel(this, catalog, thread);
-        RightPanel = new RightPanelViewModel(thread.WorktreePath ?? thread.Cwd ?? project?.Path ?? "");
+        RightPanel = new RightPanelViewModel(thread.WorktreePath ?? thread.Cwd ?? project?.Path ?? "", thread.WorktreePath is null ? null : thread.BaseBranch);
     }
 
     public DeskThread Thread { get; private set; }
@@ -315,6 +315,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
         follow?.Cancel();
         follow?.Dispose();
         follow = null;
+        RightPanel.Dispose();
     }
 }
 

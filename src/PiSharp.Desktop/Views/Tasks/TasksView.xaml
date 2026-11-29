@@ -29,7 +29,7 @@
     <Border DockPanel.Dock="Top" Style="{StaticResource CalloutWarn}" Margin="18,12,18,0" Visibility="{Binding Paused, Converter={StaticResource Vis}}">
       <TextBlock Text="All tasks are paused. Scheduled runs are skipped until you resume." TextWrapping="Wrap" />
     </Border>
-    <TextBlock DockPanel.Dock="Top" Text="{Binding Notice}" Style="{StaticResource Muted}" Margin="18,10,18,0" TextWrapping="Wrap" Visibility="{Binding Notice, Converter={StaticResource Present}}" />
+    <TextBlock DockPanel.Dock="Top" Text="{Binding Notice}" Style="{StaticResource MutedText}" Margin="18,10,18,0" TextWrapping="Wrap" Visibility="{Binding Notice, Converter={StaticResource Present}}" />
     <TextBlock DockPanel.Dock="Top" Text="{Binding Error}" Foreground="{DynamicResource Danger}" Margin="18,10,18,0" TextWrapping="Wrap" Visibility="{Binding Error, Converter={StaticResource Present}}" />
     <ScrollViewer VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="18,14,18,32">
@@ -37,7 +37,7 @@
           <StackPanel HorizontalAlignment="Center">
             <TextBlock Text="&#xE823;" Style="{StaticResource Icon}" FontSize="26" HorizontalAlignment="Center" Foreground="{DynamicResource Faint}" />
             <TextBlock Text="No tasks yet" Style="{StaticResource H3}" HorizontalAlignment="Center" Margin="0,10,0,4" />
-            <TextBlock Text="A task runs an agent on a schedule, on a trigger or after another task, and shows up as a thread." Style="{StaticResource Muted}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="420" />
+            <TextBlock Text="A task runs an agent on a schedule, on a trigger or after another task, and shows up as a thread." Style="{StaticResource MutedText}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="420" />
           </StackPanel>
         </Border>
         <Border Style="{StaticResource Card}" Visibility="{Binding Tasks.Count, Converter={StaticResource Present}}">
@@ -51,7 +51,7 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center">
                       <TextBlock Text="{Binding Name}" FontWeight="Medium" FontSize="13" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Style="{StaticResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis"><Run Text="{Binding ProjectName, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Workspace, Mode=OneWay}" /></TextBlock>
+                      <TextBlock Style="{StaticResource MutedText}" FontSize="12" TextTrimming="CharacterEllipsis"><Run Text="{Binding ProjectName, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Workspace, Mode=OneWay}" /></TextBlock>
                     </StackPanel>
                     <TextBlock Grid.Column="1" Text="{Binding Schedule}" FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="10,0" />
                     <TextBlock Grid.Column="2" Text="{Binding Model}" Style="{StaticResource Mono}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
@@ -59,7 +59,7 @@
                       <TextBlock FontSize="12.5"><Run Text="Next " Foreground="{DynamicResource Faint}" /><Run Text="{Binding NextRun, Mode=OneWay}" /></TextBlock>
                       <StackPanel Orientation="Horizontal">
                         <Ellipse Style="{StaticResource Dot}" Tag="{Binding LastStatus}" Margin="0,0,6,0" Visibility="{Binding LastStatus, Converter={StaticResource Present}}" />
-                        <TextBlock Text="{Binding LastRun}" Style="{StaticResource Faint}" FontSize="12" />
+                        <TextBlock Text="{Binding LastRun}" Style="{StaticResource FaintText}" FontSize="12" />
                       </StackPanel>
                     </StackPanel>
                     <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">

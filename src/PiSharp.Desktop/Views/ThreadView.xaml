@@ -16,7 +16,7 @@
         <StackPanel>
           <TextBox Text="{Binding Text, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent" Padding="0" TextWrapping="Wrap"
                    Foreground="{DynamicResource Text}" FontSize="14" Template="{StaticResource PlainText}" />
-          <TextBlock Style="{StaticResource Faint}" FontSize="11" HorizontalAlignment="Right" Margin="0,4,0,0"
+          <TextBlock Style="{StaticResource FaintText}" FontSize="11" HorizontalAlignment="Right" Margin="0,4,0,0"
                      Visibility="{Binding ImageCount, Converter={StaticResource Present}}">
             <Run Text="{Binding ImageCount, Mode=OneWay}" /> <Run Text="image(s)" />
           </TextBlock>
@@ -27,7 +27,7 @@
     <DataTemplate DataType="{x:Type th:MarkdownRow}">
       <StackPanel>
         <c:MarkdownView Markdown="{Binding Text}" Streaming="{Binding Streaming}" />
-        <TextBlock Style="{StaticResource Faint}" FontSize="11.5" Text="{Binding Footer}" Margin="0,2,0,0"
+        <TextBlock Style="{StaticResource FaintText}" FontSize="11.5" Text="{Binding Footer}" Margin="0,2,0,0"
                    Visibility="{Binding Footer, Converter={StaticResource Present}}" />
       </StackPanel>
     </DataTemplate>
@@ -98,7 +98,7 @@
     </DataTemplate>
 
     <DataTemplate DataType="{x:Type th:EventRow}">
-      <TextBlock Text="{Binding Text}" Style="{StaticResource Faint}" HorizontalAlignment="Center" TextAlignment="Center" />
+      <TextBlock Text="{Binding Text}" Style="{StaticResource FaintText}" HorizontalAlignment="Center" TextAlignment="Center" />
     </DataTemplate>
 
     <DataTemplate DataType="{x:Type th:ErrorRow}">
@@ -134,7 +134,7 @@
         </Border>
         <StackPanel Orientation="Horizontal" Visibility="{Binding Resolved, Converter={StaticResource Present}}">
           <TextBlock Text="&#xE73E;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Faint}" Margin="0,0,6,0" />
-          <TextBlock Text="{Binding Resolved}" Style="{StaticResource Faint}" FontSize="12.5" />
+          <TextBlock Text="{Binding Resolved}" Style="{StaticResource FaintText}" FontSize="12.5" />
         </StackPanel>
       </Grid>
     </DataTemplate>
@@ -186,7 +186,7 @@
           <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
             <TextBlock Text="&#xE707;" Style="{StaticResource Icon}" Foreground="{DynamicResource Info}" Margin="0,0,8,0" />
             <TextBlock Text="Plan ready for review" FontWeight="SemiBold" FontSize="13" />
-            <TextBlock Text="{Binding PlanFile}" Style="{StaticResource Faint}" Margin="8,0,0,0" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding PlanFile}" Style="{StaticResource FaintText}" Margin="8,0,0,0" VerticalAlignment="Center" />
           </StackPanel>
           <c:MarkdownView Markdown="{Binding Plan}" FontSize="13" Margin="0,0,0,10" />
           <WrapPanel>
@@ -195,7 +195,7 @@
             <TextBox Style="{StaticResource Input}" MinHeight="26" Height="26" Padding="8,2" Width="280" FontSize="12" Margin="0,0,0,4"
                      c:Ui.Placeholder="What should change? (sent with Keep planning)" Text="{Binding Feedback, UpdateSourceTrigger=PropertyChanged}" />
           </WrapPanel>
-          <TextBlock Style="{StaticResource Faint}" Text="Plan mode is on: the agent can only read until you approve." />
+          <TextBlock Style="{StaticResource FaintText}" Text="Plan mode is on: the agent can only read until you approve." />
           <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12" TextWrapping="Wrap"
                      Visibility="{Binding Error, Converter={StaticResource Present}}" />
         </StackPanel>
@@ -215,7 +215,7 @@
             <Button Style="{StaticResource BtnSm}" Content="Retry with another model…" Command="{Binding RetryWithAnotherModelCommand}" Margin="0,0,8,0" />
             <Button Style="{StaticResource BtnSmGhost}" Content="Show details" Command="{Binding ToggleDetailsCommand}" />
           </StackPanel>
-          <TextBlock Style="{StaticResource Faint}" Margin="0,8,0,0" Visibility="{Binding ShowDetails, Converter={StaticResource Vis}}">
+          <TextBlock Style="{StaticResource FaintText}" Margin="0,8,0,0" Visibility="{Binding ShowDetails, Converter={StaticResource Vis}}">
             <Run Text="Reason:" /> <Run Text="{Binding Reason, Mode=OneWay}" FontFamily="{StaticResource FontMono}" />
           </TextBlock>
         </StackPanel>
@@ -226,7 +226,7 @@
     <DataTemplate x:Key="ChoiceItem" DataType="{x:Type vm:Choice}">
       <StackPanel>
         <TextBlock Text="{Binding Label}" FontSize="13" />
-        <TextBlock Text="{Binding Description}" Style="{StaticResource Faint}" FontSize="11.5" Visibility="{Binding Description, Converter={StaticResource Present}}" />
+        <TextBlock Text="{Binding Description}" Style="{StaticResource FaintText}" FontSize="11.5" Visibility="{Binding Description, Converter={StaticResource Present}}" />
       </StackPanel>
     </DataTemplate>
   </UserControl.Resources>
@@ -450,14 +450,14 @@
           </StackPanel>
         </Border>
         <DockPanel MaxWidth="820" Margin="0,6,0,0">
-          <TextBlock DockPanel.Dock="Right" Text="{Binding ContextText}" Style="{StaticResource Faint}" FontSize="11.5" />
+          <TextBlock DockPanel.Dock="Right" Text="{Binding ContextText}" Style="{StaticResource FaintText}" FontSize="11.5" />
           <StackPanel Orientation="Horizontal">
             <Border Style="{StaticResource Kbd}"><TextBlock Text="Enter" FontSize="11" Foreground="{DynamicResource Muted}" /></Border>
-            <TextBlock Text=" send" Style="{StaticResource Faint}" FontSize="11.5" Margin="0,0,14,0" />
+            <TextBlock Text=" send" Style="{StaticResource FaintText}" FontSize="11.5" Margin="0,0,14,0" />
             <Border Style="{StaticResource Kbd}"><TextBlock Text="Shift Enter" FontSize="11" Foreground="{DynamicResource Muted}" /></Border>
-            <TextBlock Text=" new line" Style="{StaticResource Faint}" FontSize="11.5" Margin="0,0,14,0" />
+            <TextBlock Text=" new line" Style="{StaticResource FaintText}" FontSize="11.5" Margin="0,0,14,0" />
             <Border Style="{StaticResource Kbd}"><TextBlock Text="Alt Enter" FontSize="11" Foreground="{DynamicResource Muted}" /></Border>
-            <TextBlock Text=" queue while running" Style="{StaticResource Faint}" FontSize="11.5" />
+            <TextBlock Text=" queue while running" Style="{StaticResource FaintText}" FontSize="11.5" />
           </StackPanel>
         </DockPanel>
       </StackPanel>
@@ -488,8 +488,15 @@
           <DockPanel>
             <Button DockPanel.Dock="Right" Style="{StaticResource IconBtn}" Content="&#xE740;" ToolTip="Widen panel" Command="{Binding ToggleWideCommand}" VerticalAlignment="Center" />
             <StackPanel Orientation="Horizontal">
-              <RadioButton Style="{StaticResource Tab}" GroupName="PanelTabs" c:Ui.Glyph="&#xE943;" Content="Diff"
-                           IsChecked="{Binding SelectedTab, Converter={StaticResource Eq}, ConverterParameter=diff}" />
+              <RadioButton Style="{StaticResource Tab}" GroupName="PanelTabs" c:Ui.Glyph="&#xE943;"
+                           IsChecked="{Binding SelectedTab, Converter={StaticResource Eq}, ConverterParameter=diff}">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="Diff" />
+                  <Border Style="{StaticResource Count}" Margin="6,0,0,0" Visibility="{Binding DiffCount, Converter={StaticResource Present}}">
+                    <TextBlock Text="{Binding DiffCount}" />
+                  </Border>
+                </StackPanel>
+              </RadioButton>
               <RadioButton Style="{StaticResource Tab}" GroupName="PanelTabs" c:Ui.Glyph="&#xE756;" Content="Terminal"
                            IsChecked="{Binding SelectedTab, Converter={StaticResource Eq}, ConverterParameter=terminal}" />
               <RadioButton Style="{StaticResource Tab}" GroupName="PanelTabs" c:Ui.Glyph="&#xE8F1;" Content="Git"

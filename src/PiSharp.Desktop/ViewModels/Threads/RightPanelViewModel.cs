@@ -1,38 +1,43 @@
-// Decision 0019 (PiSharp Desktop): the slot for the thread's right panel (Diff, Terminal, Git). PiSharp.Desktop.Panels, built separately,
-// provides DiffPanel, TerminalPanel and GitPanel UserControls that take a working directory; the app sets ContentFactory to create them
-// and shows the placeholder below until then. The view binds a ContentControl to Content, so the panels drop in without a view change.
+// Decision 0019 (PiSharp Desktop): the thread's right panel (Diff, Terminal, Git). The app sets ContentFactory (Services/PanelFactory.cs) to
+// create PiSharp.Desktop.Panels' DiffPanel, TerminalPanel and GitPanel for the thread's working folder; without a factory (the tests) each tab
+// shows a PanelPlaceholder. The view binds a ContentControl to Content. Each tab's content is made once and disposed when the thread closes.
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
 namespace PiSharp.Desktop.ViewModels.Threads;
 
-/// <summary>The panel shown before PiSharp.Desktop.Panels is wired in.</summary>
+/// <summary>A tab's content when no panel factory is set.</summary>
 public sealed record PanelPlaceholder(string Tab, string Title, string Text, string WorkingDirectory);
 
 /// <summary>The right panel of a thread.</summary>
-public sealed partial class RightPanelViewModel : ObservableObject
+public sealed partial class RightPanelViewModel : ObservableObject, IDisposable
 {
     public const string Diff = "diff";
     public const string Terminal = "terminal";
     public const string Git = "git";
 
-    /// <summary>Creates a panel's content for a tab and a working directory; null shows <see cref="PanelPlaceholder"/>.</summary>
-    public static Func<string, string, object?>? ContentFactory { get; set; }
+    /// <summary>Creates a tab's content for a panel; null shows <see cref="PanelPlaceholder"/>.</summary>
+    public static Func<string, RightPanelViewModel, object?>? ContentFactory { get; set; }
 
     private readonly Dictionary<string, object> created = new(StringComparer.Ordinal);
 
-    public RightPanelViewModel(string workingDirectory)
+    public RightPanelViewModel(string workingDirectory, string? baseBranch = null)
     {
         WorkingDirectory = workingDirectory;
+        BaseBranch = baseBranch;
         content = Create(Diff);
     }
 
     public string WorkingDirectory { get; }
+    /// <summary>The branch a worktree thread started from: the diff compares against it.</summary>
+    public string? BaseBranch { get; }
 
     [ObservableProperty] private bool isOpen = true;
     [ObservableProperty] private bool isWide;
     [ObservableProperty] private string selectedTab = Diff;
     [ObservableProperty] private object? content;
+    /// <summary>The Diff tab's badge: changed files.</summary>
+    [ObservableProperty] private int diffCount;
 
     partial void OnSelectedTabChanged(string value) => Content = Create(value);
 
@@ -43,7 +48,7 @@ public sealed partial class RightPanelViewModel : ObservableObject
     private object Create(string tab)
     {
         if (created.TryGetValue(tab, out var existing)) return existing;
-        var made = ContentFactory?.Invoke(tab, WorkingDirectory) ?? tab switch
+        var made = ContentFactory?.Invoke(tab, this) ?? tab switch
         {
             Terminal => new PanelPlaceholder(tab, "Terminal", "Terminal tabs in the thread's working folder will show here. Agent commands show in the transcript.", WorkingDirectory),
             Git => new PanelPlaceholder(tab, "Git", "Commit, push, pull request, merge or discard the worktree will show here.", WorkingDirectory),
@@ -51,5 +56,12 @@ public sealed partial class RightPanelViewModel : ObservableObject
         };
         created[tab] = made;
         return made;
+    }
+
+    /// <summary>Disposes the panels (the terminal's shells and WebView2).</summary>
+    public void Dispose()
+    {
+        foreach (var made in created.Values) (made as IDisposable)?.Dispose();
+        created.Clear();
     }
 }

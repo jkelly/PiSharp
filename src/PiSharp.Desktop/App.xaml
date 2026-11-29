@@ -9,6 +9,7 @@
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="pack://application:,,,/PiSharp.Desktop;component/Themes/Dark.xaml" />
+        <ResourceDictionary Source="pack://application:,,,/PiSharp.Desktop.Panels;component/Themes/PanelBrushes.xaml" />
         <ResourceDictionary Source="pack://application:,,,/PiSharp.Desktop;component/Themes/Styles.xaml" />
         <ResourceDictionary Source="pack://application:,,,/PiSharp.Desktop;component/Views/Templates.xaml" />
       </ResourceDictionary.MergedDictionaries>

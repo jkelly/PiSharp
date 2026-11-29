@@ -23,7 +23,7 @@
     <StackPanel MaxWidth="560" Margin="28,40,28,40">
       <c:AppMark Width="44" Height="37" Margin="0,0,0,14" />
       <TextBlock Text="Welcome to PiSharp Desktop" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
-      <TextBlock Style="{StaticResource Muted}" TextAlignment="Center" Margin="0,8,0,24" LineHeight="21"
+      <TextBlock Style="{StaticResource MutedText}" TextAlignment="Center" Margin="0,8,0,24" LineHeight="21"
                  Text="Coding agents for your repositories, with threads and scheduled tasks that keep running in a small background host when this window is closed." />
 
       <!-- 1. Host -->
@@ -39,7 +39,7 @@
             </Border>
             <TextBlock Text="Background host" Style="{StaticResource H3}" VerticalAlignment="Center" />
           </DockPanel>
-          <TextBlock Text="{Binding HostMessage}" Style="{StaticResource Muted}" Margin="36,0,0,8" />
+          <TextBlock Text="{Binding HostMessage}" Style="{StaticResource MutedText}" Margin="36,0,0,8" />
           <StackPanel Margin="36,0,0,0" Visibility="{Binding IsConnected, Converter={StaticResource Vis}}">
             <StackPanel Style="{StaticResource Line}">
               <TextBlock Text="&#xE73E;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Ok}" Margin="0,0,8,0" />
@@ -63,7 +63,7 @@
         <StackPanel>
           <DockPanel Margin="0,0,0,10">
             <Border Style="{StaticResource Step}"><TextBlock Text="2" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
-            <TextBlock DockPanel.Dock="Right" Text="Add more later in Settings › Accounts" Style="{StaticResource Faint}" VerticalAlignment="Center" />
+            <TextBlock DockPanel.Dock="Right" Text="Add more later in Settings › Accounts" Style="{StaticResource FaintText}" VerticalAlignment="Center" />
             <TextBlock Text="Connect a model provider" Style="{StaticResource H3}" VerticalAlignment="Center" />
           </DockPanel>
           <StackPanel Orientation="Horizontal" Margin="36,0,0,8" Visibility="{Binding HasProvider, Converter={StaticResource Vis}}">
@@ -75,32 +75,32 @@
                     Command="{Binding NavigateCommand}" CommandParameter="settings" HorizontalContentAlignment="Left">
               <StackPanel Orientation="Horizontal">
                 <ContentPresenter Content="anthropic" ContentTemplate="{StaticResource LogoTemplate}" Margin="0,0,10,0" />
-                <StackPanel><TextBlock Text="Anthropic API key" FontSize="13" /><TextBlock Text="Claude models" Style="{StaticResource Faint}" FontSize="11.5" /></StackPanel>
+                <StackPanel><TextBlock Text="Anthropic API key" FontSize="13" /><TextBlock Text="Claude models" Style="{StaticResource FaintText}" FontSize="11.5" /></StackPanel>
               </StackPanel>
             </Button>
             <Button Style="{StaticResource MenuItem}" BorderThickness="1" BorderBrush="{DynamicResource Border}" Margin="0,0,0,6" Padding="10,8"
                     Command="{Binding NavigateCommand}" CommandParameter="settings" HorizontalContentAlignment="Left">
               <StackPanel Orientation="Horizontal">
                 <ContentPresenter Content="openai" ContentTemplate="{StaticResource LogoTemplate}" Margin="0,0,10,0" />
-                <StackPanel><TextBlock Text="OpenAI API key" FontSize="13" /><TextBlock Text="GPT models" Style="{StaticResource Faint}" FontSize="11.5" /></StackPanel>
+                <StackPanel><TextBlock Text="OpenAI API key" FontSize="13" /><TextBlock Text="GPT models" Style="{StaticResource FaintText}" FontSize="11.5" /></StackPanel>
               </StackPanel>
             </Button>
             <Button Style="{StaticResource MenuItem}" BorderThickness="1" BorderBrush="{DynamicResource Border}" Margin="0,0,6,0" Padding="10,8"
                     Command="{Binding NavigateCommand}" CommandParameter="settings" HorizontalContentAlignment="Left">
               <StackPanel Orientation="Horizontal">
                 <ContentPresenter Content="openai-codex" ContentTemplate="{StaticResource LogoTemplate}" Margin="0,0,10,0" />
-                <StackPanel><TextBlock Text="Sign in with ChatGPT" FontSize="13" /><TextBlock Text="Codex models on your ChatGPT plan" Style="{StaticResource Faint}" FontSize="11.5" /></StackPanel>
+                <StackPanel><TextBlock Text="Sign in with ChatGPT" FontSize="13" /><TextBlock Text="Codex models on your ChatGPT plan" Style="{StaticResource FaintText}" FontSize="11.5" /></StackPanel>
               </StackPanel>
             </Button>
             <Button Style="{StaticResource MenuItem}" BorderThickness="1" BorderBrush="{DynamicResource Border}" Padding="10,8"
                     Command="{Binding NavigateCommand}" CommandParameter="settings" HorizontalContentAlignment="Left">
               <StackPanel Orientation="Horizontal">
                 <ContentPresenter Content="github-copilot" ContentTemplate="{StaticResource LogoTemplate}" Margin="0,0,10,0" />
-                <StackPanel><TextBlock Text="Sign in with GitHub Copilot" FontSize="13" /><TextBlock Text="Device code sign-in" Style="{StaticResource Faint}" FontSize="11.5" /></StackPanel>
+                <StackPanel><TextBlock Text="Sign in with GitHub Copilot" FontSize="13" /><TextBlock Text="Device code sign-in" Style="{StaticResource FaintText}" FontSize="11.5" /></StackPanel>
               </StackPanel>
             </Button>
           </UniformGrid>
-          <TextBlock Style="{StaticResource Faint}" Margin="36,8,0,0" Text="The host stores keys encrypted with Windows DPAPI for your user account." />
+          <TextBlock Style="{StaticResource FaintText}" Margin="36,8,0,0" Text="The host stores keys encrypted with Windows DPAPI for your user account." />
         </StackPanel>
       </Border>
 

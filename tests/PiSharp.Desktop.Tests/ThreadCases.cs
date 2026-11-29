@@ -1,0 +1,294 @@
+using System.Collections.ObjectModel;
+using System.Text.Json.Nodes;
+using PiSharp.Desktop.Services;
+using PiSharp.Desktop.ViewModels.Threads;
+using PiSharp.Durable.Client;
+
+// The thread screen: AgentModel frames reduced into transcript rows, the approval, question and plan cards calling the right routes, and
+// the composer's send.
+internal static partial class Program
+{
+    private const string Session = "s-1";
+
+    private static JsonObject Entry(long id, string kind, JsonObject message) =>
+        JsonNode.Parse(new JsonObject { ["id"] = id, ["kind"] = kind, ["model"] = new JsonArray(message) }.ToJsonString())!.AsObject();
+
+    private static JsonObject TextPart(string text) => new() { ["type"] = "text", ["text"] = text };
+
+    private static JsonObject User(long id, string text) =>
+        Entry(id, "pi.user", new JsonObject { ["role"] = "user", ["content"] = new JsonArray(TextPart(text)), ["timestamp"] = 1 });
+
+    private static JsonObject Call(string id, string name, JsonObject args) =>
+        new() { ["type"] = "toolCall", ["id"] = id, ["name"] = name, ["arguments"] = args };
+
+    private static JsonObject Answer(long id, string text, params JsonObject[] calls)
+    {
+        var content = new JsonArray();
+        if (text.Length > 0) content.Add(TextPart(text));
+        foreach (var call in calls) content.Add(call);
+        return Entry(id, "pi.assistant", new JsonObject
+        {
+            ["role"] = "assistant", ["content"] = content, ["provider"] = "faux", ["model"] = "echo", ["api"] = "faux-api",
+            ["stopReason"] = calls.Length > 0 ? "toolUse" : "stop", ["timestamp"] = 1,
+        });
+    }
+
+    private static JsonObject Result(long id, string callId, string tool, string text) =>
+        Entry(id, "pi.tool-result", new JsonObject
+        {
+            ["role"] = "toolResult", ["toolCallId"] = callId, ["toolName"] = tool, ["content"] = new JsonArray(TextPart(text)), ["isError"] = false,
+            ["timestamp"] = 1,
+        });
+
+    private static JsonObject Snapshot(IEnumerable<JsonObject> entries, IEnumerable<JsonObject>? tools = null, bool running = false, JsonObject? failure = null,
+        JsonArray? inbox = null)
+    {
+        var snapshot = new JsonObject
+        {
+            ["entries"] = new JsonArray([.. entries]), ["tools"] = new JsonArray([.. tools ?? []]), ["nestedTools"] = new JsonArray(),
+            ["compactions"] = new JsonArray(), ["agent"] = new JsonObject(), ["usage"] = new JsonObject(),
+        };
+        if (running) snapshot["run"] = new JsonObject { ["taskId"] = 9 };
+        if (failure is not null) snapshot["runFailure"] = failure;
+        return new JsonObject { ["type"] = "snapshot", ["snapshot"] = snapshot, ["inbox"] = inbox ?? [] };
+    }
+
+    private static JsonObject Pending(string callId, long taskId, string name, JsonObject details)
+    {
+        details["state"] = "pending";
+        return new JsonObject { ["callId"] = callId, ["name"] = name, ["status"] = "running", ["taskId"] = taskId, ["details"] = details };
+    }
+
+    private static List<JsonObject> Explored() =>
+    [
+        User(1, "What does the README say?"),
+        Answer(2, "Let me look.", Call("c1", "read", new JsonObject { ["path"] = "README.md" }), Call("c2", "grep", new JsonObject { ["pattern"] = "TODO", ["path"] = "src" })),
+        Result(3, "c1", "read", "# demo\nline 2\nline 3"),
+        Result(4, "c2", "grep", "src/a.cs:1: TODO\nsrc/b.cs:9: TODO"),
+        Answer(5, "It is a **demo** project."),
+    ];
+
+    private static DeskThread Thread(string session = Session, string? project = "p1") =>
+        new() { SessionId = session, AgentId = 1, ProjectId = project, Name = "Explain", Cwd = @"C:\repo" };
+
+    private static DeskApproval Approval(string session, long task, string tool, JsonObject args, string kind = "thread") => new()
+    {
+        Id = $"{session}.{task}", SessionId = session, AgentId = 1, ToolTaskId = task, CallId = "call-" + task, Tool = tool, Arguments = args,
+        CreatedAt = task, Source = new ApprovalSource { Kind = kind, RunId = kind == "task-run" ? "r-1" : null },
+    };
+
+    private static async Task<(FakeHost Host, ThreadViewModel Thread)> OpenThreadAsync()
+    {
+        var host = await FakeHost.StartAsync();
+        var services = await host.ServicesAsync();
+        return (host, new ThreadViewModel(services, Thread(), null, new DeskModelCatalog()));
+    }
+
+    private static IEnumerable<(string, Func<Task>)> ThreadCases() =>
+    [
+        Case("thread.transcript-rows-from-frames", () =>
+        {
+            var model = new AgentModel();
+            Check(model.Apply(Snapshot(Explored())), "a snapshot is an agent frame");
+            var rows = TranscriptProjection.Rows(model.Items);
+            Equal("UserRow,MarkdownRow,ToolGroupRow,MarkdownRow", string.Join(",", rows.Select(row => row.GetType().Name)), "the row kinds");
+            var group = (ToolGroupRow)rows[2];
+            Equal("Explored 1 file, 1 search", group.Summary, "the group summary");
+            Equal("cc1-group", group.Key, "keyed by its first call");
+            Equal("read,grep", string.Join(",", group.Tools.Select(tool => tool.Name)), "the grouped calls");
+            Equal("3 lines", group.Tools[0].Stat, "a read's line count");
+            Equal("2 matches", group.Tools[1].Stat, "a grep's match count");
+            Equal("\"TODO\" src", group.Tools[1].Argument, "a grep's pattern and path");
+            var answer = (MarkdownRow)rows[3];
+            Equal("It is a **demo** project.", answer.Text, "the answer's markdown");
+            Equal("echo", answer.Footer, "the model under a finished answer");
+            Check(!answer.Streaming, "finished");
+        }),
+
+        Case("thread.transcript-write-card-and-single-tool", () =>
+        {
+            var model = new AgentModel();
+            model.Apply(Snapshot(
+            [
+                User(1, "Add a file"),
+                Answer(2, "", Call("w1", "write", new JsonObject { ["path"] = "a.txt", ["content"] = "one\ntwo" })),
+                Result(3, "w1", "write", "Wrote a.txt"),
+                Answer(4, "", Call("b1", "bash", new JsonObject { ["command"] = "dotnet build" })),
+                Result(5, "b1", "bash", "Build succeeded."),
+            ]));
+            var tools = TranscriptProjection.Rows(model.Items).OfType<ToolRow>().ToList();
+            Equal(2, tools.Count, "two cards, not grouped");
+            Equal("+2", tools[0].Stat, "a write counts its lines");
+            Equal("add", tools[0].StatTone, "in the add tone");
+            Equal("+one\n+two", tools[0].Body, "added lines");
+            Check(tools[0].IsExpanded && tools[0].BodyIsAdded, "a write opens with its added lines");
+            Equal("dotnet build", tools[1].Argument, "the command");
+            Check(!tools[1].IsExpanded, "a finished command is collapsed");
+        }),
+
+        Case("thread.reconcile-keeps-rows", () =>
+        {
+            var target = new ObservableCollection<TranscriptRow>();
+            var model = new AgentModel();
+            model.Apply(Snapshot(Explored().Take(1)));
+            TranscriptProjection.Reconcile(target, TranscriptProjection.Rows(model.Items));
+            var first = target[0];
+            model.Apply(Snapshot(Explored()));
+            TranscriptProjection.Reconcile(target, TranscriptProjection.Rows(model.Items));
+            Equal(4, target.Count, "rows added");
+            Check(ReferenceEquals(first, target[0]), "the unchanged user row is the same instance");
+            model.Apply(Snapshot(Explored().Take(1)));
+            TranscriptProjection.Reconcile(target, TranscriptProjection.Rows(model.Items));
+            Equal(1, target.Count, "rows removed");
+            Check(ReferenceEquals(first, target[0]), "still the same instance");
+        }),
+
+        Case("thread.rows-add-cards-for-this-thread", async () =>
+        {
+            var (host, thread) = await OpenThreadAsync();
+            await using var _ = host;
+            thread.ApplyFrame(Snapshot([User(1, "Go")],
+            [
+                Pending("q1", 7, "ask_user_question", new JsonObject
+                {
+                    ["kind"] = "pisharp.questions",
+                    ["questions"] = new JsonArray(new JsonObject
+                    {
+                        ["question"] = "Which database?", ["header"] = "DB", ["multiSelect"] = false,
+                        ["options"] = new JsonArray(new JsonObject { ["label"] = "SQLite" }, new JsonObject { ["label"] = "SQL Server" }),
+                    }),
+                }),
+                Pending("p1", 8, "exit_plan_mode", new JsonObject { ["kind"] = "pisharp.plan-approval", ["plan"] = "1. Do it", ["planFile"] = "plan.md" }),
+            ], running: true));
+            thread.UpdateApprovals([Approval(Session, 11, "bash", new JsonObject { ["command"] = "dotnet add package Foo" }), Approval("other", 12, "bash", new JsonObject())]);
+            var kinds = thread.Rows.Select(row => row.GetType().Name).ToList();
+            Equal(1, kinds.Count(kind => kind == nameof(ApprovalRow)), "only this thread's approval");
+            Check(kinds.Contains(nameof(QuestionRow)) && kinds.Contains(nameof(PlanReviewRow)), "a question and a plan review: " + string.Join(",", kinds));
+            var approval = thread.Rows.OfType<ApprovalRow>().Single();
+            Equal("Allow this command?", approval.Title, "a command's title");
+            Equal("dotnet add package Foo", approval.Detail, "the command");
+            Equal("Always allow dotnet add … here", approval.AlwaysLabel, "the always label");
+            var plan = thread.Rows.OfType<PlanReviewRow>().Single();
+            Equal("1. Do it", plan.Plan, "the plan");
+            Equal("plan.md", plan.PlanFile, "the plan file");
+
+            thread.ApplyFrame(Snapshot([User(1, "Go")], failure: new JsonObject { ["taskId"] = 4, ["inputs"] = new JsonArray(2), ["reason"] = "model_error", ["detail"] = "429" }));
+            Check(thread.Rows.OfType<FailedRow>().Single().Detail == "429", "a failed run's card");
+            thread.ApplyFrame(Snapshot([User(1, "Go")], failure: new JsonObject { ["taskId"] = 4, ["inputs"] = new JsonArray(2), ["reason"] = "aborted" }));
+            Check(!thread.Rows.OfType<FailedRow>().Any(), "no card for a stopped run");
+        }),
+
+        Case("thread.approval-card-commands-call-the-desk-route", async () =>
+        {
+            var (host, thread) = await OpenThreadAsync();
+            await using var _ = host;
+            var once = new ApprovalRow(Approval(Session, 21, "bash", new JsonObject { ["command"] = "ls" }), thread);
+            await once.AllowOnceCommand.ExecuteAsync(null);
+            var deny = new ApprovalRow(Approval(Session, 22, "write", new JsonObject { ["path"] = "a.txt" }), thread) { Reason = "Not that file" };
+            await deny.DenyCommand.ExecuteAsync(null);
+            var always = new ApprovalRow(Approval(Session, 23, "edit", new JsonObject { ["path"] = "b.txt" }, kind: "task-run"), thread);
+            Equal("Always allow edit for this task", always.AlwaysLabel, "a task run's always label");
+            await always.AllowAlwaysCommand.ExecuteAsync(null);
+
+            var calls = host.Calls;
+            Equal(3, calls.Count, "three decisions");
+            Equal("POST /v1/desk/approvals/s-1.21", calls[0].Method + " " + calls[0].Path, "allow once's route");
+            Equal("""{"choice":"allow-once"}""", calls[0].Body?.ToJsonString(), "allow once's body");
+            Equal("""{"choice":"deny","reason":"Not that file"}""", calls[1].Body?.ToJsonString(), "deny with a reason");
+            Equal("""{"choice":"always"}""", calls[2].Body?.ToJsonString(), "always");
+            Check(once.Resolved?.StartsWith("Allowed once", StringComparison.Ordinal) == true, "the card says what was decided");
+            Check(deny.Resolved?.StartsWith("Denied", StringComparison.Ordinal) == true, "denied");
+
+            host.Respond = _ => (409, """{"error":{"code":"conflict","message":"Already decided."}}""");
+            var late = new ApprovalRow(Approval(Session, 24, "bash", new JsonObject { ["command"] = "ls" }), thread);
+            await late.AllowOnceCommand.ExecuteAsync(null);
+            Check(late.Resolved is null, "not resolved");
+            Check(late.Error?.Contains("Already decided", StringComparison.Ordinal) == true, "the host's message on the card: " + late.Error);
+        }),
+
+        Case("thread.question-and-plan-answers-call-interactions", async () =>
+        {
+            var (host, thread) = await OpenThreadAsync();
+            await using var _ = host;
+            var details = new JsonObject
+            {
+                ["kind"] = "pisharp.questions",
+                ["questions"] = new JsonArray(
+                    new JsonObject { ["question"] = "Which?", ["multiSelect"] = false, ["options"] = new JsonArray(new JsonObject { ["label"] = "A" }, new JsonObject { ["label"] = "B" }) },
+                    new JsonObject { ["question"] = "Also?", ["multiSelect"] = true, ["options"] = new JsonArray(new JsonObject { ["label"] = "X" }, new JsonObject { ["label"] = "Y" }) },
+                    new JsonObject { ["question"] = "Name?", ["multiSelect"] = false, ["options"] = new JsonArray(new JsonObject { ["label"] = "Default" }) }),
+            };
+            var question = new QuestionRow(new PendingCall(7, "q1", "ask_user_question", details), thread);
+            question.Questions[0].PickCommand.Execute(question.Questions[0].Options[1]);
+            question.Questions[1].PickCommand.Execute(question.Questions[1].Options[0]);
+            question.Questions[1].PickCommand.Execute(question.Questions[1].Options[1]);
+            question.Questions[2].Other = "  custom  ";
+            await question.AnswerCommand.ExecuteAsync(null);
+            await question.DeclineCommand.ExecuteAsync(null);
+
+            var plan = new PlanReviewRow(new PendingCall(8, "p1", "exit_plan_mode", new JsonObject { ["kind"] = "pisharp.plan-approval", ["plan"] = "Steps" }), thread);
+            await plan.ApproveCommand.ExecuteAsync(null);
+            plan.Feedback = " Add tests first ";
+            await plan.KeepPlanningCommand.ExecuteAsync(null);
+
+            var calls = host.Calls;
+            Equal("/v1/sessions/s-1/agents/1/interactions/7", calls[0].Path, "the question's route");
+            Equal("""{"answers":[{"selected":["B"]},{"selected":["X","Y"]},{"selected":[],"other":"custom"}]}""", calls[0].Body?.ToJsonString(), "the answers");
+            Equal("""{"decline":true}""", calls[1].Body?.ToJsonString(), "decline");
+            Equal("/v1/sessions/s-1/agents/1/interactions/8", calls[2].Path, "the plan's route");
+            Equal("""{"approved":true}""", calls[2].Body?.ToJsonString(), "approve");
+            Equal("""{"approved":false,"feedback":"Add tests first"}""", calls[3].Body?.ToJsonString(), "keep planning with feedback");
+        }),
+
+        Case("thread.composer-sends-follow-up-or-steer", async () =>
+        {
+            var (host, thread) = await OpenThreadAsync();
+            await using var _ = host;
+            thread.ApplyFrame(Snapshot([User(1, "Go")]));
+            Check(!thread.Composer.SendCommand.CanExecute(null), "nothing to send");
+            thread.Composer.Text = "  Fix the build  ";
+            Check(thread.Composer.SendCommand.CanExecute(null), "text to send");
+            await thread.Composer.SendCommand.ExecuteAsync(null);
+            Equal("", thread.Composer.Text, "the box is cleared");
+
+            thread.ApplyFrame(Snapshot([User(1, "Go")], running: true));
+            thread.Composer.Text = "Use SQLite";
+            await thread.Composer.SendCommand.ExecuteAsync(null);
+            thread.Composer.Text = "Then run the tests";
+            await thread.Composer.QueueMessageCommand.ExecuteAsync(null);
+            thread.Composer.Attachments.Add(@"C:\repo\a.cs");
+            thread.Composer.Text = "Look";
+            await thread.Composer.QueueMessageCommand.ExecuteAsync(null);
+
+            var calls = host.Calls;
+            Equal(4, calls.Count, "four messages");
+            Check(calls.All(call => call.Method == "POST" && call.Path == "/v1/sessions/s-1/agents/1/messages"), "POST .../messages");
+            Equal("Fix the build|followUp", $"{calls[0].Body?["content"]}|{calls[0].Body?["whenBusy"]}", "idle: follow up, trimmed");
+            Equal("Use SQLite|steer", $"{calls[1].Body?["content"]}|{calls[1].Body?["whenBusy"]}", "running: steer");
+            Equal("Then run the tests|followUp", $"{calls[2].Body?["content"]}|{calls[2].Body?["whenBusy"]}", "Alt+Enter queues");
+            Equal("Look\n\n@C:\\repo\\a.cs", calls[3].Body?["content"]?.GetValue<string>(), "attachments as @path lines");
+            Check(calls[0].Body?["requestId"]?.GetValue<string>() is { Length: > 0 }, "a request id");
+            Equal(0, thread.Composer.Attachments.Count, "attachments cleared");
+
+            host.Respond = _ => (409, """{"error":{"code":"conflict","message":"Busy."}}""");
+            thread.Composer.Text = "Keep me";
+            await thread.Composer.SendCommand.ExecuteAsync(null);
+            Equal("Keep me", thread.Composer.Text, "a failed send keeps the text");
+            Check(thread.Error is { Length: > 0 }, "and shows the error");
+        }),
+
+        Case("thread.composer-stop-and-queue-chips", async () =>
+        {
+            var (host, thread) = await OpenThreadAsync();
+            await using var _ = host;
+            thread.ApplyFrame(Snapshot([User(1, "Go")], running: true,
+                inbox: [new JsonObject { ["id"] = 31, ["content"] = "after this", ["mode"] = "followUp" }]));
+            Equal(1, thread.Composer.Queue.Count, "a queued message chip");
+            await thread.Composer.RemoveQueuedCommand.ExecuteAsync(thread.Composer.Queue[0]);
+            await thread.Composer.StopCommand.ExecuteAsync(null);
+            var calls = host.Calls;
+            Equal("DELETE /v1/sessions/s-1/agents/1/inbox/31", calls[0].Method + " " + calls[0].Path, "removing a queued message");
+            Equal("POST /v1/sessions/s-1/agents/1/abort", calls[1].Method + " " + calls[1].Path, "stop");
+        }),
+    ];
+}

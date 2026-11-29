@@ -18,7 +18,7 @@
             <Button Style="{StaticResource Btn}" Content="Cancel" Command="{Binding CancelCommand}" Margin="0,0,8,0" />
             <Button Style="{StaticResource BtnPrimary}" Content="Start thread" Command="{Binding StartCommand}" IsDefault="True" />
           </StackPanel>
-          <TextBlock Text="{Binding Hint}" Style="{StaticResource Faint}" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding Hint}" Style="{StaticResource FaintText}" VerticalAlignment="Center" />
         </DockPanel>
       </Border>
       <ScrollViewer MaxHeight="560" VerticalScrollBarVisibility="Auto">
@@ -37,14 +37,14 @@
                        IsChecked="{Binding UseWorktree, Converter={StaticResource Eq}, ConverterParameter=False}">
             <StackPanel>
               <TextBlock Text="In the project folder" FontWeight="Medium" FontSize="13" />
-              <TextBlock Text="{Binding InPlaceText}" Style="{StaticResource Muted}" FontSize="12" />
+              <TextBlock Text="{Binding InPlaceText}" Style="{StaticResource MutedText}" FontSize="12" />
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource RadioCard}" GroupName="Workspace" Margin="0,0,0,14" IsEnabled="{Binding CanUseWorktree}"
                        IsChecked="{Binding UseWorktree, Converter={StaticResource Eq}, ConverterParameter=True}">
             <StackPanel>
               <TextBlock Text="New git worktree" FontWeight="Medium" FontSize="13" />
-              <TextBlock Text="An isolated checkout. Review the diff, then merge, commit or discard." Style="{StaticResource Muted}" FontSize="12" />
+              <TextBlock Text="An isolated checkout. Review the diff, then merge, commit or discard." Style="{StaticResource MutedText}" FontSize="12" />
             </StackPanel>
           </RadioButton>
 

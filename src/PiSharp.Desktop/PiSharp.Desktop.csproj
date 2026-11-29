@@ -37,6 +37,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../PiSharp.Durable.Client/PiSharp.Durable.Client.csproj" />
+    <ProjectReference Include="../PiSharp.Desktop.Panels/PiSharp.Desktop.Panels.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Provider logos (Lobe Icons, MIT; see src/PiSharp.Web.Common/wwwroot/img/providers/README.md), drawn as WPF geometry. -->

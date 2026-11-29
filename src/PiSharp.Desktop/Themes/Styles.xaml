@@ -51,12 +51,12 @@
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="Foreground" Value="{DynamicResource Muted}" />
   </Style>
-  <Style x:Key="Muted" TargetType="TextBlock">
+  <Style x:Key="MutedText" TargetType="TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource Muted}" />
     <Setter Property="FontSize" Value="13" />
     <Setter Property="TextWrapping" Value="Wrap" />
   </Style>
-  <Style x:Key="Faint" TargetType="TextBlock">
+  <Style x:Key="FaintText" TargetType="TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource Faint}" />
     <Setter Property="FontSize" Value="12" />
     <Setter Property="TextWrapping" Value="Wrap" />

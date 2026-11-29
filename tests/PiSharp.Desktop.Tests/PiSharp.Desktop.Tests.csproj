@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Decision 0019: PiSharp Desktop's app (src/PiSharp.Desktop) without a window: host discovery, the desk SSE parser, the transcript's rows,
+       the approval, question and plan cards, the composer and the sidebar, against an in-process fake host (FakeHost.cs, Kestrel on a free
+       loopback port) that records every request. The runner is the durable server tests' (Program.cs). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);PISHARP_DURABLE001</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/PiSharp.Desktop/PiSharp.Desktop.csproj" />
+  </ItemGroup>
+</Project>
