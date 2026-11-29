@@ -83,9 +83,15 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
 
     private JsonObjectValue? StreamFields(string sessionId)
     {
-        if (bindings.Get(sessionId) is not { } binding) return null;
-        var account = binding.AccountId;
         var provider = Volatile.Read(ref host)?.Sessions.FirstOrDefault(session => session.Id == sessionId)?.Model?.Provider;
+        if (bindings.Get(sessionId) is not { } binding)
+        {
+            // A session the desk did not create (an Agent Task run, made by the scheduler) has no binding: it uses its provider's active
+            // account, as a thread does when its model moves to another provider.
+            var active = provider is not null && CustomProviderJson.IsBuiltin(provider) ? accounts.Active(provider)?.Id : null;
+            return active is null ? null : SessionStreamMetadata.Fields(("account", active));
+        }
+        var account = binding.AccountId;
         if (provider is not null && provider != binding.Provider)
             account = CustomProviderJson.IsBuiltin(provider) ? accounts.Active(provider)?.Id : null;
         return SessionStreamMetadata.Fields(("account", account), ("tier", binding.Tier));
