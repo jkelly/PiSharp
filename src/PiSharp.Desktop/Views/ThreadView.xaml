@@ -1,0 +1,504 @@
+<!-- Decision 0019 (PiSharp Desktop): a thread, as pages/thread.html draws it: the header (project › title, branch and worktree chips,
+     spend, open folder, the thread menu, the panel toggle), the task-run banner, the transcript (user bubbles, Markdown, "Thought",
+     collapsible tool cards and groups, approval, question, plan-review and failure cards), the composer (queue, attachments, text,
+     provider → model, thinking, access, plan, send or stop), and the right panel's host with its Diff / Terminal / Git tabs. -->
+<UserControl x:Class="PiSharp.Desktop.Views.ThreadView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:PiSharp.Desktop.Controls"
+             xmlns:th="clr-namespace:PiSharp.Desktop.ViewModels.Threads"
+             xmlns:vm="clr-namespace:PiSharp.Desktop.ViewModels"
+             xmlns:s="clr-namespace:PiSharp.Desktop.Services">
+  <UserControl.Resources>
+    <!-- Transcript rows -->
+    <DataTemplate DataType="{x:Type th:UserRow}">
+      <Border HorizontalAlignment="Right" MaxWidth="640" Background="{DynamicResource Surface3}" CornerRadius="18" Padding="14,10" Margin="80,0,0,0">
+        <StackPanel>
+          <TextBox Text="{Binding Text, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent" Padding="0" TextWrapping="Wrap"
+                   Foreground="{DynamicResource Text}" FontSize="14" Template="{StaticResource PlainText}" />
+          <TextBlock Style="{StaticResource Faint}" FontSize="11" HorizontalAlignment="Right" Margin="0,4,0,0"
+                     Visibility="{Binding ImageCount, Converter={StaticResource Present}}">
+            <Run Text="{Binding ImageCount, Mode=OneWay}" /> <Run Text="image(s)" />
+          </TextBlock>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type th:MarkdownRow}">
+      <StackPanel>
+        <c:MarkdownView Markdown="{Binding Text}" Streaming="{Binding Streaming}" />
+        <TextBlock Style="{StaticResource Faint}" FontSize="11.5" Text="{Binding Footer}" Margin="0,2,0,0"
+                   Visibility="{Binding Footer, Converter={StaticResource Present}}" />
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type th:ThinkingRow}">
+      <StackPanel>
+        <Button Command="{Binding ToggleCommand}" Cursor="Hand" HorizontalAlignment="Left" Template="{StaticResource Bare}">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="&#xEA80;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Faint}" Margin="0,0,6,0" />
+            <TextBlock Text="{Binding Label}" FontSize="12.5" Foreground="{DynamicResource Faint}" />
+            <TextBlock Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="9" Foreground="{DynamicResource Faint}" Margin="6,0,0,0" />
+          </StackPanel>
+        </Button>
+        <Border BorderBrush="{DynamicResource Border}" BorderThickness="2,0,0,0" Padding="10,2,0,2" Margin="4,6,0,0"
+                Visibility="{Binding IsExpanded, Converter={StaticResource Vis}}">
+          <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="12.5" Foreground="{DynamicResource Faint}" />
+        </Border>
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type th:ToolRow}">
+      <Border Style="{StaticResource Card}" CornerRadius="10">
+        <StackPanel>
+          <Button Command="{Binding ToggleCommand}" Template="{StaticResource Bare}" Cursor="Hand" HorizontalContentAlignment="Stretch">
+            <Border x:Name="Head" Padding="12,7" Background="Transparent" CornerRadius="10">
+              <DockPanel>
+                <TextBlock Text="{Binding Glyph}" Style="{StaticResource Icon}" FontSize="13" Foreground="{DynamicResource Faint}" Margin="0,0,8,0" />
+                <TextBlock Text="{Binding Name}" FontFamily="{StaticResource FontMono}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBlock x:Name="Stat" DockPanel.Dock="Right" Text="{Binding Stat}" FontSize="11.5" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                <TextBlock Text="{Binding Argument}" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{DynamicResource Muted}"
+                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Argument}" />
+              </DockPanel>
+            </Border>
+          </Button>
+          <Border Background="{DynamicResource CodeBg}" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" CornerRadius="0,0,10,10"
+                  Visibility="{Binding IsExpanded, Converter={StaticResource Vis}}">
+            <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="12,10">
+              <TextBox x:Name="Body" Text="{Binding Body, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource FontMono}" FontSize="12"
+                       Foreground="{DynamicResource Text2}" Template="{StaticResource PlainText}" />
+            </ScrollViewer>
+          </Border>
+        </StackPanel>
+      </Border>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding StatTone}" Value="ok"><Setter TargetName="Stat" Property="Foreground" Value="{DynamicResource Ok}" /></DataTrigger>
+        <DataTrigger Binding="{Binding StatTone}" Value="add"><Setter TargetName="Stat" Property="Foreground" Value="{DynamicResource AddText}" /></DataTrigger>
+        <DataTrigger Binding="{Binding StatTone}" Value="error"><Setter TargetName="Stat" Property="Foreground" Value="{DynamicResource Danger}" /></DataTrigger>
+        <DataTrigger Binding="{Binding StatTone}" Value="running"><Setter TargetName="Stat" Property="Foreground" Value="{DynamicResource Info}" /></DataTrigger>
+        <DataTrigger Binding="{Binding BodyIsAdded}" Value="True"><Setter TargetName="Body" Property="Foreground" Value="{DynamicResource AddText}" /></DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type th:ToolGroupRow}">
+      <StackPanel>
+        <Button Command="{Binding ToggleCommand}" Template="{StaticResource Bare}" Cursor="Hand" HorizontalAlignment="Left">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="&#xE8B7;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Faint}" Margin="0,0,6,0" />
+            <TextBlock Text="{Binding Summary}" FontSize="12.5" Foreground="{DynamicResource Faint}" />
+            <TextBlock Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="9" Foreground="{DynamicResource Faint}" Margin="6,0,0,0" />
+          </StackPanel>
+        </Button>
+        <ItemsControl ItemsSource="{Binding Tools}" Margin="0,6,0,0" Visibility="{Binding IsExpanded, Converter={StaticResource Vis}}" Focusable="False">
+          <ItemsControl.ItemContainerStyle>
+            <Style TargetType="ContentPresenter"><Setter Property="Margin" Value="0,0,0,6" /></Style>
+          </ItemsControl.ItemContainerStyle>
+        </ItemsControl>
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type th:EventRow}">
+      <TextBlock Text="{Binding Text}" Style="{StaticResource Faint}" HorizontalAlignment="Center" TextAlignment="Center" />
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type th:ErrorRow}">
+      <StackPanel Orientation="Horizontal">
+        <TextBlock Text="&#xE783;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Danger}" Margin="0,0,6,0" />
+        <TextBlock Text="{Binding Text}" FontSize="12.5" Foreground="{DynamicResource Danger}" TextWrapping="Wrap" />
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type th:ApprovalRow}">
+      <Grid>
+        <Border Style="{StaticResource CalloutWarn}" Visibility="{Binding Resolved, Converter={StaticResource Present}, ConverterParameter=not}">
+          <StackPanel>
+            <DockPanel Margin="0,0,0,10">
+              <TextBlock Text="&#xEA18;" Style="{StaticResource Icon}" Foreground="{DynamicResource Warn}" Margin="0,0,8,0" />
+              <Border Style="{StaticResource Chip}" DockPanel.Dock="Right"><TextBlock Text="{Binding Tool}" VerticalAlignment="Center" /></Border>
+              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
+            </DockPanel>
+            <Border Style="{StaticResource CodeBox}" Margin="0,0,0,10">
+              <TextBox Text="{Binding Detail, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource FontMono}" FontSize="12.5" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Text2}" Template="{StaticResource PlainText}" />
+            </Border>
+            <WrapPanel>
+              <Button Style="{StaticResource BtnSmPrimary}" Content="Allow once" Command="{Binding AllowOnceCommand}" Margin="0,0,8,4" />
+              <Button Style="{StaticResource BtnSm}" Content="{Binding AlwaysLabel}" Command="{Binding AllowAlwaysCommand}" Margin="0,0,8,4" />
+              <Button Style="{StaticResource BtnSmDanger}" Content="Deny" Command="{Binding DenyCommand}" Margin="0,0,12,4" />
+              <TextBox Style="{StaticResource Input}" MinHeight="26" Height="26" Padding="8,2" Width="260" FontSize="12" Margin="0,0,0,4"
+                       c:Ui.Placeholder="Tell the agent instead…" Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}" ToolTip="Sent with Deny" />
+            </WrapPanel>
+            <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12" TextWrapping="Wrap"
+                       Visibility="{Binding Error, Converter={StaticResource Present}}" />
+          </StackPanel>
+        </Border>
+        <StackPanel Orientation="Horizontal" Visibility="{Binding Resolved, Converter={StaticResource Present}}">
+          <TextBlock Text="&#xE73E;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Faint}" Margin="0,0,6,0" />
+          <TextBlock Text="{Binding Resolved}" Style="{StaticResource Faint}" FontSize="12.5" />
+        </StackPanel>
+      </Grid>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type th:QuestionRow}">
+      <Border Style="{StaticResource Callout}">
+        <StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+            <TextBlock Text="&#xE9CE;" Style="{StaticResource Icon}" Foreground="{DynamicResource Info}" Margin="0,0,8,0" />
+            <TextBlock Text="The agent has a question" FontWeight="SemiBold" FontSize="13" />
+          </StackPanel>
+          <ItemsControl ItemsSource="{Binding Questions}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type th:QuestionItem}">
+                <StackPanel Margin="0,0,0,10">
+                  <TextBlock Text="{Binding Question}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,8" />
+                  <ItemsControl ItemsSource="{Binding Options}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate DataType="{x:Type th:QuestionOption}">
+                        <ToggleButton Style="{StaticResource Option}" Margin="0,0,0,6" IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                      Command="{Binding DataContext.PickCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}">
+                          <TextBlock TextWrapping="Wrap" FontSize="13">
+                            <Run Text="{Binding Label, Mode=OneWay}" FontWeight="Medium" />
+                            <Run Text="  " /><Run Text="{Binding Description, Mode=OneWay}" Foreground="{DynamicResource Muted}" FontSize="12.5" />
+                          </TextBlock>
+                        </ToggleButton>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBox Style="{StaticResource Input}" MinHeight="28" Padding="8,3" MaxWidth="420" HorizontalAlignment="Left" Width="420"
+                           c:Ui.Placeholder="Or type your own answer" Text="{Binding Other, UpdateSourceTrigger=PropertyChanged}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <StackPanel Orientation="Horizontal">
+            <Button Style="{StaticResource BtnSmPrimary}" Content="Answer" Command="{Binding AnswerCommand}" Margin="0,0,8,0" />
+            <Button Style="{StaticResource BtnSm}" Content="Decline" Command="{Binding DeclineCommand}" />
+          </StackPanel>
+          <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"
+                     Visibility="{Binding Error, Converter={StaticResource Present}}" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type th:PlanReviewRow}">
+      <Border Style="{StaticResource Callout}">
+        <StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+            <TextBlock Text="&#xE707;" Style="{StaticResource Icon}" Foreground="{DynamicResource Info}" Margin="0,0,8,0" />
+            <TextBlock Text="Plan ready for review" FontWeight="SemiBold" FontSize="13" />
+            <TextBlock Text="{Binding PlanFile}" Style="{StaticResource Faint}" Margin="8,0,0,0" VerticalAlignment="Center" />
+          </StackPanel>
+          <c:MarkdownView Markdown="{Binding Plan}" FontSize="13" Margin="0,0,0,10" />
+          <WrapPanel>
+            <Button Style="{StaticResource BtnSmPrimary}" Content="Approve plan and start" Command="{Binding ApproveCommand}" Margin="0,0,8,4" />
+            <Button Style="{StaticResource BtnSm}" Content="Keep planning" Command="{Binding KeepPlanningCommand}" Margin="0,0,8,4" />
+            <TextBox Style="{StaticResource Input}" MinHeight="26" Height="26" Padding="8,2" Width="280" FontSize="12" Margin="0,0,0,4"
+                     c:Ui.Placeholder="What should change? (sent with Keep planning)" Text="{Binding Feedback, UpdateSourceTrigger=PropertyChanged}" />
+          </WrapPanel>
+          <TextBlock Style="{StaticResource Faint}" Text="Plan mode is on: the agent can only read until you approve." />
+          <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12" TextWrapping="Wrap"
+                     Visibility="{Binding Error, Converter={StaticResource Present}}" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type th:FailedRow}">
+      <Border Style="{StaticResource CalloutDanger}">
+        <StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+            <TextBlock Text="&#xEA39;" Style="{StaticResource Icon}" Foreground="{DynamicResource Danger}" Margin="0,0,8,0" />
+            <TextBlock Text="Run failed" FontWeight="SemiBold" FontSize="13" />
+          </StackPanel>
+          <TextBlock Text="{Binding Detail}" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,10" />
+          <StackPanel Orientation="Horizontal">
+            <Button Style="{StaticResource BtnSmPrimary}" Content="Retry" Command="{Binding RetryCommand}" Margin="0,0,8,0" />
+            <Button Style="{StaticResource BtnSm}" Content="Retry with another model…" Command="{Binding RetryWithAnotherModelCommand}" Margin="0,0,8,0" />
+            <Button Style="{StaticResource BtnSmGhost}" Content="Show details" Command="{Binding ToggleDetailsCommand}" />
+          </StackPanel>
+          <TextBlock Style="{StaticResource Faint}" Margin="0,8,0,0" Visibility="{Binding ShowDetails, Converter={StaticResource Vis}}">
+            <Run Text="Reason:" /> <Run Text="{Binding Reason, Mode=OneWay}" FontFamily="{StaticResource FontMono}" />
+          </TextBlock>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+
+    <!-- Composer menu items -->
+    <DataTemplate x:Key="ChoiceItem" DataType="{x:Type vm:Choice}">
+      <StackPanel>
+        <TextBlock Text="{Binding Label}" FontSize="13" />
+        <TextBlock Text="{Binding Description}" Style="{StaticResource Faint}" FontSize="11.5" Visibility="{Binding Description, Converter={StaticResource Present}}" />
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="*" />
+      <ColumnDefinition Width="Auto" />
+    </Grid.ColumnDefinitions>
+
+    <DockPanel>
+      <!-- Header -->
+      <Border DockPanel.Dock="Top" Height="52" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="18,0,12,0">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+            <Border Style="{StaticResource Chip}" Margin="0,0,6,0" ToolTip="Spend for this thread" Visibility="{Binding SpendText, Converter={StaticResource Present}}">
+              <TextBlock Text="{Binding SpendText}" VerticalAlignment="Center" />
+            </Border>
+            <Button Style="{StaticResource IconBtn}" Content="&#xE8A7;" ToolTip="Open the working folder" Command="{Binding OpenFolderCommand}" />
+            <ToggleButton x:Name="MenuToggle" Style="{StaticResource IconBtn}" Content="&#xE712;" ToolTip="Thread actions" />
+            <Popup IsOpen="{Binding IsChecked, ElementName=MenuToggle}" PlacementTarget="{Binding ElementName=MenuToggle}" Placement="Bottom"
+                   HorizontalOffset="-200" StaysOpen="False" AllowsTransparency="True" Closed="OnMenuClosed">
+              <Border Style="{StaticResource Menu}" Width="240">
+                <StackPanel>
+                  <Button Style="{StaticResource MenuItem}" c:Ui.Glyph="&#xE8AC;" Content="Rename" Command="{Binding BeginRenameCommand}" Click="CloseMenu" HorizontalContentAlignment="Left" />
+                  <Button Style="{StaticResource MenuItem}" c:Ui.Glyph="&#xE740;" Content="Compact context" Command="{Binding CompactCommand}" Click="CloseMenu" HorizontalContentAlignment="Left" />
+                  <Button Style="{StaticResource MenuItem}" c:Ui.Glyph="&#xE8A5;" Content="Export as Markdown" Command="{Binding ExportMarkdownCommand}" Click="CloseMenu" HorizontalContentAlignment="Left" />
+                  <Separator Background="{DynamicResource Border}" Margin="0,4" />
+                  <Button Style="{StaticResource MenuItem}" c:Ui.Glyph="&#xE74D;" Content="Delete thread…" Foreground="{DynamicResource Danger}"
+                          Command="{Binding DeleteCommand}" Click="CloseMenu" HorizontalContentAlignment="Left" />
+                </StackPanel>
+              </Border>
+            </Popup>
+            <ToggleButton Style="{StaticResource IconBtn}" Content="&#xE90D;" ToolTip="Toggle right panel (Ctrl J)" IsChecked="{Binding RightPanel.IsOpen}" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock Text="{Binding ProjectName}" Foreground="{DynamicResource Faint}" FontSize="13" VerticalAlignment="Center" />
+            <TextBlock Text="&#xE76C;" Style="{StaticResource Icon}" FontSize="9" Foreground="{DynamicResource Faint}" Margin="6,0" />
+            <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="420" VerticalAlignment="Center"
+                       Visibility="{Binding IsRenaming, Converter={StaticResource Vis}, ConverterParameter=not}" />
+            <TextBox x:Name="RenameBox" Style="{StaticResource Input}" MinHeight="28" Padding="8,2" Width="320" Text="{Binding RenameText, UpdateSourceTrigger=PropertyChanged}"
+                     Visibility="{Binding IsRenaming, Converter={StaticResource Vis}}" KeyDown="OnRenameKey" IsVisibleChanged="OnRenameVisible" />
+            <Border Style="{StaticResource Chip}" Margin="10,0,0,0" ToolTip="Branch" Visibility="{Binding Branch, Converter={StaticResource Present}}">
+              <StackPanel Orientation="Horizontal">
+                <Path Style="{StaticResource BranchIcon}" Stroke="{DynamicResource Muted}" Margin="0,0,5,0" />
+                <TextBlock Text="{Binding Branch}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Chip}" Margin="6,0,0,0" ToolTip="Runs in its own git worktree" Visibility="{Binding IsWorktree, Converter={StaticResource Vis}}">
+              <TextBlock Text="worktree" VerticalAlignment="Center" />
+            </Border>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+
+      <!-- Task run banner -->
+      <Border DockPanel.Dock="Top" Background="{DynamicResource Surface3}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="14,8"
+              Visibility="{Binding IsTaskRun, Converter={StaticResource Vis}}">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Text="&#xE81C;" Style="{StaticResource Icon}" Foreground="{DynamicResource Info}" Margin="0,0,10,0" />
+          <TextBlock Text="{Binding RunBanner}" FontSize="13" VerticalAlignment="Center" />
+        </StackPanel>
+      </Border>
+
+      <!-- Stream note / error -->
+      <Border DockPanel.Dock="Top" Background="{DynamicResource InfoBg}" Padding="14,6" Visibility="{Binding StreamNote, Converter={StaticResource Present}}">
+        <TextBlock Text="{Binding StreamNote}" FontSize="12.5" Foreground="{DynamicResource Info}" TextTrimming="CharacterEllipsis" />
+      </Border>
+      <Border DockPanel.Dock="Top" Background="{DynamicResource DangerBg}" Padding="14,6" Visibility="{Binding Error, Converter={StaticResource Present}}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Style="{StaticResource IconBtnSm}" Content="&#xE711;" Command="{Binding DismissErrorCommand}" />
+          <TextBlock Text="{Binding Error}" FontSize="12.5" Foreground="{DynamicResource Danger}" TextWrapping="Wrap" />
+        </DockPanel>
+      </Border>
+
+      <!-- Composer -->
+      <StackPanel DockPanel.Dock="Bottom" Margin="24,0,24,16" DataContext="{Binding Composer}">
+        <Border MaxWidth="820" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" CornerRadius="22" Background="{DynamicResource Elevated}"
+                Padding="12,10,12,8" Effect="{StaticResource ShadowSm}">
+          <StackPanel>
+            <ItemsControl ItemsSource="{Binding Queue}" Focusable="False" Visibility="{Binding Queue.Count, Converter={StaticResource Present}}" Margin="0,0,0,6">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type th:QueuedMessage}">
+                  <Border Style="{StaticResource Chip}" Margin="0,0,6,0" MaxWidth="360">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Text="&#xE916;" Style="{StaticResource Icon}" FontSize="11" Margin="0,0,5,0" />
+                      <TextBlock Text="Queued: " VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="260" />
+                      <Button Style="{StaticResource IconBtnSm}" Width="18" Height="18" Content="&#xE711;" FontSize="9" Margin="4,0,-4,0" ToolTip="Remove from the queue"
+                              Command="{Binding DataContext.RemoveQueuedCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <ItemsControl ItemsSource="{Binding Attachments}" Focusable="False" Visibility="{Binding Attachments.Count, Converter={StaticResource Present}}" Margin="0,0,0,6">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Style="{StaticResource Chip}" Margin="0,0,6,4">
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Text="&#xE723;" Style="{StaticResource Icon}" FontSize="11" Margin="0,0,5,0" />
+                      <TextBlock Text="{Binding}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="280" />
+                      <Button Style="{StaticResource IconBtnSm}" Width="18" Height="18" Content="&#xE711;" FontSize="9" Margin="4,0,-4,0"
+                              Command="{Binding DataContext.RemoveAttachmentCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBox x:Name="Input" Style="{StaticResource BareInput}" MinHeight="44" MaxHeight="240" VerticalScrollBarVisibility="Auto"
+                     c:Ui.Placeholder="Reply, or type / for commands and @ for files" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
+                     PreviewKeyDown="OnComposerKey" />
+            <DockPanel Margin="0,4,0,0">
+              <Grid DockPanel.Dock="Right">
+                <Button Width="32" Height="32" Command="{Binding SendCommand}" ToolTip="Send (Enter)" Style="{StaticResource BtnPrimary}" Padding="0"
+                        FontFamily="{StaticResource FontIcons}" FontSize="14" Content="&#xE74A;"
+                        Visibility="{Binding IsRunning, Converter={StaticResource Vis}, ConverterParameter=not}" />
+                <Button Width="32" Height="32" Command="{Binding StopCommand}" ToolTip="Stop" Style="{StaticResource BtnPrimary}" Padding="0"
+                        FontFamily="{StaticResource FontIcons}" FontSize="12" Content="&#xE71A;"
+                        Visibility="{Binding IsRunning, Converter={StaticResource Vis}}" />
+              </Grid>
+              <WrapPanel VerticalAlignment="Center">
+                <Button Style="{StaticResource IconBtn}" Content="&#xE723;" ToolTip="Attach files" Command="{Binding AttachCommand}" Margin="0,0,4,0" />
+
+                <!-- Provider → model -->
+                <ToggleButton x:Name="ModelChip" Style="{StaticResource ChipBtn}" Margin="0,0,6,0" IsChecked="{Binding IsModelMenuOpen}">
+                  <StackPanel Orientation="Horizontal">
+                    <ContentPresenter Content="{Binding Picker.LogoKey}" ContentTemplate="{StaticResource LogoTemplate}" Width="14" Height="14" Margin="0,0,6,0" />
+                    <TextBlock Text="{Binding Picker.Label}" VerticalAlignment="Center" />
+                    <TextBlock Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="8" Margin="6,0,0,0" Foreground="{DynamicResource Faint}" />
+                  </StackPanel>
+                </ToggleButton>
+                <Popup IsOpen="{Binding IsModelMenuOpen}" PlacementTarget="{Binding ElementName=ModelChip}" Placement="Top" StaysOpen="False" AllowsTransparency="True">
+                  <Border Style="{StaticResource Menu}">
+                    <StackPanel Orientation="Horizontal">
+                      <StackPanel Width="230">
+                        <TextBlock Style="{StaticResource MenuLabel}" Text="Provider" />
+                        <ItemsControl ItemsSource="{Binding Picker.Providers}" Focusable="False">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type s:DeskProvider}">
+                              <Button x:Name="P" Style="{StaticResource MenuItem}" HorizontalContentAlignment="Stretch"
+                                      Command="{Binding DataContext.PickProviderCommand, RelativeSource={RelativeSource AncestorType=Popup}}" CommandParameter="{Binding}">
+                                <DockPanel>
+                                  <ContentPresenter Content="{Binding Id}" ContentTemplate="{StaticResource LogoTemplate}" Margin="0,0,10,0" />
+                                  <TextBlock x:Name="State" DockPanel.Dock="Right" Text="Connected" Foreground="{DynamicResource Faint}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                  <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                </DockPanel>
+                              </Button>
+                              <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding Connected}" Value="False"><Setter TargetName="State" Property="Text" Value="Not connected" /></DataTrigger>
+                              </DataTemplate.Triggers>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                      <Border Width="1" Background="{DynamicResource Border}" Margin="6,0" />
+                      <StackPanel Width="250">
+                        <TextBlock Style="{StaticResource MenuLabel}" Text="Model" />
+                        <ItemsControl ItemsSource="{Binding MenuProvider.Models}" Focusable="False">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type s:DeskModel}">
+                              <Button Style="{StaticResource MenuItem}" HorizontalContentAlignment="Stretch"
+                                      Command="{Binding DataContext.PickModelCommand, RelativeSource={RelativeSource AncestorType=Popup}}" CommandParameter="{Binding}">
+                                <DockPanel>
+                                  <TextBlock DockPanel.Dock="Right" Text="{Binding Converter={StaticResource Price}}" Foreground="{DynamicResource Faint}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                  <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                </DockPanel>
+                              </Button>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Style="{StaticResource MenuLabel}" Text="Per 1M tokens, input / output" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                </Popup>
+
+                <!-- Thinking -->
+                <ToggleButton x:Name="ThinkChip" Style="{StaticResource ChipBtn}" c:Ui.Glyph="&#xEA80;" Content="{Binding ThinkingLabel}" Margin="0,0,6,0"
+                              IsChecked="{Binding IsThinkingMenuOpen}" />
+                <Popup IsOpen="{Binding IsThinkingMenuOpen}" PlacementTarget="{Binding ElementName=ThinkChip}" Placement="Top" StaysOpen="False" AllowsTransparency="True">
+                  <Border Style="{StaticResource Menu}" Width="220">
+                    <StackPanel>
+                      <TextBlock Style="{StaticResource MenuLabel}" Text="Thinking level" />
+                      <ItemsControl ItemsSource="{Binding ThinkingChoices}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate DataType="{x:Type vm:Choice}">
+                            <Button Style="{StaticResource MenuItem}" HorizontalContentAlignment="Left" Content="{Binding Label}"
+                                    Command="{Binding DataContext.PickThinkingCommand, RelativeSource={RelativeSource AncestorType=Popup}}" CommandParameter="{Binding}" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Border>
+                </Popup>
+
+                <!-- Access -->
+                <ToggleButton x:Name="AccessChip" Style="{StaticResource ChipBtn}" c:Ui.Glyph="&#xEA18;" Content="{Binding Access.Label}" Margin="0,0,6,0"
+                              IsChecked="{Binding IsAccessMenuOpen}" />
+                <Popup IsOpen="{Binding IsAccessMenuOpen}" PlacementTarget="{Binding ElementName=AccessChip}" Placement="Top" StaysOpen="False" AllowsTransparency="True">
+                  <Border Style="{StaticResource Menu}" Width="320">
+                    <StackPanel>
+                      <TextBlock Style="{StaticResource MenuLabel}" Text="Access" />
+                      <ItemsControl ItemsSource="{Binding AccessChoices}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate DataType="{x:Type vm:Choice}">
+                            <Button Style="{StaticResource MenuItem}" HorizontalContentAlignment="Left" Content="{Binding}" ContentTemplate="{StaticResource ChoiceItem}"
+                                    Command="{Binding DataContext.PickAccessCommand, RelativeSource={RelativeSource AncestorType=Popup}}" CommandParameter="{Binding}" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Border>
+                </Popup>
+
+                <ToggleButton Style="{StaticResource ChipBtn}" c:Ui.Glyph="&#xE707;" Content="Plan" ToolTip="Plan mode (Shift Tab)" IsChecked="{Binding PlanMode}" />
+              </WrapPanel>
+            </DockPanel>
+          </StackPanel>
+        </Border>
+        <DockPanel MaxWidth="820" Margin="0,6,0,0">
+          <TextBlock DockPanel.Dock="Right" Text="{Binding ContextText}" Style="{StaticResource Faint}" FontSize="11.5" />
+          <StackPanel Orientation="Horizontal">
+            <Border Style="{StaticResource Kbd}"><TextBlock Text="Enter" FontSize="11" Foreground="{DynamicResource Muted}" /></Border>
+            <TextBlock Text=" send" Style="{StaticResource Faint}" FontSize="11.5" Margin="0,0,14,0" />
+            <Border Style="{StaticResource Kbd}"><TextBlock Text="Shift Enter" FontSize="11" Foreground="{DynamicResource Muted}" /></Border>
+            <TextBlock Text=" new line" Style="{StaticResource Faint}" FontSize="11.5" Margin="0,0,14,0" />
+            <Border Style="{StaticResource Kbd}"><TextBlock Text="Alt Enter" FontSize="11" Foreground="{DynamicResource Muted}" /></Border>
+            <TextBlock Text=" queue while running" Style="{StaticResource Faint}" FontSize="11.5" />
+          </StackPanel>
+        </DockPanel>
+      </StackPanel>
+
+      <!-- Transcript -->
+      <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <ItemsControl x:Name="Transcript" ItemsSource="{Binding Rows}" MaxWidth="820" Margin="24,22,24,30" Focusable="False">
+          <ItemsControl.ItemContainerStyle>
+            <Style TargetType="ContentPresenter"><Setter Property="Margin" Value="0,0,0,16" /></Style>
+          </ItemsControl.ItemContainerStyle>
+        </ItemsControl>
+      </ScrollViewer>
+    </DockPanel>
+
+    <!-- Right panel host: Diff / Terminal / Git (PiSharp.Desktop.Panels drops in through RightPanelViewModel.ContentFactory). -->
+    <Border x:Name="Panel" Grid.Column="1" Background="{DynamicResource Surface2}" BorderBrush="{DynamicResource Border}" BorderThickness="1,0,0,0"
+            Visibility="{Binding RightPanel.IsOpen, Converter={StaticResource Vis}}" DataContext="{Binding RightPanel}">
+      <Border.Style>
+        <Style TargetType="Border">
+          <Setter Property="Width" Value="460" />
+          <Style.Triggers>
+            <DataTrigger Binding="{Binding IsWide}" Value="True"><Setter Property="Width" Value="620" /></DataTrigger>
+          </Style.Triggers>
+        </Style>
+      </Border.Style>
+      <DockPanel>
+        <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="8,0">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource IconBtn}" Content="&#xE740;" ToolTip="Widen panel" Command="{Binding ToggleWideCommand}" VerticalAlignment="Center" />
+            <StackPanel Orientation="Horizontal">
+              <RadioButton Style="{StaticResource Tab}" GroupName="PanelTabs" c:Ui.Glyph="&#xE943;" Content="Diff"
+                           IsChecked="{Binding SelectedTab, Converter={StaticResource Eq}, ConverterParameter=diff}" />
+              <RadioButton Style="{StaticResource Tab}" GroupName="PanelTabs" c:Ui.Glyph="&#xE756;" Content="Terminal"
+                           IsChecked="{Binding SelectedTab, Converter={StaticResource Eq}, ConverterParameter=terminal}" />
+              <RadioButton Style="{StaticResource Tab}" GroupName="PanelTabs" c:Ui.Glyph="&#xE8F1;" Content="Git"
+                           IsChecked="{Binding SelectedTab, Converter={StaticResource Eq}, ConverterParameter=git}" />
+            </StackPanel>
+          </DockPanel>
+        </Border>
+        <ContentControl Content="{Binding Content}" Focusable="False" />
+      </DockPanel>
+    </Border>
+  </Grid>
+</UserControl>

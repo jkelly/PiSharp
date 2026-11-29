@@ -1,0 +1,69 @@
+<!-- Decision 0019 (PiSharp Desktop): the Runs list of pages/runs.html: filter chips (All, OK, Failed, Needs approval, Queued), a stats line,
+     and one row per run (status, task, trigger, started, duration, cost) that opens the run's thread. -->
+<UserControl x:Class="PiSharp.Desktop.Views.Tasks.RunsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:PiSharp.Desktop.Controls"
+             xmlns:vm="clr-namespace:PiSharp.Desktop.ViewModels"
+             xmlns:t="clr-namespace:PiSharp.Desktop.ViewModels.Tasks">
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Height="52" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="18,0,12,0">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" c:Ui.Glyph="&#xE72C;" Content="Refresh" Command="{Binding LoadCommand}" VerticalAlignment="Center" />
+        <TextBlock VerticalAlignment="Center" FontSize="13"><Run Text="Runs" FontWeight="SemiBold" /><Run Text="   " /><Run Text="{Binding Stats, Mode=OneWay}" Foreground="{DynamicResource Faint}" /></TextBlock>
+      </DockPanel>
+    </Border>
+    <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Filters}" Margin="18,12,18,0" Focusable="False">
+      <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate DataType="{x:Type vm:Choice}">
+          <Button x:Name="Chip" Style="{StaticResource ChipBtn}" Content="{Binding Label}" Margin="0,0,6,0"
+                  Command="{Binding DataContext.SetFilterCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+          <DataTemplate.Triggers>
+            <DataTrigger Value="True">
+              <DataTrigger.Binding>
+                <MultiBinding Converter="{x:Static c:SameText.Instance}">
+                  <Binding Path="Value" />
+                  <Binding Path="DataContext.Filter.Value" RelativeSource="{RelativeSource AncestorType=UserControl}" FallbackValue="" TargetNullValue="" />
+                </MultiBinding>
+              </DataTrigger.Binding>
+              <Setter TargetName="Chip" Property="Tag" Value="active" />
+            </DataTrigger>
+          </DataTemplate.Triggers>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <TextBlock DockPanel.Dock="Top" Text="{Binding Error}" Foreground="{DynamicResource Danger}" Margin="18,10,18,0" TextWrapping="Wrap" Visibility="{Binding Error, Converter={StaticResource Present}}" />
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="18,12,18,32">
+        <TextBlock Text="No runs yet." Style="{StaticResource Muted}" Visibility="{Binding Runs.Count, Converter={StaticResource Present}, ConverterParameter=not}" />
+        <Border Style="{StaticResource Card}" Visibility="{Binding Runs.Count, Converter={StaticResource Present}}">
+          <ItemsControl ItemsSource="{Binding Runs}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type t:RunRowViewModel}">
+                <Border Padding="16,11" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1">
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="110" /><ColumnDefinition Width="2*" /><ColumnDefinition Width="1.4*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="70" /><ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource StatusChip}" Tag="{Binding Status}" HorizontalAlignment="Left">
+                      <TextBlock Text="{Binding Status}" VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Grid.Column="1" Text="{Binding TaskName}" FontWeight="Medium" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                    <TextBlock Grid.Column="2" Text="{Binding Trigger}" Style="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                    <TextBlock Grid.Column="3" Text="{Binding Started}" FontSize="12.5" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="4" Text="{Binding Duration}" FontSize="12.5" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="5" Text="{Binding Cost}" Style="{StaticResource Mono}" FontSize="12" VerticalAlignment="Center" />
+                    <Button Grid.Column="6" Style="{StaticResource BtnSmGhost}" Content="Open thread" Visibility="{Binding HasThread, Converter={StaticResource Vis}}"
+                            Command="{Binding DataContext.OpenThreadCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

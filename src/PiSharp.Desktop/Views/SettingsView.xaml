@@ -1,0 +1,327 @@
+<!-- Decision 0019 (PiSharp Desktop): Settings, as pages/settings.html: a section list on the left; Accounts (add an API key, sign in with
+     ChatGPT or GitHub Copilot, remove), Defaults for new threads, Tools (the host's approval mode), Host (status, autostart, stop,
+     restart), Appearance and About on the right. -->
+<UserControl x:Class="PiSharp.Desktop.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:PiSharp.Desktop.Controls"
+             xmlns:vm="clr-namespace:PiSharp.Desktop.ViewModels">
+  <UserControl.Resources>
+    <Style x:Key="Row" TargetType="Border">
+      <Setter Property="Padding" Value="16,12" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style x:Key="Pane" TargetType="StackPanel">
+      <Setter Property="MaxWidth" Value="820" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="Margin" Value="28,22,28,48" />
+    </Style>
+  </UserControl.Resources>
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Height="52" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="18,0,12,0">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Right" Text="Changes save to the host as you make them" Style="{StaticResource Faint}" VerticalAlignment="Center" />
+        <TextBlock VerticalAlignment="Center" FontSize="13">
+          <Run Text="Settings" Foreground="{DynamicResource Faint}" /><Run Text="  ›  " Foreground="{DynamicResource Faint}" /><Run Text="{Binding Section, Mode=OneWay}" FontWeight="SemiBold" />
+        </TextBlock>
+      </DockPanel>
+    </Border>
+    <Border DockPanel.Dock="Left" Width="210" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,1,0" Padding="8,14">
+      <ItemsControl ItemsSource="{Binding Sections}" Focusable="False">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Button x:Name="Nav" Style="{StaticResource NavLink}" Content="{Binding}" HorizontalContentAlignment="Left" Margin="0,0,0,2"
+                    Command="{Binding DataContext.ShowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+            <DataTemplate.Triggers>
+              <DataTrigger Value="True">
+                <DataTrigger.Binding>
+                  <MultiBinding Converter="{x:Static c:SameText.Instance}">
+                    <Binding />
+                    <Binding Path="DataContext.Section" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                  </MultiBinding>
+                </DataTrigger.Binding>
+                <Setter TargetName="Nav" Property="Tag" Value="active" />
+              </DataTrigger>
+            </DataTemplate.Triggers>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </Border>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <Grid>
+        <!-- Messages -->
+        <StackPanel VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,12,16,0" Panel.ZIndex="2">
+          <Border Style="{StaticResource ChipDanger}" Height="NaN" Padding="10,6" Visibility="{Binding Error, Converter={StaticResource Present}}" MaxWidth="360">
+            <TextBlock Text="{Binding Error}" TextWrapping="Wrap" />
+          </Border>
+        </StackPanel>
+
+        <!-- Accounts -->
+        <StackPanel Style="{StaticResource Pane}" Visibility="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=Accounts}">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}" c:Ui.Glyph="&#xE710;" Content="Add an API key" Command="{Binding BeginAddKeyCommand}" />
+            <TextBlock Text="Accounts" Style="{StaticResource H2}" />
+          </DockPanel>
+          <TextBlock Style="{StaticResource Muted}" Margin="0,6,0,16"
+                     Text="Model providers the host can use for threads and tasks. Keys and sign-in tokens are stored by the host, encrypted with Windows DPAPI for your user account. The app never shows a full key again." />
+
+          <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,0,0,16" Visibility="{Binding IsAddingKey, Converter={StaticResource Vis}}">
+            <StackPanel>
+              <TextBlock Text="Add an API key" Style="{StaticResource H3}" Margin="0,0,0,10" />
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="180" /><ColumnDefinition Width="12" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock Text="Provider" Style="{StaticResource Label}" />
+                  <ComboBox ItemsSource="{Binding KeyProviders}" SelectedItem="{Binding KeyProvider}" DisplayMemberPath="Name" />
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                  <TextBlock Text="Key" Style="{StaticResource Label}" />
+                  <PasswordBox x:Name="KeyBox" Style="{StaticResource Password}" />
+                </StackPanel>
+              </Grid>
+              <TextBlock Text="Label (optional)" Style="{StaticResource Label}" Margin="0,10,0,5" />
+              <TextBox Style="{StaticResource Input}" Text="{Binding KeyLabel, UpdateSourceTrigger=PropertyChanged}" />
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                <Button Style="{StaticResource Btn}" Content="Cancel" Command="{Binding CancelAddKeyCommand}" Margin="0,0,8,0" />
+                <Button Style="{StaticResource BtnPrimary}" Content="Add key" Click="OnAddKey" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <TextBlock Text="No accounts yet." Style="{StaticResource Muted}" Margin="16,14" Visibility="{Binding Accounts.Count, Converter={StaticResource Present}, ConverterParameter=not}" />
+              <ItemsControl ItemsSource="{Binding Accounts}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="{x:Type vm:AccountRow}">
+                    <Border Style="{StaticResource Row}">
+                      <DockPanel>
+                        <Border Width="32" Height="32" CornerRadius="8" Background="{DynamicResource Surface3}" Margin="0,0,12,0">
+                          <ContentPresenter Content="{Binding Account.Provider}" ContentTemplate="{StaticResource LogoTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                          <Border Style="{StaticResource StatusChip}" Tag="{Binding Tone}" Margin="0,0,8,0" Visibility="{Binding Status, Converter={StaticResource Present}}">
+                            <TextBlock Text="{Binding Status}" VerticalAlignment="Center" />
+                          </Border>
+                          <Button Style="{StaticResource BtnSmDanger}" Content="Remove" Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                  CommandParameter="{Binding}" />
+                        </StackPanel>
+                        <StackPanel VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Title}" FontWeight="Medium" FontSize="13" />
+                          <TextBlock Text="{Binding Detail}" Style="{StaticResource Muted}" FontSize="12" />
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <TextBlock Text="Sign in" Style="{StaticResource H3}" Margin="0,22,0,10" />
+          <WrapPanel>
+            <Button Style="{StaticResource Btn}" Content="Sign in with ChatGPT (browser)" Command="{Binding SignInCommand}" CommandParameter="openai-codex/browser" Margin="0,0,8,8" />
+            <Button Style="{StaticResource Btn}" Content="ChatGPT (device code)" Command="{Binding SignInCommand}" CommandParameter="openai-codex/deviceCode" Margin="0,0,8,8" />
+            <Button Style="{StaticResource Btn}" Content="GitHub Copilot (device code)" Command="{Binding SignInCommand}" CommandParameter="github-copilot/deviceCode" Margin="0,0,8,8" />
+          </WrapPanel>
+          <Border Style="{StaticResource Card}" Padding="16,12" Visibility="{Binding SignInState, Converter={StaticResource Present}}">
+            <StackPanel>
+              <TextBlock Text="{Binding SignInState}" FontSize="13" />
+              <Border Background="{DynamicResource CodeBg}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,10,0,0"
+                      Visibility="{Binding SignInCode, Converter={StaticResource Present}}">
+                <TextBox Text="{Binding SignInCode, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource FontMono}" FontSize="22" HorizontalAlignment="Center"
+                         Template="{StaticResource PlainText}" Foreground="{DynamicResource Text}" />
+              </Border>
+              <TextBlock Style="{StaticResource Faint}" Margin="0,8,0,0" Text="{Binding SignInUrl}" Visibility="{Binding SignInUrl, Converter={StaticResource Present}}" />
+            </StackPanel>
+          </Border>
+          <TextBlock Style="{StaticResource Faint}" Margin="0,14,0,0">
+            <Run Text="Keys live in the host's data folder" /> <Run Text="{Binding DataDirectory, Mode=OneWay}" FontFamily="{StaticResource FontMono}" /><Run Text=", DPAPI-protected (CurrentUser)." />
+          </TextBlock>
+        </StackPanel>
+
+        <!-- Defaults -->
+        <StackPanel Style="{StaticResource Pane}" Visibility="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=Defaults}">
+          <TextBlock Text="Defaults" Style="{StaticResource H2}" />
+          <TextBlock Style="{StaticResource Muted}" Margin="0,6,0,16" Text="Used for new threads. Each thread can change them from the composer." />
+          <Border Style="{StaticResource Card}" Padding="16,14">
+            <StackPanel>
+              <Grid Margin="0,0,0,14">
+                <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="14" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                <StackPanel>
+                  <TextBlock Text="Provider" Style="{StaticResource Label}" />
+                  <ComboBox ItemsSource="{Binding DefaultPicker.Providers}" SelectedItem="{Binding DefaultPicker.Provider}" DisplayMemberPath="Name" />
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                  <TextBlock Text="Model" Style="{StaticResource Label}" />
+                  <ComboBox ItemsSource="{Binding DefaultPicker.Models}" SelectedItem="{Binding DefaultPicker.Model}" DisplayMemberPath="Name" />
+                </StackPanel>
+              </Grid>
+              <TextBlock Text="Thinking" Style="{StaticResource Label}" />
+              <ComboBox ItemsSource="{Binding ThinkingChoices}" SelectedItem="{Binding DefaultThinking}" DisplayMemberPath="Label" Width="240" HorizontalAlignment="Left" Margin="0,0,0,14" />
+              <TextBlock Text="Access" Style="{StaticResource Label}" />
+              <ItemsControl ItemsSource="{Binding AccessChoices}" Focusable="False" Margin="0,0,0,14">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="{x:Type vm:Choice}">
+                    <RadioButton Style="{StaticResource RadioCard}" GroupName="DefaultAccess" Margin="0,0,0,6" Checked="OnAccessChecked" Tag="{Binding}">
+                      <RadioButton.IsChecked>
+                        <MultiBinding Converter="{x:Static c:SameText.Instance}" Mode="OneWay">
+                          <Binding Path="Value" />
+                          <Binding Path="DataContext.DefaultAccess.Value" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                        </MultiBinding>
+                      </RadioButton.IsChecked>
+                      <StackPanel>
+                        <TextBlock Text="{Binding Label}" FontWeight="Medium" FontSize="13" />
+                        <TextBlock Text="{Binding Description}" Style="{StaticResource Muted}" FontSize="12" />
+                      </StackPanel>
+                    </RadioButton>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <DockPanel>
+                <ToggleButton DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding DefaultWorktree}" />
+                <StackPanel>
+                  <TextBlock Text="New threads start in a new git worktree" FontWeight="Medium" FontSize="13" />
+                  <TextBlock Text="An isolated checkout per thread. Review, then merge or discard." Style="{StaticResource Muted}" FontSize="12" />
+                </StackPanel>
+              </DockPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- Tools -->
+        <StackPanel Style="{StaticResource Pane}" Visibility="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=Tools}">
+          <TextBlock Text="Tools" Style="{StaticResource H2}" />
+          <TextBlock Style="{StaticResource Muted}" Margin="0,6,0,16" Text="When the host asks before a tool changes something. Threads can override it with their access mode." />
+          <Border Style="{StaticResource Card}" Padding="16,14">
+            <StackPanel>
+              <TextBlock Text="Approval mode" Style="{StaticResource Label}" />
+              <ItemsControl ItemsSource="{Binding ApprovalModes}" Focusable="False" Margin="0,0,0,14">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="{x:Type vm:Choice}">
+                    <RadioButton Style="{StaticResource RadioCard}" GroupName="ApprovalMode" Margin="0,0,0,6" Checked="OnApprovalChecked" Tag="{Binding}">
+                      <RadioButton.IsChecked>
+                        <MultiBinding Converter="{x:Static c:SameText.Instance}" Mode="OneWay">
+                          <Binding Path="Value" />
+                          <Binding Path="DataContext.ApprovalMode.Value" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                        </MultiBinding>
+                      </RadioButton.IsChecked>
+                      <StackPanel>
+                        <TextBlock Text="{Binding Label}" FontWeight="Medium" FontSize="13" />
+                        <TextBlock Text="{Binding Description}" Style="{StaticResource Muted}" FontSize="12" />
+                      </StackPanel>
+                    </RadioButton>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Style="{StaticResource Faint}"><Run Text="{Binding AllowRules, Mode=OneWay}" /> <Run Text="allow-list rules." /></TextBlock>
+              <TextBlock Text="Default working directory" Style="{StaticResource Label}" Margin="0,14,0,5" />
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Save" Command="{Binding SaveWorkingDirectoryCommand}" Margin="8,0,0,0" />
+                <TextBox Style="{StaticResource InputMono}" Text="{Binding WorkingDirectory, UpdateSourceTrigger=PropertyChanged}" />
+              </DockPanel>
+              <TextBlock Text="{Binding Notice}" Style="{StaticResource Faint}" Margin="0,8,0,0" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- Host -->
+        <StackPanel Style="{StaticResource Pane}" Visibility="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=Host}">
+          <TextBlock Text="Host" Style="{StaticResource H2}" />
+          <TextBlock Style="{StaticResource Muted}" Margin="0,6,0,16" Text="PiSharp.Desktop.Host is a per-user background process. It owns threads, tasks and keys; this window is one of its clients." />
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Style="{StaticResource BtnSm}" Content="Restart host" c:Ui.Glyph="&#xE72C;" Command="{Binding RestartHostCommand}" Margin="0,0,8,0" />
+                    <Button Style="{StaticResource BtnSmDanger}" Content="Stop host" Command="{Binding StopHostCommand}" />
+                  </StackPanel>
+                  <Border Style="{StaticResource ChipOk}" HorizontalAlignment="Left">
+                    <TextBlock VerticalAlignment="Center"><Run Text="Running" /> <Run Text="{Binding Status.Version, Mode=OneWay}" /></TextBlock>
+                  </Border>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel><TextBlock Text="Process" Width="140" Foreground="{DynamicResource Faint}" FontSize="13" />
+                  <TextBlock FontSize="13"><Run Text="PID" /> <Run Text="{Binding Status.Pid, Mode=OneWay}" /><Run Text="{Binding Status.Faux, Mode=OneWay, StringFormat=' · faux models: {0}'}" /></TextBlock></DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel><TextBlock Text="Address" Width="140" Foreground="{DynamicResource Faint}" FontSize="13" />
+                  <TextBlock FontSize="13"><Run Text="{Binding HostUrl, Mode=OneWay}" FontFamily="{StaticResource FontMono}" /><Run Text=" · loopback only · bearer token" /></TextBlock></DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" Content="Open" Command="{Binding OpenDataFolderCommand}" />
+                  <TextBlock Text="Data folder" Width="140" Foreground="{DynamicResource Faint}" FontSize="13" />
+                  <TextBlock Text="{Binding DataDirectory}" FontFamily="{StaticResource FontMono}" FontSize="12.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" /></DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}">
+                <DockPanel><TextBlock Text="Work" Width="140" Foreground="{DynamicResource Faint}" FontSize="13" />
+                  <TextBlock FontSize="13"><Run Text="{Binding Status.ThreadsRunning, Mode=OneWay}" /> <Run Text="threads running ·" /> <Run Text="{Binding Status.ApprovalsWaiting, Mode=OneWay}" /> <Run Text="waiting" /></TextBlock></DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" BorderThickness="0">
+                <DockPanel>
+                  <ToggleButton DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding Autostart}" />
+                  <StackPanel>
+                    <TextBlock Text="Start at sign-in" FontWeight="Medium" FontSize="13" />
+                    <TextBlock Text="The host starts when you sign in to Windows, so tasks run without the app." Style="{StaticResource Muted}" FontSize="12" />
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- Appearance -->
+        <StackPanel Style="{StaticResource Pane}" Visibility="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=Appearance}">
+          <TextBlock Text="Appearance" Style="{StaticResource H2}" Margin="0,0,0,16" />
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource SegBar}">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton Style="{StaticResource Seg}" GroupName="Theme" Content="Dark" IsChecked="{Binding IsDark, Mode=OneWay}" Command="{Binding SetThemeCommand}" CommandParameter="dark" />
+                      <RadioButton Style="{StaticResource Seg}" GroupName="Theme" Content="Light" IsChecked="{Binding IsDark, Mode=OneWay, Converter={x:Static c:Not.Instance}}"
+                                   Command="{Binding SetThemeCommand}" CommandParameter="light" />
+                    </StackPanel>
+                  </Border>
+                  <StackPanel>
+                    <TextBlock Text="Theme" FontWeight="Medium" FontSize="13" />
+                    <TextBlock Text="Neutral grey, system fonts, colour only for status." Style="{StaticResource Muted}" FontSize="12" />
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Style="{StaticResource Row}" BorderThickness="0">
+                <DockPanel>
+                  <ToggleButton DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding NotifyApprovals}" />
+                  <StackPanel>
+                    <TextBlock Text="Notify me when an approval is needed" FontWeight="Medium" FontSize="13" />
+                    <TextBlock Text="A Windows notification from the tray icon; click it to open the thread." Style="{StaticResource Muted}" FontSize="12" />
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- About -->
+        <StackPanel Style="{StaticResource Pane}" Visibility="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=About}">
+          <TextBlock Text="About" Style="{StaticResource H2}" Margin="0,0,0,16" />
+          <Border Style="{StaticResource Card}" Padding="16,14">
+            <StackPanel>
+              <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                <c:AppMark Width="30" Height="25" Margin="0,0,12,0" />
+                <TextBlock VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold"><Run Text="PiSharp Desktop" /> <Run Text="{Binding AppVersion, Mode=OneWay}" Foreground="{DynamicResource Faint}" FontWeight="Normal" /></TextBlock>
+              </StackPanel>
+              <TextBlock Style="{StaticResource Muted}" Text="A Windows workbench for Pi Durable agents: threads per project, approvals, and scheduled Agent Tasks run by a background host. Provider logos: Lobe Icons (MIT)." />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Grid>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

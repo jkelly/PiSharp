@@ -1,0 +1,30 @@
+<!-- Decision 0019 (PiSharp Desktop): which view shows which view model. Pages and overlays are view models; ContentControls pick the view
+     here, so the right panel can take PiSharp.Desktop.Panels' controls without a change to the thread view. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="clr-namespace:PiSharp.Desktop.ViewModels"
+                    xmlns:th="clr-namespace:PiSharp.Desktop.ViewModels.Threads"
+                    xmlns:tvm="clr-namespace:PiSharp.Desktop.ViewModels.Tasks"
+                    xmlns:v="clr-namespace:PiSharp.Desktop.Views"
+                    xmlns:tv="clr-namespace:PiSharp.Desktop.Views.Tasks">
+  <DataTemplate DataType="{x:Type vm:WelcomeViewModel}"><v:WelcomeView /></DataTemplate>
+  <DataTemplate DataType="{x:Type th:ThreadViewModel}"><v:ThreadView /></DataTemplate>
+  <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><v:SettingsView /></DataTemplate>
+  <DataTemplate DataType="{x:Type vm:NewThreadViewModel}"><v:NewThreadDialog /></DataTemplate>
+  <DataTemplate DataType="{x:Type vm:AddProjectViewModel}"><v:AddProjectDialog /></DataTemplate>
+  <DataTemplate DataType="{x:Type vm:CommandPaletteViewModel}"><v:PaletteView /></DataTemplate>
+  <DataTemplate DataType="{x:Type tvm:TasksViewModel}"><tv:TasksView /></DataTemplate>
+  <DataTemplate DataType="{x:Type tvm:RunsViewModel}"><tv:RunsView /></DataTemplate>
+  <DataTemplate DataType="{x:Type tvm:InboxViewModel}"><tv:InboxView /></DataTemplate>
+
+  <!-- The right panel's placeholder until PiSharp.Desktop.Panels provides DiffPanel, TerminalPanel and GitPanel. -->
+  <DataTemplate DataType="{x:Type th:PanelPlaceholder}">
+    <StackPanel Margin="20,28" MaxWidth="340" HorizontalAlignment="Center">
+      <TextBlock Style="{StaticResource H3}" Text="{Binding Title}" HorizontalAlignment="Center" Margin="0,0,0,6" />
+      <TextBlock Style="{StaticResource Muted}" Text="{Binding Text}" TextAlignment="Center" />
+      <Border Style="{StaticResource CodeBox}" Margin="0,14,0,0" HorizontalAlignment="Center">
+        <TextBlock Style="{StaticResource Mono}" FontSize="12" Text="{Binding WorkingDirectory}" TextWrapping="Wrap" />
+      </Border>
+    </StackPanel>
+  </DataTemplate>
+</ResourceDictionary>

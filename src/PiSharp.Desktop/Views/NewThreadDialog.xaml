@@ -1,0 +1,98 @@
+<!-- Decision 0019 (PiSharp Desktop): the New thread dialog of the mockups: project, where the agent works (in the project folder or a new git
+     worktree with base and new branch), provider → model, thinking, access and plan mode, and the first message. -->
+<UserControl x:Class="PiSharp.Desktop.Views.NewThreadDialog"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:PiSharp.Desktop.Controls"
+             xmlns:s="clr-namespace:PiSharp.Desktop.Services"
+             Width="560">
+  <Border Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" CornerRadius="14" Effect="{StaticResource ShadowLg}">
+    <DockPanel>
+      <DockPanel DockPanel.Dock="Top" Margin="18,14,14,6">
+        <Button DockPanel.Dock="Right" Style="{StaticResource IconBtn}" Content="&#xE711;" Command="{Binding CancelCommand}" />
+        <TextBlock Text="New thread" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+      </DockPanel>
+      <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="18,12,18,16">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button Style="{StaticResource Btn}" Content="Cancel" Command="{Binding CancelCommand}" Margin="0,0,8,0" />
+            <Button Style="{StaticResource BtnPrimary}" Content="Start thread" Command="{Binding StartCommand}" IsDefault="True" />
+          </StackPanel>
+          <TextBlock Text="{Binding Hint}" Style="{StaticResource Faint}" VerticalAlignment="Center" />
+        </DockPanel>
+      </Border>
+      <ScrollViewer MaxHeight="560" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="18,8,18,14">
+          <TextBlock Text="Project" Style="{StaticResource Label}" />
+          <ComboBox ItemsSource="{Binding Projects}" SelectedItem="{Binding SelectedProject}" Margin="0,0,0,14">
+            <ComboBox.ItemTemplate>
+              <DataTemplate DataType="{x:Type s:DeskProject}">
+                <TextBlock><Run Text="{Binding Name, Mode=OneWay}" /><Run Text=" — " Foreground="{DynamicResource Faint}" /><Run Text="{Binding Path, Mode=OneWay}" Foreground="{DynamicResource Faint}" /></TextBlock>
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+
+          <TextBlock Text="Where the agent works" Style="{StaticResource Label}" />
+          <RadioButton Style="{StaticResource RadioCard}" GroupName="Workspace" Margin="0,0,0,6"
+                       IsChecked="{Binding UseWorktree, Converter={StaticResource Eq}, ConverterParameter=False}">
+            <StackPanel>
+              <TextBlock Text="In the project folder" FontWeight="Medium" FontSize="13" />
+              <TextBlock Text="{Binding InPlaceText}" Style="{StaticResource Muted}" FontSize="12" />
+            </StackPanel>
+          </RadioButton>
+          <RadioButton Style="{StaticResource RadioCard}" GroupName="Workspace" Margin="0,0,0,14" IsEnabled="{Binding CanUseWorktree}"
+                       IsChecked="{Binding UseWorktree, Converter={StaticResource Eq}, ConverterParameter=True}">
+            <StackPanel>
+              <TextBlock Text="New git worktree" FontWeight="Medium" FontSize="13" />
+              <TextBlock Text="An isolated checkout. Review the diff, then merge, commit or discard." Style="{StaticResource Muted}" FontSize="12" />
+            </StackPanel>
+          </RadioButton>
+
+          <Grid Margin="0,0,0,14" Visibility="{Binding UseWorktree, Converter={StaticResource Vis}}">
+            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="14" /><ColumnDefinition /></Grid.ColumnDefinitions>
+            <StackPanel>
+              <TextBlock Text="Base branch" Style="{StaticResource Label}" />
+              <TextBox Style="{StaticResource InputMono}" Text="{Binding BaseBranch, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="origin/main" />
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <TextBlock Text="New branch" Style="{StaticResource Label}" />
+              <TextBox Style="{StaticResource InputMono}" Text="{Binding Branch, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="desk/…" />
+            </StackPanel>
+          </Grid>
+
+          <Grid Margin="0,0,0,14">
+            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="14" /><ColumnDefinition /></Grid.ColumnDefinitions>
+            <StackPanel>
+              <TextBlock Text="Provider" Style="{StaticResource Label}" />
+              <ComboBox ItemsSource="{Binding Picker.Providers}" SelectedItem="{Binding Picker.Provider}" DisplayMemberPath="Name" />
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <TextBlock Text="Model" Style="{StaticResource Label}" />
+              <ComboBox ItemsSource="{Binding Picker.Models}" SelectedItem="{Binding Picker.Model}" DisplayMemberPath="Name" />
+            </StackPanel>
+          </Grid>
+
+          <Grid Margin="0,0,0,14">
+            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="14" /><ColumnDefinition /></Grid.ColumnDefinitions>
+            <StackPanel>
+              <TextBlock Text="Thinking" Style="{StaticResource Label}" />
+              <ComboBox ItemsSource="{Binding ThinkingChoices}" SelectedItem="{Binding Thinking}" DisplayMemberPath="Label" />
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <TextBlock Text="Access" Style="{StaticResource Label}" />
+              <ComboBox ItemsSource="{Binding AccessChoices}" SelectedItem="{Binding Access}" DisplayMemberPath="Label" />
+            </StackPanel>
+          </Grid>
+
+          <CheckBox Content="Start in plan mode (the agent reads and plans until you approve)" IsChecked="{Binding PlanMode}" Margin="0,0,0,14" FontSize="13" />
+
+          <TextBlock Text="First message" Style="{StaticResource Label}" />
+          <TextBox x:Name="First" Style="{StaticResource Area}" MinHeight="76" Text="{Binding FirstMessage, UpdateSourceTrigger=PropertyChanged}"
+                   c:Ui.Placeholder="What should the agent do?" />
+          <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12.5" TextWrapping="Wrap" Margin="0,10,0,0"
+                     Visibility="{Binding Error, Converter={StaticResource Present}}" />
+        </StackPanel>
+      </ScrollViewer>
+    </DockPanel>
+  </Border>
+</UserControl>

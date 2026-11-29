@@ -1,0 +1,295 @@
+// Decision 0019 (PiSharp Desktop): Settings, as in the mockup's sections. Accounts (GET /v1/desk/accounts; add an API key, sign in to ChatGPT
+// or GitHub Copilot by browser or device code and poll the flow; remove), Defaults for new threads (kept by the app), Tools (the Workbench
+// ToolsSettings approval mode; PUT /v1/desk/settings/tools), Host (status, autostart, stop or restart), Appearance (dark or light) and
+// About. Keys are sent once and never shown or kept by the app.
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using PiSharp.Desktop.Services;
+using PiSharp.Durable.Client;
+
+namespace PiSharp.Desktop.ViewModels;
+
+/// <summary>A provider an API key can be added for.</summary>
+public sealed record KeyProvider(string Id, string Name);
+
+/// <summary>An account row.</summary>
+public sealed record AccountRow(DeskAccount Account)
+{
+    public string Title => Account.Label is { Length: > 0 } label ? label : Account.Provider;
+    public string Detail => string.Join(" · ", new[]
+    {
+        Account.Kind switch { "apiKey" => "API key", "oauth" => "Signed in", "environment" => "Environment variable", "ambient" => "Ambient", var k => k },
+        Account.Masked, Account.Plan,
+    }.Where(part => !string.IsNullOrEmpty(part)));
+    public string Status => Account.Status ?? "";
+    /// <summary><c>ok</c>, <c>warn</c> or <c>danger</c>: the status chip's colour.</summary>
+    public string Tone => (Account.Status ?? "").ToLowerInvariant() switch
+    {
+        "valid" or "ok" or "signed in" or "signedin" or "connected" => "ok",
+        "rate limited" or "ratelimited" or "expiring" => "warn",
+        "invalid" or "error" or "expired" or "failed" => "danger",
+        _ => "",
+    };
+    public bool IsOAuth => Account.Kind == "oauth";
+}
+
+/// <summary>Settings.</summary>
+public sealed partial class SettingsViewModel : ObservableObject
+{
+    private readonly AppServices services;
+    private readonly Action<string> applyTheme;
+    private ToolsSettings tools = new();
+
+    public SettingsViewModel(AppServices services, DeskModelCatalog catalog, Action<string> applyTheme)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        this.services = services;
+        this.applyTheme = applyTheme;
+        var prefs = services.Preferences;
+        DefaultPicker.Load(catalog, prefs.DefaultProvider is { } p && prefs.DefaultModel is { } m ? new ModelRef(p, m) : null);
+        DefaultPicker.Changed += selected =>
+        {
+            services.Preferences.DefaultProvider = selected.Provider;
+            services.Preferences.DefaultModel = selected.ModelId;
+            services.SavePreferences();
+        };
+        defaultThinking = Choices.ThinkingOf(prefs.DefaultThinking);
+        defaultAccess = Choices.AccessOf(prefs.DefaultAccess);
+        defaultWorktree = prefs.DefaultWorkspace == "worktree";
+        theme = prefs.Theme;
+        notifyApprovals = prefs.NotifyApprovals;
+    }
+
+    public IReadOnlyList<string> Sections { get; } = ["Accounts", "Defaults", "Tools", "Host", "Appearance", "About"];
+    public ObservableCollection<AccountRow> Accounts { get; } = [];
+    public IReadOnlyList<KeyProvider> KeyProviders { get; } =
+    [
+        new("anthropic", "Anthropic"), new("openai", "OpenAI"), new("openrouter", "OpenRouter"), new("xai", "xAI"), new("google", "Google"),
+        new("mistral", "Mistral"), new("deepseek", "DeepSeek"),
+    ];
+    public ModelPicker DefaultPicker { get; } = new();
+    public IReadOnlyList<Choice> ThinkingChoices => Choices.Thinking;
+    public IReadOnlyList<Choice> AccessChoices => Choices.Access;
+    public IReadOnlyList<Choice> ApprovalModes { get; } =
+    [
+        new("ask", "Ask", "Every tool that changes something asks first."),
+        new("allowList", "Allow list", "Rules below run without asking; anything else asks."),
+        new("auto", "Auto", "Nothing asks. The command guard still blocks destructive commands."),
+    ];
+
+    [ObservableProperty] private string section = "Accounts";
+    [ObservableProperty] private string? error;
+    [ObservableProperty] private string? notice;
+
+    // Accounts
+    [ObservableProperty] private bool isAddingKey;
+    [ObservableProperty] private KeyProvider? keyProvider;
+    [ObservableProperty] private string keyLabel = "";
+    [ObservableProperty] private string? signInCode;
+    [ObservableProperty] private string? signInUrl;
+    [ObservableProperty] private string? signInState;
+
+    // Defaults
+    [ObservableProperty] private Choice defaultThinking;
+    [ObservableProperty] private Choice defaultAccess;
+    [ObservableProperty] private bool defaultWorktree;
+
+    // Tools
+    [ObservableProperty] private Choice? approvalMode;
+    [ObservableProperty] private string workingDirectory = "";
+    [ObservableProperty] private int allowRules;
+
+    // Host
+    [ObservableProperty] private DeskStatus? status;
+    [ObservableProperty] private bool autostart;
+    [ObservableProperty] private string hostUrl = "";
+
+    // Appearance
+    [ObservableProperty] private string theme;
+    [ObservableProperty] private bool notifyApprovals;
+
+    public string DataDirectory => services.Host.DataDirectory;
+    public string AppVersion => typeof(SettingsViewModel).Assembly.GetName().Version?.ToString() ?? "";
+    public bool IsDark => Theme != "light";
+
+    partial void OnThemeChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsDark));
+        services.Preferences.Theme = value;
+        services.SavePreferences();
+        applyTheme(value);
+    }
+
+    partial void OnNotifyApprovalsChanged(bool value)
+    {
+        services.Preferences.NotifyApprovals = value;
+        services.SavePreferences();
+    }
+
+    partial void OnDefaultThinkingChanged(Choice value)
+    {
+        services.Preferences.DefaultThinking = value.Value;
+        services.SavePreferences();
+    }
+
+    partial void OnDefaultAccessChanged(Choice value)
+    {
+        services.Preferences.DefaultAccess = value.Value;
+        services.SavePreferences();
+    }
+
+    partial void OnDefaultWorktreeChanged(bool value)
+    {
+        services.Preferences.DefaultWorkspace = value ? "worktree" : "in-place";
+        services.SavePreferences();
+    }
+
+    private bool loadingTools;
+
+    partial void OnApprovalModeChanged(Choice? value)
+    {
+        if (!loadingTools && value is not null) _ = SaveToolsAsync();
+    }
+
+    [RelayCommand] private void Show(string name) => Section = name;
+    [RelayCommand] private void SetTheme(string name) => Theme = name;
+
+    /// <summary>Loads accounts, tools and host status.</summary>
+    [RelayCommand]
+    public async Task LoadAsync()
+    {
+        Error = null;
+        if (!services.Host.IsConnected) return;
+        try
+        {
+            var accounts = await services.Host.Desk.AccountsAsync().ConfigureAwait(true);
+            Accounts.Clear();
+            foreach (var account in accounts) Accounts.Add(new AccountRow(account));
+            tools = await services.Host.Desk.ToolsAsync().ConfigureAwait(true);
+            loadingTools = true;
+            try
+            {
+                ApprovalMode = ApprovalModes.FirstOrDefault(mode => mode.Value == tools.ApprovalMode) ?? ApprovalModes[0];
+                WorkingDirectory = tools.WorkingDirectory ?? "";
+                AllowRules = tools.AllowList?.Count ?? 0;
+            }
+            finally { loadingTools = false; }
+            Status = await services.Host.Desk.StatusAsync().ConfigureAwait(true);
+            Autostart = Status.Autostart;
+            HostUrl = services.Host.Info?.Url.ToString() ?? "";
+        }
+        catch (DurableApiException failure) { Error = failure.Message; }
+    }
+
+    private async Task SaveToolsAsync()
+    {
+        try
+        {
+            tools = await services.Host.Desk.SaveToolsAsync(tools with
+            {
+                ApprovalMode = ApprovalMode?.Value ?? tools.ApprovalMode,
+                WorkingDirectory = WorkingDirectory.Length > 0 ? WorkingDirectory : tools.WorkingDirectory,
+            }).ConfigureAwait(true);
+            Notice = "Saved.";
+        }
+        catch (DurableApiException failure) { Error = failure.Message; }
+    }
+
+    [RelayCommand] private Task SaveWorkingDirectory() => SaveToolsAsync();
+
+    [RelayCommand]
+    private void BeginAddKey()
+    {
+        KeyProvider ??= KeyProviders[0];
+        IsAddingKey = true;
+    }
+
+    [RelayCommand] private void CancelAddKey() => IsAddingKey = false;
+
+    /// <summary>Adds the key the view passes from its PasswordBox; the key is not stored anywhere in the app.</summary>
+    public async Task AddKeyAsync(string key)
+    {
+        if (KeyProvider is null || string.IsNullOrWhiteSpace(key)) return;
+        Error = null;
+        try
+        {
+            await services.Host.Desk.AddApiKeyAsync(KeyProvider.Id, key.Trim(), KeyLabel.Trim()).ConfigureAwait(true);
+            IsAddingKey = false;
+            KeyLabel = "";
+            Notice = KeyProvider.Name + " key added.";
+            await LoadAsync().ConfigureAwait(true);
+        }
+        catch (DurableApiException failure) { Error = failure.Message; }
+    }
+
+    [RelayCommand]
+    private async Task Remove(AccountRow row)
+    {
+        if (!services.Shell.Confirm("Remove account", $"Remove {row.Title}? Threads that use it stop working until you connect it again.")) return;
+        try
+        {
+            await services.Host.Desk.RemoveAccountAsync(row.Account.Id).ConfigureAwait(true);
+            Accounts.Remove(row);
+        }
+        catch (DurableApiException failure) { Error = failure.Message; }
+    }
+
+    /// <summary><c>openai-codex/browser</c>, <c>github-copilot/deviceCode</c>, …</summary>
+    [RelayCommand]
+    private async Task SignIn(string providerAndMethod)
+    {
+        var parts = providerAndMethod.Split('/');
+        if (parts.Length != 2) return;
+        Error = null;
+        SignInCode = null;
+        SignInUrl = null;
+        try
+        {
+            var flow = await services.Host.Desk.StartSignInAsync(parts[0], parts[1]).ConfigureAwait(true);
+            SignInCode = flow.UserCode;
+            SignInUrl = flow.VerificationUrl ?? flow.Url;
+            SignInState = "Waiting for you to finish signing in…";
+            if (SignInUrl is { } url) services.Shell.Open(url);
+            for (var i = 0; i < 300; i++)
+            {
+                await Task.Delay(2000).ConfigureAwait(true);
+                var state = await services.Host.Desk.SignInStateAsync(flow.FlowId).ConfigureAwait(true);
+                if (state.State == "pending") continue;
+                SignInState = state.State == "done" ? "Signed in." : "Sign-in failed: " + state.Error;
+                SignInCode = null;
+                await LoadAsync().ConfigureAwait(true);
+                return;
+            }
+            SignInState = "Sign-in timed out.";
+        }
+        catch (DurableApiException failure)
+        {
+            Error = failure.Message;
+            SignInState = null;
+        }
+    }
+
+    partial void OnAutostartChanged(bool value)
+    {
+        if (Status is { } current && current.Autostart != value) _ = SetAutostartAsync(value);
+    }
+
+    private async Task SetAutostartAsync(bool value)
+    {
+        try
+        {
+            var on = await services.Host.Desk.SetAutostartAsync(value).ConfigureAwait(true);
+            Status = Status! with { Autostart = on };
+        }
+        catch (DurableApiException failure) { Error = failure.Message; }
+    }
+
+    /// <summary>Raised to stop or restart the host (the main view model owns the connection).</summary>
+    public event Func<bool, Task>? HostAction;
+
+    [RelayCommand] private Task StopHost() => HostAction?.Invoke(false) ?? Task.CompletedTask;
+    [RelayCommand] private Task RestartHost() => HostAction?.Invoke(true) ?? Task.CompletedTask;
+
+    [RelayCommand] private void OpenDataFolder() => services.Shell.Open(DataDirectory);
+}

@@ -1,0 +1,439 @@
+// Decision 0019 (PiSharp Desktop): the main window. It connects to the host (HostConnection), loads projects, threads, approvals, models and
+// status from /v1/desk, then follows /v1/desk/events (one snapshot of each on connect, then changes) and keeps the sidebar, the open thread,
+// the Inbox and the title bar's host pill current. A new approval raises a notification. Pages are view models (Welcome, Thread, Tasks, Runs,
+// Inbox, Settings) shown through DataTemplates; dialogs and the command palette are overlays.
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Text.Json.Nodes;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using PiSharp.Desktop.Services;
+using PiSharp.Desktop.ViewModels.Tasks;
+using PiSharp.Desktop.ViewModels.Threads;
+using PiSharp.Durable.Client;
+
+namespace PiSharp.Desktop.ViewModels;
+
+/// <summary>The first-launch and empty state: host, provider, first project.</summary>
+public sealed partial class WelcomeViewModel(MainViewModel main) : ObservableObject
+{
+    public MainViewModel Main { get; } = main;
+}
+
+/// <summary>The main window.</summary>
+public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, IDisposable
+{
+    private readonly AppServices services;
+    private readonly Action<string> applyTheme;
+    private readonly HashSet<string> seenApprovals = new(StringComparer.Ordinal);
+    private CancellationTokenSource? events;
+    private bool approvalsSeeded;
+
+    public MainViewModel(AppServices services, Action<string>? applyTheme = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        this.services = services;
+        this.applyTheme = applyTheme ?? (_ => { });
+        Welcome = new WelcomeViewModel(this);
+        currentPage = Welcome;
+        services.Host.StateChanged += state => services.Ui.Post(() => OnHostState(state));
+        theme = services.Preferences.Theme;
+    }
+
+    public AppServices Services => services;
+    public WelcomeViewModel Welcome { get; }
+    public ObservableCollection<ProjectGroupViewModel> Groups { get; } = [];
+
+    public IReadOnlyList<DeskProject> Projects { get; private set; } = [];
+    public IReadOnlyList<DeskThread> Threads { get; private set; } = [];
+    public IReadOnlyList<DeskApproval> Approvals { get; private set; } = [];
+    public DeskModelCatalog Catalog { get; private set; } = new();
+
+    [ObservableProperty] private object currentPage;
+    [ObservableProperty] private string activeNav = "welcome";
+    [ObservableProperty] private OverlayViewModel? overlay;
+    [ObservableProperty] private ThreadViewModel? currentThread;
+    [ObservableProperty] private HostState hostState;
+    [ObservableProperty] private string hostMessage = "";
+    [ObservableProperty] private DeskStatus? status;
+    [ObservableProperty] private int tasksCount;
+    [ObservableProperty] private string? nextTaskText;
+    [ObservableProperty] private string theme;
+    [ObservableProperty] private string? error;
+
+    public bool IsOffline => HostState == HostState.Unreachable;
+    public bool IsStarting => HostState is HostState.Connecting or HostState.Starting or HostState.Idle;
+    public bool IsConnected => HostState == HostState.Connected;
+    public int InboxCount => Approvals.Count + Threads.Count(thread => thread.Waiting && Approvals.All(approval => approval.SessionId != thread.SessionId));
+    public bool HasProvider => Catalog.Providers.Any(provider => provider.Connected);
+    public bool HasProjects => Projects.Count > 0;
+
+    /// <summary>"Host running · 6 tasks", "Starting host…", "Host not reachable".</summary>
+    public string HostPill => HostState switch
+    {
+        HostState.Connected => Status is { } s
+            ? $"Host running{(TasksCount > 0 ? $" · {TasksCount.ToString(CultureInfo.InvariantCulture)} tasks" : "")}{(s.TasksPaused ? " · paused" : "")}"
+            : "Host running",
+        HostState.Unreachable => "Host not reachable",
+        HostState.Starting => "Starting host…",
+        _ => "Connecting…",
+    };
+
+    /// <summary><c>ok</c>, <c>warn</c>, <c>failed</c>: the pill's dot.</summary>
+    public string HostTone => HostState switch { HostState.Connected => "ok", HostState.Unreachable => "failed", _ => "running" };
+
+    /// <summary>Raised when a notification asks for the window.</summary>
+    public event Action? ActivateRequested;
+
+    /// <summary>Raised when the app should exit (tray "Quit").</summary>
+    public event Action? QuitRequested;
+
+    private void OnHostState(HostState state)
+    {
+        HostState = state;
+        HostMessage = services.Host.Message;
+        OnPropertyChanged(nameof(IsOffline));
+        OnPropertyChanged(nameof(IsStarting));
+        OnPropertyChanged(nameof(IsConnected));
+        OnPropertyChanged(nameof(HostPill));
+        OnPropertyChanged(nameof(HostTone));
+    }
+
+    partial void OnStatusChanged(DeskStatus? value) => OnPropertyChanged(nameof(HostPill));
+    partial void OnTasksCountChanged(int value) => OnPropertyChanged(nameof(HostPill));
+
+    /// <summary>Connects (starting the host when <paramref name="startIfMissing"/>) and loads everything.</summary>
+    public async Task StartAsync(bool startIfMissing = true)
+    {
+        events?.Cancel();
+        if (!await services.Host.ConnectAsync(startIfMissing).ConfigureAwait(true))
+        {
+            OnHostState(services.Host.State);
+            return;
+        }
+        OnHostState(services.Host.State);
+        await LoadAllAsync().ConfigureAwait(true);
+        events = new CancellationTokenSource();
+        var token = events.Token;
+        _ = Task.Run(() => FollowEventsAsync(token), token);
+    }
+
+    [RelayCommand] private Task Retry() => StartAsync(startIfMissing: false);
+    [RelayCommand] private Task StartHost() => StartAsync(startIfMissing: true);
+
+    /// <summary>Loads projects, threads, approvals, models and status.</summary>
+    public async Task LoadAllAsync()
+    {
+        try
+        {
+            var desk = services.Host.Desk;
+            var projects = desk.ProjectsAsync();
+            var threads = desk.ThreadsAsync();
+            var approvals = desk.ApprovalsAsync();
+            var models = desk.ModelsAsync();
+            var status = desk.StatusAsync();
+            Projects = await projects.ConfigureAwait(true);
+            Threads = await threads.ConfigureAwait(true);
+            SetApprovals(await approvals.ConfigureAwait(true));
+            Catalog = await models.ConfigureAwait(true);
+            Status = await status.ConfigureAwait(true);
+            Regroup();
+            OnPropertyChanged(nameof(HasProvider));
+            OnPropertyChanged(nameof(HasProjects));
+            if (CurrentPage is WelcomeViewModel && Threads.Count > 0) OpenThread(Threads[0].SessionId);
+            _ = LoadTaskCountAsync();
+        }
+        catch (DurableApiException failure) { Error = failure.Message; }
+    }
+
+    private async Task LoadTaskCountAsync()
+    {
+        try
+        {
+            var tasks = await services.Host.Tasks.TasksAsync().ConfigureAwait(true);
+            TasksCount = tasks.Count(task => task.Enabled);
+            var next = tasks.Where(task => task.Enabled && task.NextAt > 0).OrderBy(task => task.NextAt).FirstOrDefault();
+            NextTaskText = next is null ? null : $"Next task: {next.Name} at {TaskApi.Time(next.NextAt)}";
+        }
+        catch (DurableApiException) { TasksCount = 0; }
+    }
+
+    private async Task FollowEventsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await foreach (var item in services.Host.Desk.EventsAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var evt = item;
+                if (evt.Type == "disconnected")
+                {
+                    var healthy = await services.Host.CheckHealthAsync(cancellationToken).ConfigureAwait(false);
+                    if (!healthy) services.Ui.Post(() => services.Host.MarkUnreachable("The host stopped answering. " + Transcript.Describe(evt.Data)));
+                    continue;
+                }
+                services.Ui.Post(() => Handle(evt));
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+    }
+
+    /// <summary>Applies one desk event.</summary>
+    public void Handle(DeskEvent evt)
+    {
+        ArgumentNullException.ThrowIfNull(evt);
+        try
+        {
+            switch (evt.Type)
+            {
+                case "connected":
+                    if (services.Host.State != HostState.Connected) _ = StartAsync(false);
+                    break;
+                case "approvals":
+                    SetApprovals(DeskJson.Read<List<DeskApproval>>(evt.Data) ?? []);
+                    Regroup();
+                    break;
+                case "threads":
+                    Threads = DeskJson.Read<List<DeskThread>>(evt.Data) ?? [];
+                    if (CurrentThread is { } open && Threads.FirstOrDefault(thread => thread.SessionId == open.SessionId) is { } record) open.UpdateThread(record);
+                    Regroup();
+                    break;
+                case "status":
+                    Status = DeskJson.Read<DeskStatus>(evt.Data);
+                    break;
+                case "tasks":
+                    _ = LoadTaskCountAsync();
+                    if (CurrentPage is TasksViewModel tasks) _ = tasks.LoadAsync();
+                    if (CurrentPage is RunsViewModel runs) _ = runs.LoadAsync();
+                    break;
+            }
+        }
+        catch (System.Text.Json.JsonException failure) { Error = "The host sent an event the app cannot read: " + failure.Message; }
+    }
+
+    private void SetApprovals(IReadOnlyList<DeskApproval> approvals)
+    {
+        Approvals = approvals;
+        foreach (var approval in approvals)
+        {
+            if (!seenApprovals.Add(approval.Id) || !approvalsSeeded || !services.Preferences.NotifyApprovals) continue;
+            var thread = Threads.FirstOrDefault(each => each.SessionId == approval.SessionId);
+            var who = approval.Source?.Kind == "task-run" ? "A task run" : thread?.Name is { Length: > 0 } name ? name : "A thread";
+            var session = approval.SessionId;
+            services.Notifier.Notify("Approval needed", $"{who} wants to run {approval.Tool}: {Cut(ApprovalRow.Describe(approval), 120)}", () =>
+            {
+                OpenThread(session);
+                ActivateRequested?.Invoke();
+            });
+        }
+        approvalsSeeded = true;
+        CurrentThread?.UpdateApprovals(approvals);
+        if (CurrentPage is InboxViewModel inbox) inbox.Refresh();
+        OnPropertyChanged(nameof(InboxCount));
+    }
+
+    private static string Cut(string text, int length) => text.Length > length ? text[..length] + "…" : text;
+
+    /// <summary>Rebuilds the sidebar, keeping each project's expanded state and the active thread.</summary>
+    public void Regroup()
+    {
+        var expanded = Groups.ToDictionary(group => group.Key, group => (group.IsExpanded, group.ShowAll), StringComparer.Ordinal);
+        Groups.Clear();
+        foreach (var group in SidebarGrouping.Group(Projects, Threads, Approvals, DateTimeOffset.UtcNow))
+        {
+            if (expanded.TryGetValue(group.Key, out var state))
+            {
+                group.IsExpanded = state.IsExpanded;
+                group.ShowAll = state.ShowAll;
+            }
+            foreach (var row in group.All) row.IsActive = row.SessionId == CurrentThread?.SessionId && ActiveNav == "thread";
+            Groups.Add(group);
+        }
+        OnPropertyChanged(nameof(InboxCount));
+    }
+
+    // ---- navigation ----
+
+    /// <summary>Opens a thread by session id.</summary>
+    public void OpenThread(string sessionId)
+    {
+        if (CurrentThread?.SessionId == sessionId && ActiveNav == "thread") return;
+        var thread = Threads.FirstOrDefault(each => each.SessionId == sessionId);
+        if (thread is null) return;
+        CurrentThread?.Dispose();
+        var view = new ThreadViewModel(services, thread, Projects.FirstOrDefault(project => project.Id == thread.ProjectId), Catalog);
+        view.Deleted += deleted =>
+        {
+            Threads = [.. Threads.Where(each => each.SessionId != deleted.SessionId)];
+            CurrentThread = null;
+            Navigate("welcome");
+            Regroup();
+        };
+        view.UpdateApprovals(Approvals);
+        CurrentThread = view;
+        CurrentPage = view;
+        ActiveNav = "thread";
+        if (services.Host.IsConnected) view.Start();
+        Regroup();
+    }
+
+    [RelayCommand]
+    private void OpenThreadRow(ThreadRowViewModel row) => OpenThread(row.SessionId);
+
+    [RelayCommand]
+    public void Navigate(string page)
+    {
+        Overlay = null;
+        object target = page switch
+        {
+            "tasks" => new TasksViewModel(services, this),
+            "runs" => new RunsViewModel(services, this),
+            "inbox" => new InboxViewModel(services, this),
+            "settings" => Settings(),
+            "thread" when CurrentThread is not null => CurrentThread,
+            _ => Welcome,
+        };
+        if (page != "thread")
+        {
+            CurrentThread?.Dispose();
+            CurrentThread = null;
+        }
+        CurrentPage = target;
+        ActiveNav = target == Welcome ? "welcome" : page;
+        switch (target)
+        {
+            case TasksViewModel tasks: _ = tasks.LoadAsync(); break;
+            case RunsViewModel runs: _ = runs.LoadAsync(); break;
+            case InboxViewModel inbox: _ = inbox.LoadAsync(); break;
+            case SettingsViewModel settings: _ = settings.LoadAsync(); break;
+        }
+        Regroup();
+    }
+
+    private SettingsViewModel Settings()
+    {
+        var settings = new SettingsViewModel(services, Catalog, name =>
+        {
+            Theme = name;
+            applyTheme(name);
+        });
+        settings.HostAction += async restart =>
+        {
+            await StopHostAsync().ConfigureAwait(true);
+            if (restart) await StartAsync(startIfMissing: true).ConfigureAwait(true);
+        };
+        return settings;
+    }
+
+    private void Show(OverlayViewModel overlay)
+    {
+        overlay.Close = () => { if (Overlay == overlay) Overlay = null; };
+        Overlay = overlay;
+    }
+
+    [RelayCommand]
+    private void NewThread(ProjectGroupViewModel? group)
+    {
+        if (!services.Host.IsConnected) return;
+        if (Projects.Count == 0)
+        {
+            AddProject();
+            return;
+        }
+        Show(new NewThreadViewModel(services, Projects, Catalog, group?.Project ?? CurrentThread?.Project, thread =>
+        {
+            Threads = [thread, .. Threads.Where(each => each.SessionId != thread.SessionId)];
+            OpenThread(thread.SessionId);
+        }));
+    }
+
+    [RelayCommand]
+    private void AddProject()
+    {
+        if (!services.Host.IsConnected) return;
+        Show(new AddProjectViewModel(services, project =>
+        {
+            Projects = [.. Projects.Where(each => each.Id != project.Id), project];
+            OnPropertyChanged(nameof(HasProjects));
+            Regroup();
+        }));
+    }
+
+    [RelayCommand]
+    private void OpenPalette()
+    {
+        var items = new List<PaletteItem>();
+        foreach (var thread in Threads.Take(30))
+        {
+            var session = thread.SessionId;
+            var project = Projects.FirstOrDefault(each => each.Id == thread.ProjectId)?.Name ?? "";
+            items.Add(new PaletteItem("Threads", "", thread.Name, project + (thread.Workspace == "worktree" ? " · worktree" : ""), () => OpenThread(session)));
+        }
+        items.Add(new PaletteItem("Commands", "", "New thread", "Ctrl N", () => NewThread(null)));
+        items.Add(new PaletteItem("Commands", "", "Add project folder", "", AddProject));
+        items.Add(new PaletteItem("Commands", "", "Tasks", "", () => Navigate("tasks")));
+        items.Add(new PaletteItem("Commands", "", "Runs", "", () => Navigate("runs")));
+        items.Add(new PaletteItem("Commands", "", "Inbox", InboxCount > 0 ? InboxCount.ToString(CultureInfo.InvariantCulture) : "", () => Navigate("inbox")));
+        items.Add(new PaletteItem("Commands", "", "Toggle right panel", "Ctrl J", () => CurrentThread?.RightPanel.ToggleCommand.Execute(null)));
+        items.Add(new PaletteItem("Commands", "", "Toggle theme", "", ToggleTheme));
+        items.Add(new PaletteItem("Commands", "", Status?.TasksPaused == true ? "Resume all tasks" : "Pause all tasks", "", () => _ = PauseAllTasksAsync()));
+        items.Add(new PaletteItem("Commands", "", "Settings", "Ctrl ,", () => Navigate("settings")));
+        Show(new CommandPaletteViewModel(items));
+    }
+
+    [RelayCommand]
+    private void CloseOverlay() => Overlay = null;
+
+    [RelayCommand]
+    public void ToggleTheme()
+    {
+        Theme = Theme == "light" ? "dark" : "light";
+        services.Preferences.Theme = Theme;
+        services.SavePreferences();
+        applyTheme(Theme);
+    }
+
+    [RelayCommand]
+    public async Task PauseAllTasksAsync()
+    {
+        if (!services.Host.IsConnected) return;
+        try
+        {
+            var paused = await services.Host.Tasks.PauseAllAsync(!(Status?.TasksPaused ?? false)).ConfigureAwait(true);
+            if (Status is { } current) Status = current with { TasksPaused = paused };
+        }
+        catch (DurableApiException failure) { Error = failure.Message; }
+    }
+
+    /// <summary>Stops the host (POST /v1/desk/stop).</summary>
+    public async Task StopHostAsync()
+    {
+        events?.Cancel();
+        if (!services.Host.IsConnected) return;
+        try { await services.Host.Desk.StopHostAsync().ConfigureAwait(true); }
+        catch (DurableApiException) { /* It may close the connection while it stops. */ }
+        services.Host.MarkUnreachable("The host was stopped.");
+    }
+
+    [RelayCommand]
+    private void Quit() => QuitRequested?.Invoke();
+
+    [RelayCommand]
+    private async Task StopHostAndQuit()
+    {
+        await StopHostAsync().ConfigureAwait(true);
+        QuitRequested?.Invoke();
+    }
+
+    [RelayCommand]
+    private void DismissError() => Error = null;
+
+    /// <summary>The body of a desk approval decision, for tests.</summary>
+    public static JsonObject DecisionBody(string choice) => new() { ["choice"] = choice };
+
+    public void Dispose()
+    {
+        events?.Cancel();
+        events?.Dispose();
+        CurrentThread?.Dispose();
+    }
+}

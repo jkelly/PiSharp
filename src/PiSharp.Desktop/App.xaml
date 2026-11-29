@@ -1,0 +1,17 @@
+<!-- Decision 0019 (PiSharp Desktop): the app. The Fluent theme (ThemeMode, dark by default) styles the standard controls; the token
+     dictionary (Themes/Dark.xaml or Themes/Light.xaml, swapped by ThemeManager) and Themes/Styles.xaml give the mockups' look. -->
+<Application x:Class="PiSharp.Desktop.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             ThemeMode="Dark"
+             ShutdownMode="OnExplicitShutdown">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="pack://application:,,,/PiSharp.Desktop;component/Themes/Dark.xaml" />
+        <ResourceDictionary Source="pack://application:,,,/PiSharp.Desktop;component/Themes/Styles.xaml" />
+        <ResourceDictionary Source="pack://application:,,,/PiSharp.Desktop;component/Views/Templates.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+</Application>

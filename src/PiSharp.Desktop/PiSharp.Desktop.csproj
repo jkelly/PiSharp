@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Decision 0019 (PiSharp Desktop, phase P6): the WPF app, a T3 Code-style Windows agent workbench. It is a client of the per-user
+       background host (PiSharp.Desktop.Host, docs/desktop-host-api.md section 1): it finds or starts the host, talks to the durable /v1 API
+       through PiSharp.Durable.Client (threads, transcripts, questions, plan review), to /v1/desk for projects, threads, approvals, models,
+       accounts and settings, and to /v1/tasks for Agent Tasks. WPF Fluent theme, dark by default with a light theme whose colours are the
+       approved mockups' tokens (Themes/Dark.xaml, Themes/Light.xaml); MVVM with CommunityToolkit.Mvvm; Markdown through Markdig rendered
+       into FlowDocuments; the tray icon and its balloons through Windows Forms' NotifyIcon. Not packed. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>PiSharp.Desktop</RootNamespace>
+    <AssemblyName>PiSharp.Desktop</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Lets the solution restore off Windows. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- WPF0001: ThemeMode (the Fluent theme) is experimental in .NET 10. -->
+    <!-- WFO0003: DPI awareness is WPF's (app.manifest); Windows Forms is here only for the tray icon. -->
+    <NoWarn>$(NoWarn);PISHARP_DURABLE001;WPF0001;WFO0003</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Windows Forms is here for NotifyIcon only; keep its namespace out of the implicit usings so WPF's types win. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <!-- WPF's implicit usings leave these out. -->
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="PiSharp.Desktop.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="$(PiSharpCommunityToolkitMvvmVersion)" />
+    <PackageReference Include="Markdig" Version="$(PiSharpMarkdigVersion)" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../PiSharp.Durable.Client/PiSharp.Durable.Client.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Provider logos (Lobe Icons, MIT; see src/PiSharp.Web.Common/wwwroot/img/providers/README.md), drawn as WPF geometry. -->
+    <Resource Include="../PiSharp.Web.Common/wwwroot/img/providers/*.svg" LinkBase="Assets/Providers" />
+  </ItemGroup>
+</Project>
