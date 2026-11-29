@@ -40,8 +40,14 @@ public static partial class DurableDeviceApi
         v1.MapPost("/trigger-credentials", H(async http =>
         {
             var body = await BodyAsync(http, options).ConfigureAwait(false);
-            var issued = await host.IssueTriggerCredentialAsync(String(body, "label") ?? "Automation", String(body, "scheduleId"),
-                (int)(Integer(body, "expiresInHours", 1, 8760) ?? 720), http.RequestAborted).ConfigureAwait(false);
+            var label = String(body, "label") ?? "Automation";
+            var hours = (int)(Integer(body, "expiresInHours", 1, 8760) ?? 720);
+            // Decision 0019: {taskId} issues a credential restricted to that Agent Task's webhook.
+            var issued = String(body, "taskId") is { } taskId
+                ? String(body, "scheduleId") is null
+                    ? await host.IssueTaskTriggerCredentialAsync(taskId, label, hours, http.RequestAborted).ConfigureAwait(false)
+                    : throw new HostInvalidException("Restrict a credential to a schedule or a task, not both.")
+                : await host.IssueTriggerCredentialAsync(label, String(body, "scheduleId"), hours, http.RequestAborted).ConfigureAwait(false);
             http.Response.Headers.CacheControl = "no-store";
             return Json(new JsonObject { ["credential"] = DeviceService.ToNode(issued.Credential.ToJson()), ["token"] = issued.Token }, 201);
         }));

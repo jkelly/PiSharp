@@ -193,6 +193,7 @@ internal static partial class Program
 
             var old = Copy(device.Data, "catalog-old");
             Execute(Path.Join(old, "catalog.sqlite"), """
+                DROP TABLE agent_tasks; DROP TABLE agent_task_runs; ALTER TABLE trigger_credentials DROP COLUMN task_id;
                 DROP TABLE preference_profiles; DROP TABLE feedback_events; DROP TABLE sources; DROP TABLE source_state; DROP TABLE source_items;
                 DROP TABLE fetch_receipts; DROP TABLE retrieval_cache; DROP TABLE retrieval_health; DROP TABLE operations; DROP TABLE blobs; DROP TABLE blob_refs;
                 DROP TABLE budget_limits; DROP TABLE budget_reservations; DROP TABLE policies; DROP TABLE policy_versions; DROP TABLE judgment_cache;
@@ -205,7 +206,7 @@ internal static partial class Program
             Equal("skip", oldChecks.Single(check => check.Id == "application-records").Status, "records the old catalog cannot have are skipped");
             Equal(oldBefore, Snapshot(old), "checking an old store changes nothing");
             var repaired = DeviceDoctor.Repair(old);
-            Check(repaired.Any(action => action.Contains("from schema version 4 to 7", StringComparison.Ordinal)), "repair migrates: " + string.Join(" ", repaired));
+            Check(repaired.Any(action => action.Contains("from schema version 4 to 8", StringComparison.Ordinal)), "repair migrates: " + string.Join(" ", repaired));
             Check(File.Exists(Path.Join(old, "catalog.v4.bak.sqlite")), "after the catalog's own copy");
             var after = DeviceDoctor.Check(old);
             Equal("ok", after.Single(check => check.Id == "catalog").Status, "migrated: " + Describe(after));

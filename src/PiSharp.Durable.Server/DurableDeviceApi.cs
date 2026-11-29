@@ -44,8 +44,16 @@ public static partial class DurableDeviceApi
                 {
                     var credential = host.AuthenticateTriggerCredential(presented);
                     if (credential is null) return Error(DurableErrorCodes.Unauthorized, "A valid bearer token is required.");
-                    if (http.GetEndpoint()?.Metadata.GetMetadata<ScheduleTriggerEndpoint>() is null ||
-                        credential.ScheduleId is { } restricted && !string.Equals(restricted, http.Request.RouteValues["id"]?.ToString(), StringComparison.OrdinalIgnoreCase))
+                    var metadata = http.GetEndpoint()?.Metadata;
+                    var target = http.Request.RouteValues["id"]?.ToString();
+                    // Decision 0019: a credential restricted to an Agent Task may only call that task's webhook, and ticks no schedule.
+                    if (credential.TaskId is { } task)
+                    {
+                        if (metadata?.GetMetadata<TaskTriggerEndpoint>() is null || !string.Equals(task, target?.Trim(), StringComparison.Ordinal))
+                            return Error(DurableErrorCodes.Forbidden, "This credential may only trigger its authorized task.");
+                    }
+                    else if (metadata?.GetMetadata<ScheduleTriggerEndpoint>() is null ||
+                        credential.ScheduleId is { } restricted && !string.Equals(restricted, target, StringComparison.OrdinalIgnoreCase))
                         return Error(DurableErrorCodes.Forbidden, "This credential may only tick its authorized schedules.");
                 }
                 return await next(context).ConfigureAwait(false);
@@ -62,6 +70,7 @@ public static partial class DurableDeviceApi
 
         // ─── Device ─────────────────────────────────────────────────────────
         MapAutomation(v1, host, options);
+        MapTasks(v1, host, options);
         MapApplications(v1, host, options);
         v1.MapGet("/device", H(async http => Json(await service.InfoAsync(http.RequestAborted).ConfigureAwait(false))));
         v1.MapGet("/tree", H(async http => Json(await service.TreeAsync(http.RequestAborted).ConfigureAwait(false))));

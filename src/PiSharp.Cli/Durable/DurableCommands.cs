@@ -72,6 +72,43 @@ internal static partial class DurableRemote
                 call.Token)) { Text = IssuedText },
         new("credentials", "revoke", "<credential>", "Revokes a trigger credential.", null, call => call.Client.RevokeTriggerCredentialAsync(call.Arg(0), call.Token)),
 
+        // ─── Agent Tasks (Decision 0019) ────────────────────────────────────
+        new("tasks", "list", "", "Agent Tasks: agent work on a schedule, a trigger or after another task.", "agent-tasks",
+            async call => DurableWire.ToNode(await call.Client.Tasks.ListAsync(call.Token).ConfigureAwait(false)))
+            { Columns = ["id", "name", "enabled", "schedule.kind", "nextAt", "lastRun.status"] },
+        new("tasks", "create", $"[--file <task.json>] [--name <name>] [--prompt <text>] [--cwd <dir>] {TaskScheduleUsage} [--model <provider/id>] " +
+            "[--overlap <skip|queue|parallel>] [--timeout <minutes>] [--webhook] [--paused]",
+            "Creates an Agent Task from a file (the AgentTask JSON) or from the options; options override the file.", "agent-tasks",
+            async call => DurableWire.ToNode(await call.Client.Tasks.CreateAsync(TaskBody(call), call.Token).ConfigureAwait(false))),
+        new("tasks", "show", "<task>", "An Agent Task with its next run time and its newest run.", "agent-tasks",
+            async call => DurableWire.ToNode(await call.Client.Tasks.GetAsync(call.Arg(0), call.Token).ConfigureAwait(false))),
+        new("tasks", "run", "<task>", "Runs an Agent Task now; its overlap policy applies, so the run may be skipped or queued.", "agent-tasks",
+            async call => DurableWire.ToNode(await call.Client.Tasks.RunAsync(call.Arg(0), call.Token).ConfigureAwait(false))),
+        new("tasks", "pause", "<task>", "Pauses an Agent Task's schedule and triggers; it still runs by hand.", "agent-tasks",
+            async call => DurableWire.ToNode(await call.Client.Tasks.PauseAsync(call.Arg(0), call.Token).ConfigureAwait(false))),
+        new("tasks", "resume", "<task>", "Resumes a paused Agent Task; its schedule counts from now.", "agent-tasks",
+            async call => DurableWire.ToNode(await call.Client.Tasks.ResumeAsync(call.Arg(0), call.Token).ConfigureAwait(false))),
+        new("tasks", "runs", "[<task>] [--status <status>] [--limit <n>]", "Agent Task runs, newest first: one task's, or every task's.", "agent-tasks",
+            async call => DurableWire.ToNode(call.OptionalArg(0) is { } task
+                ? await call.Client.Tasks.RunsAsync(task, Limit(call, 50), call.Token).ConfigureAwait(false) is var runs && call.Args.Option("--status") is { } status
+                    ? [.. runs.Where(run => run.Status == status)] : runs
+                : await call.Client.Tasks.TaskRunsAsync(Limit(call, 50), call.Args.Option("--status"), null, null, call.Token).ConfigureAwait(false)))
+            { Columns = ["id", "taskName", "reason.kind", "status", "queuedAt", "sessionId"] },
+        new("tasks", "cancel", "<run>", "Cancels an Agent Task run: a queued run never starts, a running one is aborted.", "agent-tasks",
+            async call => DurableWire.ToNode(await call.Client.Tasks.CancelRunAsync(call.Arg(0), call.Token).ConfigureAwait(false))),
+        new("tasks", "delete", "<task>", "Deletes an Agent Task and revokes its trigger credentials; its runs stay in the history.", "agent-tasks",
+            async call => { await call.Client.Tasks.DeleteAsync(call.Arg(0), call.Token).ConfigureAwait(false); return new JsonObject { ["ok"] = true }; }),
+        new("tasks", "preview", $"[<task>] {TaskScheduleUsage} [--count <n>]",
+            "The next run times of a task's schedule, or of a schedule given by the options, and what it means.", "agent-tasks",
+            async call =>
+            {
+                var count = (int)Math.Clamp(call.Args.Long("--count") ?? 5, 1, 100);
+                return DurableWire.ToNode(call.OptionalArg(0) is { } task
+                    ? await call.Client.Tasks.PreviewAsync(task, count, call.Token).ConfigureAwait(false)
+                    : await call.Client.Tasks.PreviewScheduleAsync(TaskScheduleOf(call) ?? throw new RemoteUsageException("Give a task, or --cron, --every or --at."),
+                        count, call.Token).ConfigureAwait(false));
+            }) { Text = PreviewText },
+
         // ─── Budgets ────────────────────────────────────────────────────────
         new("budgets", "show", "", "Today's limits, use, and open or uncertain reservations.", "budgets", call => call.Client.BudgetsAsync(call.Token))
             { Text = BudgetsText },
@@ -204,6 +241,53 @@ internal static partial class DurableRemote
         if (call.Args.Option("--input") is not null) body["input"] = call.File("--input");
         return body;
     }
+
+    private const string TaskScheduleUsage = "[--cron <expr>] [--tz <zone>] [--every <minutes>] [--at <time>]";
+
+    // An Agent Task body: --file's JSON, with the options replacing its fields.
+    private static JsonObject TaskBody(RemoteCall call)
+    {
+        var body = call.Args.Option("--file") is not null ? call.File("--file") : new JsonObject();
+        if (call.Args.Option("--name") is { } name) body["name"] = name;
+        if (call.Args.Option("--prompt") is { } prompt) body["target"] = new JsonObject { ["kind"] = "prompt", ["prompt"] = prompt };
+        if (call.Args.Option("--cwd") is { } cwd) body["cwd"] = Path.GetFullPath(cwd);
+        if (TaskScheduleOf(call) is { } schedule) body["schedule"] = DurableWire.ToNode(schedule);
+        if (call.Args.Option("--model") is { } model)
+        {
+            var slash = model.IndexOf('/', StringComparison.Ordinal);
+            if (slash <= 0 || slash == model.Length - 1) throw new RemoteUsageException("--model must be <provider>/<model id>.");
+            body["model"] = new JsonObject { ["provider"] = model[..slash], ["modelId"] = model[(slash + 1)..] };
+        }
+        if (call.Args.Option("--overlap") is { } overlap) body["overlap"] = overlap;
+        if (call.Args.Long("--timeout") is { } timeout) body["timeoutMinutes"] = timeout;
+        if (call.Args.Flag("--webhook"))
+            body["triggers"] = new JsonArray([.. (body["triggers"] as JsonArray ?? []).Select(trigger => trigger?.DeepClone()), new JsonObject { ["kind"] = "webhook" }]);
+        if (call.Args.Flag("--paused")) body["enabled"] = false;
+        if (body["name"] is null) throw new RemoteUsageException("--name (or a name in --file) is required.");
+        if (body["target"] is null) throw new RemoteUsageException("--prompt (or a target in --file) is required.");
+        return body;
+    }
+
+    // A schedule from --cron (with --tz), --every or --at (ISO 8601 or Unix milliseconds); null when none is given.
+    private static TaskScheduleInfo? TaskScheduleOf(RemoteCall call)
+    {
+        var cron = call.Args.Option("--cron");
+        var every = call.Args.Long("--every");
+        var at = call.Args.Option("--at");
+        if ((cron is not null ? 1 : 0) + (every is not null ? 1 : 0) + (at is not null ? 1 : 0) > 1)
+            throw new RemoteUsageException("Give one of --cron, --every and --at.");
+        if (cron is not null) return new TaskScheduleInfo("cron", cron, call.Args.Option("--tz") ?? "local");
+        if (every is { } minutes) return new TaskScheduleInfo("interval", EveryMinutes: (int)Math.Clamp(minutes, 0, int.MaxValue));
+        if (at is null) return null;
+        if (long.TryParse(at, NumberStyles.None, CultureInfo.InvariantCulture, out var ms)) return new TaskScheduleInfo("once", At: ms);
+        return DateTimeOffset.TryParse(at, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var time)
+            ? new TaskScheduleInfo("once", At: time.ToUnixTimeMilliseconds())
+            : throw new RemoteUsageException("--at must be an ISO 8601 time or Unix milliseconds.");
+    }
+
+    private static string PreviewText(JsonNode? node) =>
+        At(node, "description") + "\n" + string.Join('\n', (At(node, "times") as JsonArray ?? []).Select(time =>
+            "  " + DateTimeOffset.FromUnixTimeMilliseconds(time!.GetValue<long>()).ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz", CultureInfo.InvariantCulture)));
 
     private static JsonObject CheckBody(RemoteCall call)
     {

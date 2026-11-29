@@ -75,6 +75,8 @@ internal static partial class Program
                     Equal(0L, (long)catalog.Value(null, "SELECT COUNT(*) FROM operations;")!, "v5 tables exist");
                     Equal(0L, (long)catalog.Value(null, "SELECT COUNT(*) FROM sources;")!, "v6 tables exist");
                     Equal(0L, (long)catalog.Value(null, "SELECT COUNT(*) FROM feedback_events;")!, "v7 tables exist");
+                    Equal(0L, (long)catalog.Value(null, "SELECT COUNT(*) FROM agent_task_runs;")!, "v8 tables exist");
+                    Equal(0L, (long)catalog.Value(null, "SELECT COUNT(*) FROM trigger_credentials WHERE task_id IS NOT NULL;")!, "v8 credential scope exists");
                 }
                 var backup = Path.Join(directory, $"catalog.v{version}.bak.sqlite");
                 Check(File.Exists(backup), $"a backup of v{version} is kept");
@@ -84,7 +86,7 @@ internal static partial class Program
                 read.CommandText = "PRAGMA user_version;";
                 Equal((long)version, (long)read.ExecuteScalar()!, "the backup keeps the old version");
                 using (SessionCatalog.Open(path)) { }
-                Check(!File.Exists(Path.Join(directory, $"catalog.v7.bak.sqlite")), "a current catalog is not backed up again");
+                Check(!File.Exists(Path.Join(directory, $"catalog.v8.bak.sqlite")), "a current catalog is not backed up again");
             }
             var newer = Path.Join(Temp("catalog-newer"), "catalog.sqlite");
             using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = newer, Pooling = false }.ToString()))

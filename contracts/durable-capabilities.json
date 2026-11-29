@@ -254,6 +254,29 @@
       "unsupported": {
         "web": "Signals are delivered from the live task panel on the Network page; there is no separate automation page."
       }
+    },
+    {
+      "id": "agent-tasks",
+      "version": 1,
+      "title": "Agent Tasks: agent work on a schedule, a trigger or after another task (decision 0019)",
+      "routes": [
+        "GET /v1/tasks", "POST /v1/tasks", "POST /v1/tasks/preview", "POST /v1/tasks/pause-all", "POST /v1/tasks/resume-all",
+        "GET /v1/tasks/{id}", "PATCH /v1/tasks/{id}", "DELETE /v1/tasks/{id}", "POST /v1/tasks/{id}/run", "POST /v1/tasks/{id}/pause",
+        "POST /v1/tasks/{id}/resume", "GET /v1/tasks/{id}/preview", "GET /v1/tasks/{id}/runs", "POST /v1/tasks/{id}/trigger",
+        "GET /v1/task-runs", "GET /v1/task-runs/{id}", "POST /v1/task-runs/{id}/cancel"
+      ],
+      "scopes": ["device-admin", "task:trigger"],
+      "client": [],
+      "cli": [
+        "pisharp durable tasks list", "pisharp durable tasks create", "pisharp durable tasks show", "pisharp durable tasks run",
+        "pisharp durable tasks pause", "pisharp durable tasks resume", "pisharp durable tasks runs", "pisharp durable tasks cancel",
+        "pisharp durable tasks delete", "pisharp durable tasks preview"
+      ],
+      "web": [],
+      "unsupported": {
+        "client": "The task routes are on DurableDeviceClient.Tasks (TaskClient), not on DurableDeviceClient itself.",
+        "web": "Agent Tasks are managed in PiSharp Desktop and the CLI; the hub has no task page."
+      }
     }
   ]
 }

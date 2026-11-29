@@ -126,9 +126,13 @@ Threads use the durable API for everything else: messages (`POST /v1/sessions/{s
 ```json
 { "id": "r_...", "taskId": "t_...", "taskRevision": 3, "taskName": "...",
   "reason": { "kind": "cron", "detail": "0 3 * * *" }, "slot": 0,
-  "status": "running", "sessionId": "...", "agentId": 1, "submissionId": 5, "cwd": "...", "branch": null,
-  "queuedAt": 0, "startedAt": 0, "endedAt": null, "summary": null, "error": null, "costUsd": null }
+  "status": "running", "sessionId": "...", "agentId": 1, "submissionId": 5, "jobTaskId": null, "cwd": "...", "branch": null,
+  "queuedAt": 0, "startedAt": 0, "endedAt": null, "summary": null, "error": null, "costUsd": null, "files": null, "diff": null }
 ```
+
+- `submissionId` is set for a prompt run, `jobTaskId` (the job's durable task) for a job run.
+- `files` and `diff` are what the run changed, from the host's `CollectTaskRunChanges` hook (null without it; the diff is cut to 100 000
+  characters).
 
 - `reason.kind` is one of `cron`, `once`, `interval`, `file-change`, `git-commit`, `webhook`, `chain` or `manual`. Its `detail` holds:
   - the changed files, for `file-change`;
@@ -145,31 +149,60 @@ Threads use the durable API for everything else: messages (`POST /v1/sessions/{s
 | --- | --- |
 | `GET /v1/tasks` | `[AgentTask]` |
 | `POST /v1/tasks` | AgentTask without `id`, `revision`, timestamps or `nextAt` → `201` with the AgentTask |
-| `GET /v1/tasks/{id}` / `PATCH` / `DELETE` | A `PATCH` replaces the given top-level fields and bumps `revision`. |
+| `GET /v1/tasks/{id}` / `PATCH` / `DELETE` | A `PATCH` replaces the given top-level fields and bumps `revision`. `DELETE` → `{ ok: true }`; it cancels the task's queued runs and revokes its trigger credentials, and its runs stay in the history. |
 | `POST /v1/tasks/{id}/run` | `{}` → the AgentTaskRun of a manual run (overlap rules apply). |
 | `POST /v1/tasks/{id}/pause` / `resume` | → AgentTask |
-| `GET /v1/tasks/{id}/preview?count=5` | `{ times: [ms] }`, the next fire times of its schedule. |
+| `GET /v1/tasks/{id}/preview?count=5` | `{ times: [ms], description }`, the next fire times of its schedule (none without one). |
 | `POST /v1/tasks/preview` | `{ schedule, count? }` → `{ times, description }`. Checks an unsaved schedule and describes it ("At 03:00 every day"); a bad schedule is `400`. |
 | `GET /v1/tasks/{id}/runs?limit=50` | `[AgentTaskRun]`, newest first |
 | `GET /v1/task-runs?limit=&status=&taskId=&before=` | `[AgentTaskRun]` |
 | `GET /v1/task-runs/{id}` / `POST /v1/task-runs/{id}/cancel` | |
-| `POST /v1/tasks/{id}/trigger` | Webhook: `{ detail? }` → `202` with the run. It accepts the device token or a trigger credential restricted to this task (`dpi_trigger_…`, the existing `TriggerCredentials` with `taskId`). |
+| `POST /v1/tasks/{id}/trigger` | Webhook: `{ detail? }` → `202` with the run. It accepts the device token or a trigger credential restricted to this task (`dpi_trigger_…`, the existing `TriggerCredentials` with `taskId`). An `Idempotency-Key` header makes a repeated delivery answer the same run. A task without a webhook trigger is `400`; a paused task (or every task paused) is `409`. |
 | `POST /v1/tasks/pause-all` / `resume-all` | → `{ paused }` |
+| `POST /v1/trigger-credentials` | The existing route also takes `{ taskId }`: a credential with scope `task:trigger` that may only call that task's webhook route. A schedule-scoped or unrestricted trigger credential cannot call task routes. |
 
-Changes are announced on the device change feed (`DeviceChangeKind.Tasks`) and on `/v1/events` as `tasks`.
+Changes are announced on the device change feed (`DeviceChangeKind.Tasks`, with `DeviceChange.TaskId` and `RunId`) and on `/v1/events` as
+`{ type: "tasks", taskId?, runId? }`: a task change names the task, a run change names both. A client reads what the frame names.
+
+Pausing and resuming:
+
+- A paused task (`pause`, or `enabled: false`) admits no slots, triggers or chained runs; a run by hand still starts. Resuming it counts its
+  schedule from the resume and takes a new first look of its triggers, so nothing that passed while it was paused fires.
+- `pause-all` stops every schedule, trigger and chain. Slots that pass while every task is paused follow each task's `missed` policy on
+  `resume-all`, as if the device had been off, and file changes made meanwhile fire.
+- A trigger's first look (on create, after a change of its triggers or cwd, or on resume) only records the files or commit it sees.
+- Deleting a task that others chain after leaves their `chain` pointing at the missing id; they no longer run as a chain.
+
+The capability manifest (`contracts/durable-capabilities.json`, `GET /v1/capabilities`) lists the routes as feature `agent-tasks` v1.
+
+CLI: `pisharp durable tasks list|create|show|run|pause|resume|runs|cancel|delete|preview` (`--device`, `--json` as the other durable
+commands). `create` takes `--file <task.json>` and options (`--name`, `--prompt`, `--cwd`, `--cron` with `--tz`, `--every`, `--at`,
+`--model`, `--overlap`, `--timeout`, `--webhook`, `--paused`) that override the file. `preview` takes a task id or the schedule options.
 
 ### Hosting API (C#)
 
 - `DurableDeviceHost`:
-  - `Tasks()`, `CreateTaskAsync`, `UpdateTaskAsync`, `DeleteTaskAsync`, `RunTaskNowAsync`, `TriggerTaskAsync(id, reason, dedupeKey)`;
+  - `Tasks()`, `AgentTask(id)` (or null), `CreateTaskAsync` (an `AgentTaskDefinition` or the wire `JsonObject`), `UpdateTaskAsync(id,
+    JsonObject patch, expectedRevision?)` (the `PATCH` route) and `UpdateTaskAsync(AgentTaskDefinition)` (replaces every field),
+    `SetTaskEnabledAsync(id, enabled)`, `DeleteTaskAsync`, `RunTaskNowAsync`, `TriggerTaskAsync(id, reason, dedupeKey)`;
   - `TaskRuns(query)`, `TaskRun(id)`, `CancelTaskRunAsync`;
-  - `PreviewSchedule(schedule, count)`, `PauseAllTasks(bool)`;
-  - `TaskRunForSession(sessionId)`, which returns the run or null.
+  - `PreviewSchedule(schedule, count)`, `PauseAllTasks(bool)`, `TasksPaused` (bool getter);
+  - `TaskRunForSession(sessionId)`, which returns the run or null;
+  - `IssueTaskTriggerCredentialAsync(taskId, label, expiresInHours)`, a webhook credential restricted to one task;
+  - `TickTasksAsync()`, one scheduler pass, for a host without `RunTasks` (tests call it to step the scheduler).
+- `TaskSchedules` (static): `Next`, `Latest`, `Preview` and `Describe` of a `TaskSchedule`; `GitRefs.Read(cwd, ref)` reads a commit the way
+  the git-commit trigger does.
 - `DurableDeviceOptions`:
   - `RunTasks` (default false);
-  - `TaskPollInterval` (15 s);
+  - `TaskPollInterval` (15 s); a running run's session commit also wakes the scheduler;
   - `PrepareTaskWorkspace: Func<AgentTaskDefinition, AgentTaskRun, CancellationToken, Task<TaskWorkspace>>?`, where `TaskWorkspace(Cwd, Branch?)`;
-  - `OnTaskRunChanged: Action<AgentTaskRun>?`.
+  - `CollectTaskRunChanges: Func<AgentTaskDefinition?, AgentTaskRun, CancellationToken, Task<TaskRunChanges?>>?`, where
+    `TaskRunChanges(Files, Diff)`: called as a started run ends (the task is null when it was deleted), for `files`, `diff` and
+    `{{previous.files}}` / `{{previous.diff}}`;
+  - `IsTaskRunWaiting: Func<AgentTaskRun, bool>?`: lets the host report a running run as `waiting` (an approval its own gate holds) beside the
+    durable session's open questions;
+  - `OnTaskRunChanged: Action<AgentTaskRun>?`, called after each change of a run, outside the scheduler's lock.
+- `TaskToolRule(Tool, Prefix?)` is the `approvals.allow[]` item (`{ tool, prefix }`; `command` is read as another name for `prefix`).
 - Everything is `[Experimental("PISHARP_DURABLE001")]`, as the rest of the assembly is.
 
 ## 4. App (`PiSharp.Desktop`)

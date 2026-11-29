@@ -129,6 +129,8 @@ public sealed partial class DurableDeviceHost : IAsyncDisposable
         if (options.FeedCapacity < 1) throw new ArgumentOutOfRangeException(nameof(options), "FeedCapacity must be at least 1.");
         if (options.SchedulePollInterval <= TimeSpan.Zero || options.SchedulePollInterval.TotalMilliseconds > int.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(options), "SchedulePollInterval must be positive and no greater than 2147483647 milliseconds.");
+        if (options.TaskPollInterval <= TimeSpan.Zero || options.TaskPollInterval.TotalMilliseconds > int.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(options), "TaskPollInterval must be positive and no greater than 2147483647 milliseconds.");
         if (options.Jobs.Select(job => job.Id).Distinct(StringComparer.Ordinal).Count() != options.Jobs.Count ||
             options.Jobs.Any(job => string.IsNullOrWhiteSpace(job.Id) || job.Phases.Count == 0 ||
                 job.Phases.Select(phase => phase.Id).Distinct(StringComparer.Ordinal).Count() != job.Phases.Count ||
@@ -208,6 +210,7 @@ public sealed partial class DurableDeviceHost : IAsyncDisposable
         // Deleted sessions' folders a crash or a held file left behind (DeleteSessionAsync).
         host.RemoveTrash();
         host.StartSchedules();
+        host.StartTasks();
         return host;
     }
 
@@ -489,6 +492,7 @@ public sealed partial class DurableDeviceHost : IAsyncDisposable
     private async Task DisposeCoreAsync()
     {
         await Task.Yield();
+        await StopTasksAsync().ConfigureAwait(false);
         scheduleStop.Cancel();
         await scheduleLoop.ConfigureAwait(false);
         // Close admission first, then join the already admitted create/rename/archive operation. Keep the semaphore alive so
@@ -502,7 +506,7 @@ public sealed partial class DurableDeviceHost : IAsyncDisposable
             finally
             {
                 try { Catalog.Dispose(); DirectRetrieval.Dispose(); }
-                finally { deviceLock.Dispose(); scheduleStop.Dispose(); }
+                finally { deviceLock.Dispose(); scheduleStop.Dispose(); taskStop.Dispose(); }
             }
         }
         finally { mutations.Release(); }

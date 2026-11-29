@@ -55,19 +55,20 @@ internal sealed partial class SessionCatalog
     public void AddTriggerCredential(TriggerCredential value, byte[] hash)
     {
         lock (gate) Execute(connection, null,
-            "INSERT INTO trigger_credentials (id, label, schedule_id, hash, created_at, expires_at) VALUES ($id,$label,$schedule,$hash,$created,$expires);",
-            ("$id", value.Id), ("$label", value.Label), ("$schedule", value.ScheduleId), ("$hash", hash), ("$created", value.CreatedAt), ("$expires", value.ExpiresAt));
+            "INSERT INTO trigger_credentials (id, label, schedule_id, hash, created_at, expires_at, task_id) VALUES ($id,$label,$schedule,$hash,$created,$expires,$task);",
+            ("$id", value.Id), ("$label", value.Label), ("$schedule", value.ScheduleId), ("$hash", hash), ("$created", value.CreatedAt), ("$expires", value.ExpiresAt),
+            ("$task", value.TaskId));
     }
 
     public IReadOnlyList<(TriggerCredential Metadata, byte[] Hash)> TriggerCredentials()
     {
         lock (gate)
         {
-            using var command = Command(connection, null, "SELECT id,label,schedule_id,created_at,expires_at,hash FROM trigger_credentials ORDER BY created_at,id;", []);
+            using var command = Command(connection, null, "SELECT id,label,schedule_id,created_at,expires_at,hash,task_id FROM trigger_credentials ORDER BY created_at,id;", []);
             using var reader = command.ExecuteReader();
             var result = new List<(TriggerCredential, byte[])>();
             while (reader.Read()) result.Add((new(reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
-                reader.GetInt64(3), reader.GetInt64(4)), (byte[])reader.GetValue(5)));
+                reader.GetInt64(3), reader.GetInt64(4), reader.IsDBNull(6) ? null : reader.GetString(6)), (byte[])reader.GetValue(5)));
             return result;
         }
     }
