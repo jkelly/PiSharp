@@ -27,6 +27,8 @@
     <InternalsVisibleTo Include="PiSharp.Desktop.Host" />
     <InternalsVisibleTo Include="PiSharp.Desktop" />
     <InternalsVisibleTo Include="PiSharp.Desktop.Tests" />
+    <InternalsVisibleTo Include="PiSharp.Desktop.Panels" />
+    <InternalsVisibleTo Include="PiSharp.Desktop.Panels.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../PiSharp.Durable.Hosting/PiSharp.Durable.Hosting.csproj" />

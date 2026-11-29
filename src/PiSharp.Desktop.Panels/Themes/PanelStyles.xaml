@@ -1,0 +1,194 @@
+<!-- Decision 0019 (P7): the panels' control styles (the mockups' pill buttons, segmented toggle, chips and rows), merged into each panel's
+     own resources. Every colour is a PanelBrushes key through DynamicResource. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:t="clr-namespace:PiSharp.Desktop.Panels.Themes">
+  <Style x:Key="PiPanel.Button" TargetType="Button">
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static t:PanelBrushes.Text}}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static t:PanelBrushes.BorderStrong}}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="FontFamily" Value="{DynamicResource {x:Static t:PanelBrushes.UiFont}}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="13" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource {x:Static t:PanelBrushes.Hover}}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Chrome" Property="Opacity" Value="0.45" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="PiPanel.GhostButton" TargetType="Button" BasedOn="{StaticResource PiPanel.Button}">
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+
+  <Style x:Key="PiPanel.DangerButton" TargetType="Button" BasedOn="{StaticResource PiPanel.Button}">
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static t:PanelBrushes.Danger}}" />
+  </Style>
+
+  <Style x:Key="PiPanel.GhostDangerButton" TargetType="Button" BasedOn="{StaticResource PiPanel.GhostButton}">
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static t:PanelBrushes.Danger}}" />
+  </Style>
+
+  <Style x:Key="PiPanel.PrimaryButton" TargetType="Button" BasedOn="{StaticResource PiPanel.Button}">
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static t:PanelBrushes.OnAccent}}" />
+    <Setter Property="Background" Value="{DynamicResource {x:Static t:PanelBrushes.Accent}}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static t:PanelBrushes.Accent}}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="13" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Chrome" Property="Opacity" Value="0.88" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Chrome" Property="Opacity" Value="0.45" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="PiPanel.IconButton" TargetType="Button" BasedOn="{StaticResource PiPanel.GhostButton}">
+    <Setter Property="FontFamily" Value="{DynamicResource {x:Static t:PanelBrushes.IconFont}}" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static t:PanelBrushes.Muted}}" />
+    <Setter Property="Width" Value="26" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+
+  <!-- The mockups' .seg: a track with the active option raised. -->
+  <Style x:Key="PiPanel.Segment" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static t:PanelBrushes.Muted}}" />
+    <Setter Property="FontFamily" Value="{DynamicResource {x:Static t:PanelBrushes.UiFont}}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border x:Name="Chrome" Background="Transparent" CornerRadius="11" Padding="10,0" Height="22">
+            <ContentPresenter VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource {x:Static t:PanelBrushes.Elevated}}" />
+              <Setter Property="Foreground" Value="{DynamicResource {x:Static t:PanelBrushes.Text}}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="PiPanel.SegmentTrack" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource {x:Static t:PanelBrushes.Selected}}" />
+    <Setter Property="CornerRadius" Value="13" />
+    <Setter Property="Padding" Value="2" />
+  </Style>
+
+  <Style x:Key="PiPanel.Chip" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource {x:Static t:PanelBrushes.Selected}}" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="9,2" />
+    <Setter Property="Height" Value="24" />
+  </Style>
+
+  <Style x:Key="PiPanel.TextBox" TargetType="TextBox">
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static t:PanelBrushes.Text}}" />
+    <Setter Property="Background" Value="{DynamicResource {x:Static t:PanelBrushes.Surface}}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static t:PanelBrushes.BorderStrong}}" />
+    <Setter Property="CaretBrush" Value="{DynamicResource {x:Static t:PanelBrushes.Text}}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource {x:Static t:PanelBrushes.Info}}" />
+    <Setter Property="FontFamily" Value="{DynamicResource {x:Static t:PanelBrushes.UiFont}}" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Padding" Value="8,6" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8">
+            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" />
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="PiPanel.Letter" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource {x:Static t:PanelBrushes.MonoFont}}" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="Width" Value="16" />
+    <Setter Property="TextAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static t:PanelBrushes.Warn}}" />
+    <Style.Triggers>
+      <Trigger Property="Text" Value="A">
+        <Setter Property="Foreground" Value="{DynamicResource {x:Static t:PanelBrushes.Ok}}" />
+      </Trigger>
+      <Trigger Property="Text" Value="D">
+        <Setter Property="Foreground" Value="{DynamicResource {x:Static t:PanelBrushes.Danger}}" />
+      </Trigger>
+      <Trigger Property="Text" Value="U">
+        <Setter Property="Foreground" Value="{DynamicResource {x:Static t:PanelBrushes.Danger}}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <Style x:Key="PiPanel.Faint" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static t:PanelBrushes.Faint}}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <Style x:Key="PiPanel.Mono" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource {x:Static t:PanelBrushes.MonoFont}}" />
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <!-- A list row without the system highlight: hover and selection use the panel's brushes. -->
+  <Style x:Key="PiPanel.Row" TargetType="ListBoxItem">
+    <Setter Property="Padding" Value="8,3" />
+    <Setter Property="Foreground" Value="{DynamicResource {x:Static t:PanelBrushes.Text}}" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ListBoxItem">
+          <Border x:Name="Chrome" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
+            <ContentPresenter />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource {x:Static t:PanelBrushes.Hover}}" />
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource {x:Static t:PanelBrushes.Selected}}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>

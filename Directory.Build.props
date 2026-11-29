@@ -29,6 +29,9 @@
     <PiSharpHtmlSanitizerVersion>[9.1.973]</PiSharpHtmlSanitizerVersion>
     <PiSharpPlaywrightVersion>[1.63.0]</PiSharpPlaywrightVersion>
     <PiSharpCommunityToolkitMvvmVersion>[8.4.2]</PiSharpCommunityToolkitMvvmVersion>
+    <!-- PiSharp Desktop's panels (decision 0019): the diff view and the terminal's WebView2 host. -->
+    <PiSharpAvalonEditVersion>[6.3.1.120]</PiSharpAvalonEditVersion>
+    <PiSharpWebView2Version>[1.0.4314.35]</PiSharpWebView2Version>
     <PiSharpExtensionsAIAbstractionsVersion>10.11.1</PiSharpExtensionsAIAbstractionsVersion>
     <PiSharpDependencyInjectionAbstractionsVersion>10.0.0</PiSharpDependencyInjectionAbstractionsVersion>
   </PropertyGroup>
