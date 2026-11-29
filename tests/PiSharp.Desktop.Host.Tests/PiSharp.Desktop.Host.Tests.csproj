@@ -11,11 +11,17 @@
   <ItemGroup>
     <!-- Built first. The tests start its output (bin/<configuration>/net10.0/PiSharp.Desktop.Host.dll) as a child process. -->
     <ProjectReference Include="../../src/PiSharp.Desktop.Host/PiSharp.Desktop.Host.csproj" ReferenceOutputAssembly="false" />
+    <!-- Decision 0020: the stdio MCP server McpCases.cs adds to the host (run as dotnet <its dll>). -->
+    <ProjectReference Include="../PiSharp.Desktop.Host.McpFixture/PiSharp.Desktop.Host.McpFixture.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <ItemGroup>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>HostProject</_Parameter1>
       <_Parameter2>$(MSBuildProjectDirectory)/../../src/PiSharp.Desktop.Host</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>McpFixtureProject</_Parameter1>
+      <_Parameter2>$(MSBuildProjectDirectory)/../PiSharp.Desktop.Host.McpFixture</_Parameter2>
     </AssemblyAttribute>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>Configuration</_Parameter1>

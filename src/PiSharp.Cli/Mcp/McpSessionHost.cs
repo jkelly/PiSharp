@@ -7,7 +7,6 @@
 // cross-spawn 7 (Windows command resolution and cmd.exe escaping).
 using System.Collections.Immutable;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using PiSharp.Agent;
 using PiSharp.Cli.Authentication;
 using PiSharp.Cli.Interactive;
@@ -24,7 +23,6 @@ using PiSharp.Extensions.Mcp.Transport;
 using PiSharp.Extensions.Runtime;
 using PiSharp.Extensions.Runtime.Mcp.Authentication;
 using PiSharp.Extensions.Runtime.Mcp.Transport;
-using PiSharp.Tools.Processes.Mcp;
 
 namespace PiSharp.Cli.Mcp;
 
@@ -444,13 +442,8 @@ internal sealed record McpSessionHost(string AgentDirectory, string HomeDirector
     private McpAdmittedChannelFactory HttpChannel(McpServerEntry entry, McpRuntimeOptions options, HttpClient client, McpNotificationHandler? notification,
         Action<McpOAuthChallenge>? challenge)
     {
-        var raw = entry.Config.Raw.Value;
-        var url = new Uri(raw.GetProperty("url").GetString()!);
-        var headers = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (raw.TryGetProperty("headers", out var configured) && configured.ValueKind == JsonValueKind.Object)
-            foreach (var header in configured.EnumerateObject())
-                headers[header.Name] = Resolve(header.Value.GetString() ?? "", $"MCP server \"{entry.Name}\" header \"{header.Name}\"");
-        var binding = new McpHttpBinding(url, headers.ToImmutable(), new(OpenGetStream: true, DeleteSessionOnClose: true, MaximumReconnects: 5));
+        var binding = McpChannels.HttpBinding(entry, Resolve);
+        var url = binding.Endpoint;
         McpAdmittedHttpAuthentication? authentication = null;
         if (McpConfigurationReader.UsesOAuth(entry.Config))
         {
@@ -487,37 +480,14 @@ internal sealed record McpSessionHost(string AgentDirectory, string HomeDirector
         { throw new TimeoutException("OAuth request timed out after 15 s.", canceled); }
     }
 
-    private McpAdmittedChannelFactory StdioChannel(McpServerEntry entry, string cwd, Dictionary<string, string> inherited, McpNotificationHandler? notification)
-    {
-        var raw = entry.Config.Raw.Value;
-        var environment = new Dictionary<string, string>(inherited, inherited.Comparer);
-        if (raw.TryGetProperty("env", out var env) && env.ValueKind == JsonValueKind.Object)
-            foreach (var pair in env.EnumerateObject())
-                environment[pair.Name] = Resolve(pair.Value.GetString() ?? "", $"MCP server \"{entry.Name}\" env \"{pair.Name}\"");
-        var command = ExpandHome(raw.GetProperty("command").GetString()!);
-        var arguments = raw.TryGetProperty("args", out var args) && args.ValueKind == JsonValueKind.Array
-            ? args.EnumerateArray().Select(arg => ExpandHome(arg.GetString() ?? "")).ToImmutableArray() : [];
-        var directory = Path.GetFullPath(ExpandHome(raw.TryGetProperty("cwd", out var configured) ? configured.GetString() ?? "." : "."), cwd);
-        var admission = WindowsCommand.Resolve(command, arguments, directory, environment);
-        return (actual, token) =>
-        {
-            token.ThrowIfCancellationRequested();
-            Same(actual, entry);
-            return ValueTask.FromResult<IMcpAdmittedRequestChannel>(new McpJsonRpcRequestChannel(new McpStdioTransport(new McpNativeDuplexLease(admission)), notification: notification));
-        };
-    }
-
-    /// <summary>`~` and `~/…` (also `~\…` on Windows) name the home directory.</summary>
-    private string ExpandHome(string value) =>
-        value == "~" ? HomeDirectory :
-        value.StartsWith("~/", StringComparison.Ordinal) || OperatingSystem.IsWindows() && value.StartsWith("~\\", StringComparison.Ordinal)
-            ? Path.Combine(HomeDirectory, value[2..]) : value;
+    private McpAdmittedChannelFactory StdioChannel(McpServerEntry entry, string cwd, Dictionary<string, string> inherited, McpNotificationHandler? notification) =>
+        McpChannels.Stdio(entry, cwd, HomeDirectory, inherited, Resolve, notification);
 
     /// <summary>resolveConfigValueOrThrow over the process environment, `!command` values included.</summary>
     private string Resolve(string value, string description)
     {
         var environment = InheritedEnvironment();
-        return PiSharp.Cli.Commands.McpCommand.ResolveConfigValue(value, description, name => environment.GetValueOrDefault(name));
+        return McpChannels.ResolveConfigValue(value, description, name => environment.GetValueOrDefault(name));
     }
 
     private sealed class EmptyExtension : IPiSharpExtension
@@ -601,60 +571,5 @@ internal sealed record McpSessionHost(string AgentDirectory, string HomeDirector
             if (lines.Count == 0) return;
             Notice("MCP servers need attention:\n" + string.Join("\n", lines.Select(line => "  " + line)));
         }
-    }
-}
-
-/// <summary>cross-spawn on Windows: resolve the command like node-which (the cwd, then PATH, with PATHEXT), run `.exe`/`.com`
-/// files directly and everything else (batch files and npm `.cmd` shims) through `cmd.exe /d /s /c "…"` with cmd escaping.</summary>
-internal static partial class WindowsCommand
-{
-    [GeneratedRegex(@"([()\][%!^""`<>&|;, *?])")] private static partial Regex MetaCharacters();
-    [GeneratedRegex(@"(\\*)""")] private static partial Regex QuotedBackslashes();
-    [GeneratedRegex(@"(\\*)$")] private static partial Regex TrailingBackslashes();
-    [GeneratedRegex(@"node_modules[\\/].bin[\\/][^\\/]+\.cmd$", RegexOptions.IgnoreCase)] private static partial Regex CmdShim();
-
-    internal static McpProcessAdmission Resolve(string command, ImmutableArray<string> arguments, string cwd, IReadOnlyDictionary<string, string> environment)
-    {
-        var builder = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (key, value) in environment) builder[key] = value;
-        var env = builder.ToImmutable();
-        var file = Which(command, cwd, env);
-        if (file is not null && Path.GetExtension(file).ToLowerInvariant() is ".exe" or ".com")
-            return new(file, arguments, cwd, env);
-        var shim = file is not null && CmdShim().IsMatch(file);
-        var line = string.Join(' ', new[] { MetaCharacters().Replace(Path.TrimEndingDirectorySeparator(command.Replace('/', '\\')), "^$1") }
-            .Concat(arguments.Select(argument => EscapeArgument(argument, shim))));
-        var shell = env.GetValueOrDefault("ComSpec") is { Length: > 0 } comspec && Path.IsPathFullyQualified(comspec) ? comspec
-            : Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.System), "cmd.exe");
-        return new(shell, [], cwd, env) { VerbatimArguments = $"/d /s /c \"{line}\"" };
-    }
-
-    /// <summary>escape.argument: quote for the CRT, then caret-escape cmd metacharacters (twice for npm shims).</summary>
-    internal static string EscapeArgument(string argument, bool doubleEscape)
-    {
-        var escaped = QuotedBackslashes().Replace(argument, "$1$1\\\"");
-        escaped = "\"" + TrailingBackslashes().Replace(escaped, "$1$1") + "\"";
-        escaped = MetaCharacters().Replace(escaped, "^$1");
-        return doubleEscape ? MetaCharacters().Replace(escaped, "^$1") : escaped;
-    }
-
-    /// <summary>node-which on Windows: a command with a path separator resolves against the cwd only; otherwise the cwd and
-    /// then each PATH entry are tried with each PATHEXT extension (and the bare name first when it has an extension).</summary>
-    internal static string? Which(string command, string cwd, IReadOnlyDictionary<string, string> environment)
-    {
-        string? Variable(string name) => environment.FirstOrDefault(pair => pair.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;
-        var extensions = (Variable("PATHEXT") is { Length: > 0 } pathExt ? pathExt : ".EXE;.CMD;.BAT;.COM")
-            .Split(';').ToList();
-        if (command.Contains('.') && extensions[0].Length != 0) extensions.Insert(0, "");
-        IEnumerable<string> directories = command.Contains('/') || command.Contains('\\') ? [""]
-            : new[] { cwd }.Concat((Variable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)
-                .Select(entry => entry.Trim('"')));
-        foreach (var directory in directories)
-            foreach (var extension in extensions)
-            {
-                var candidate = Path.GetFullPath(Path.Combine(directory.Length == 0 ? cwd : Path.GetFullPath(directory, cwd), command + extension));
-                if (File.Exists(candidate)) return candidate;
-            }
-        return null;
     }
 }

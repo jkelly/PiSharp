@@ -274,6 +274,9 @@
   <Folder Name="/tests/PiSharp.Desktop.Host.Tests/">
     <Project Path="tests/PiSharp.Desktop.Host.Tests/PiSharp.Desktop.Host.Tests.csproj" />
   </Folder>
+  <Folder Name="/tests/PiSharp.Desktop.Host.McpFixture/">
+    <Project Path="tests/PiSharp.Desktop.Host.McpFixture/PiSharp.Desktop.Host.McpFixture.csproj" />
+  </Folder>
   <Folder Name="/tests/PiSharp.Desktop.Tests/">
     <Project Path="tests/PiSharp.Desktop.Tests/PiSharp.Desktop.Tests.csproj" />
   </Folder>
