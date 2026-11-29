@@ -44,7 +44,7 @@
                     Command="{Binding DataContext.CancelCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
           </WrapPanel>
         </Border>
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" FocusVisualStyle="{x:Null}">
           <StackPanel Margin="14,12">
             <WrapPanel Margin="0,0,0,12">
               <Border Style="{StaticResource StatusChip}" Tag="{Binding Tone}" Margin="0,0,6,0">
@@ -79,7 +79,7 @@
               <TextBlock Grid.Row="5" Text="Branch" Foreground="{DynamicResource Faint}" Margin="0,2" />
               <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding Branch}" FontFamily="{StaticResource FontMono}" Margin="0,2" TextTrimming="CharacterEllipsis" />
               <TextBlock Grid.Row="6" Text="Run id" Foreground="{DynamicResource Faint}" Margin="0,2" />
-              <TextBox Grid.Row="6" Grid.Column="1" Template="{StaticResource PlainText}" IsReadOnly="True" Text="{Binding Id, Mode=OneWay}" FontFamily="{StaticResource FontMono}"
+              <TextBox Grid.Row="6" Grid.Column="1" Template="{StaticResource PlainText}" IsReadOnly="True" Padding="0" BorderThickness="0" Text="{Binding Id, Mode=OneWay}" FontFamily="{StaticResource FontMono}"
                        Foreground="{DynamicResource Text2}" Margin="0,2" />
             </Grid>
             <Border Style="{StaticResource CalloutDanger}" Padding="10,8" Margin="0,0,0,14" Visibility="{Binding Error, Converter={StaticResource Present}}">
@@ -103,8 +103,9 @@
       </DockPanel>
     </Border>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-      <StackPanel Margin="28,22,28,40" MaxWidth="1240">
+    <!-- Like the mockup, an open detail panel leaves the table its width: the panel covers its right edge instead of squeezing the columns. -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto" FocusVisualStyle="{x:Null}">
+      <StackPanel Margin="28,22,28,40" MaxWidth="1240" MinWidth="980">
         <TextBlock Text="{Binding Heading}" Style="{StaticResource H2}" />
         <TextBlock Text="{Binding Subheading}" Style="{StaticResource MutedText}" Margin="0,4,0,16" />
 
@@ -221,12 +222,12 @@
                         <TextBlock Text="{Binding ModelName}" FontSize="12.5" TextTrimming="CharacterEllipsis" />
                       </StackPanel>
                       <TextBlock Grid.Column="6" Text="{Binding Cost}" FontFamily="{StaticResource FontMono}" FontSize="12.5" FontWeight="SemiBold" TextAlignment="Right" VerticalAlignment="Center" />
-                      <StackPanel Grid.Column="7" Width="150" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Button Style="{StaticResource BtnSmDanger}" Content="Cancel" Margin="8,0,0,0" Visibility="{Binding CanCancel, Converter={StaticResource Vis}}"
-                                Command="{Binding DataContext.CancelCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                        <Button Style="{StaticResource BtnSmGhost}" c:Ui.Glyph="&#xE8BD;" Content="Thread" Margin="6,0,0,0" Visibility="{Binding HasThread, Converter={StaticResource Vis}}"
+                      <DockPanel Grid.Column="7" Width="150" LastChildFill="False" VerticalAlignment="Center">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" c:Ui.Glyph="&#xE8BD;" Content="Thread" Margin="6,0,0,0" Visibility="{Binding HasThread, Converter={StaticResource Vis}}"
                                 Command="{Binding DataContext.OpenThreadCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                      </StackPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmDanger}" Content="Cancel" Margin="8,0,0,0" Visibility="{Binding CanCancel, Converter={StaticResource Vis}}"
+                                Command="{Binding DataContext.CancelCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                      </DockPanel>
                     </Grid>
                   </Border>
                   <DataTemplate.Triggers>

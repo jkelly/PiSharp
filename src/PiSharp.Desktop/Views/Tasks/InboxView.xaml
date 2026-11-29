@@ -38,7 +38,7 @@
         </StackPanel>
       </DockPanel>
     </Border>
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" FocusVisualStyle="{x:Null}">
       <StackPanel Margin="28,22,28,40" MaxWidth="900">
         <TextBlock Text="Inbox" Style="{StaticResource H2}" />
         <TextBlock Text="Approvals, questions and results from threads and task runs. The host keeps them waiting until you answer, even with the window closed."

@@ -39,7 +39,7 @@
         <TextBlock Text="Tasks" Style="{StaticResource H1}" FontSize="13.5" />
       </DockPanel>
     </Border>
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" FocusVisualStyle="{x:Null}">
       <StackPanel Margin="28,22,28,40" MaxWidth="1240">
         <DockPanel Margin="0,0,0,18">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -154,7 +154,7 @@
                         </Grid.ColumnDefinitions>
                         <ToggleButton Style="{StaticResource Switch}" IsChecked="{Binding Enabled}" ToolTip="Enabled" VerticalAlignment="Center" HorizontalAlignment="Left" />
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0" x:Name="Main">
-                          <Button Template="{StaticResource Bare}" Command="{Binding EditCommand}" Cursor="Hand" HorizontalAlignment="Left" ToolTip="{Binding Target}">
+                          <Button Template="{StaticResource Bare}" Padding="0" Command="{Binding EditCommand}" Cursor="Hand" HorizontalAlignment="Left" ToolTip="{Binding Target}">
                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource Text}" TextTrimming="CharacterEllipsis" />
                           </Button>
                           <TextBlock Text="{Binding Subtitle}" Style="{StaticResource FaintText}" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
