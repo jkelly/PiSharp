@@ -16,8 +16,10 @@ All JSON is camelCase. Times are Unix milliseconds (UTC). Every route needs `Aut
   - `--data <dir>`: default `%LOCALAPPDATA%\PiSharpDesktop`, or `PISHARP_DESKTOP_DATA`.
   - `--port <n>`: default 4795. `0` picks a free port, which tests use.
   - `--faux`: faux models only, no provider code.
+  - `--faux-metered`: `--faux` whose answers report usage at the Workbench `FauxPricing` list price (tests of task budgets).
   - `--no-autostart`: don't write the HKCU Run entry.
   - `--exit-when-parent-exits <pid>`: used by tests.
+  - `PISHARP_DESKTOP_TASK_POLL_MS` (environment, 10 to 600000): the Agent Tasks scheduler's poll instead of 15 s (tests).
 - **Address:** it listens only on `http://127.0.0.1:<port>`.
 - **One host per data folder:** a second start on a folder in use exits with code 2 and the message `Another PiSharp Desktop host is running on <dir>.` (on standard error). The lock is the Workbench's `webagent.lock`, so a Web Agent can't share the folder either. Bad arguments exit with code 1.
 - **Data folder:**
@@ -49,7 +51,7 @@ All JSON is camelCase. Times are Unix milliseconds (UTC). Every route needs `Aut
 | `DELETE /v1/desk/projects/{id}` | `204` (its threads are kept) |
 | `GET /v1/desk/threads` | `[Thread]`, newest first |
 | `POST /v1/desk/threads` | `NewThread` → `Thread`. The first message is sent if one is given. |
-| `PATCH /v1/desk/threads/{sessionId}` | `{ name? }` → `Thread` |
+| `PATCH /v1/desk/threads/{sessionId}` | `{ name?, accessMode?: "ask" \| "allowList" \| "auto" \| null }` → `Thread` |
 | `DELETE /v1/desk/threads/{sessionId}?removeWorktree=true` | `204` |
 | `GET /v1/desk/approvals` | `[Approval]` |
 | `POST /v1/desk/approvals/{id}` | `{ choice: "allow-once" \| "always" \| "deny", reason? }` → `204`. `always` adds a grant for this thread (a task run: for the task). |
@@ -77,8 +79,17 @@ How the host answers (`PiSharp.Desktop.Host`):
 - `GET /v1/desk/threads` lists every session of the device, including ones made through `/v1` or by a task; `projectId` is null when none is known. `Thread` also carries `accessMode?`, the thread's own mode when it has one.
 - A thread without `model` gets Settings › Defaults' model, else the first model of the first connected provider. Its access mode replaces Settings › Tools' mode for that thread: `ask` asks before every writing call, `allowList` uses Settings › Tools' allow-list, `auto` asks nothing.
 - `worktree` threads get `<data>\worktrees\t-<id>` on a new `branch` (default `desk/t-<id>`) from `baseBranch` (default the project's current branch). Git runs with no hooks and no fsmonitor.
+- `PATCH /v1/desk/threads/{sessionId}` with `accessMode` stores the mode in `desk.json` (a session without a record, such as a task run's,
+  gets one), and the thread's next tool call is judged by it. `null` goes back to Settings › Tools. A bad mode is `400`, and nothing changes.
+  `name` and `accessMode` can be sent together.
+- While a task run is active (`queued`, `running` or `waiting`), its session is judged by its task's approval policy instead (section 3),
+  and its approvals have source `task-run`. After the run ends, the thread is judged like any other thread, and keeps `taskRunId` and
+  `agentTaskId`.
+- `tasks` events come from two places. Each run change sends `{ taskId, runId }`, with fresh `threads` and `status`. A task's own change
+  (create, change, pause, delete, `pause-all`) sends `{ taskId }`, or `{}` for `pause-all`/`resume-all`. `status.tasksPaused` is
+  `pause-all`'s state, which the tray's "pause all" sets with `POST /v1/tasks/pause-all`.
 - `DELETE /v1/desk/threads/{sessionId}` archives the session (as the Web Agent deletes a chat: it moves to `device\archive\`, nothing is deleted). `removeWorktree=true` also runs `git worktree remove --force`; the branch is kept.
-- `POST /v1/desk/approvals/{id}`: `404` when nothing waits under that id, `409` when it was already decided. `always` grants the exact call (the bash or powershell command as run, else the tool) to the thread until the host restarts.
+- `POST /v1/desk/approvals/{id}`: `404` when nothing waits under that id, `409` when it was already decided. `always` grants the exact call (the bash or powershell command as run, else the tool) to the thread until the host restarts. On an active task run's approval it adds the call to the task's allow list instead (section 3).
 - `GET /v1/desk/models` leaves out models Settings › Models hides. A provider is `connected` when it needs no credentials or its active account is connected.
 - `POST /v1/desk/accounts/sign-in` is `400` with `--faux` (offline).
 
@@ -135,7 +146,7 @@ Threads use the durable API for everything else: messages (`POST /v1/sessions/{s
   - `run-once`: one catch-up run;
   - `skip`: record one `skipped` run and wait for the next slot.
 - `timeoutMinutes`: the run is aborted and marked `failed` with error `timed out`.
-- `budgetUsd`: a cap per run, or null. It is enforced by the host's spend guard when it is available.
+- `budgetUsd`: a cap per run, or null. The desktop host enforces it (see "How the desktop host runs tasks" below).
 
 ### AgentTaskRun
 
@@ -189,6 +200,35 @@ Pausing and resuming:
 - A trigger's first look (on create, after a change of its triggers or cwd, or on resume) only records the files or commit it sees.
 - Deleting a task that others chain after leaves their `chain` pointing at the missing id; they no longer run as a chain.
 
+How the desktop host runs tasks (`PiSharp.Desktop.Host`, `Tasks/TaskWiring.cs`):
+
+- **Workspaces.**
+  - `worktree-per-run` makes `<data>\worktrees\run-<runId>` on `branchTemplate` from `baseBranch`.
+  - `reuse-worktree` makes `<data>\worktrees\task-<taskId>` on `branch` once, and later runs reuse it. `branch` defaults to `task/<taskId>`.
+  - A workspace that can't be made (not a repository, a bad branch) fails the run: `The run could not start: …`.
+- **`files` and `diff`** are what changed in the run's cwd since it started: `git diff <start>` plus untracked files. An untracked text file
+  appears in the diff as a new file. Nothing is staged.
+  - The start is the worktree's HEAD when it was made, or, in place, the cwd's HEAD at the run's first model request.
+  - After a host restart, the start is `baseBranch`'s commit (worktree-per-run) or HEAD.
+  - A cwd that isn't a git work tree records nothing.
+- **Approvals.** While the run is active, the policy replaces Settings › Tools for its session:
+  - `auto-allow`: calls the allow rules match run, and every other writing call asks;
+  - `ask`: every writing call asks, and the allow list is not used;
+  - `deny`: calls the allow rules match run, and every other writing call is denied as soon as it is registered. Its approval may show
+    for a moment.
+
+  A rule's `prefix` allows that command with any arguments after it (the Workbench pattern `<prefix> *`, with the prefix's `*` taken
+  literally). A rule without one allows the whole tool. Read-only tools never ask. A run whose approval waits is `waiting`.
+- **"Always"** on a task run's approval adds the approved call to the task's `approvals.allow` (a `PATCH`-like change that bumps
+  `revision`), so later runs have it. A bash or powershell command becomes a `prefix` rule of that exact command; any other tool becomes a
+  whole-tool rule. On an `ask` task, whose list is not used, it grants the call to this run's thread until the host restarts.
+- **`budgetUsd`.**
+  - The host adds up the usage cost of each run's model answers (`usage.cost.total`), in memory from the host's start.
+  - Once the total reaches the cap, the run is aborted and `failed` with error `budget reached`, and further requests of its session are
+    refused.
+  - The total is the run's `costUsd`, also when there is no budget.
+  - This is not the Workbench Spend Guard, which the host doesn't register.
+
 The capability manifest (`contracts/durable-capabilities.json`, `GET /v1/capabilities`) lists the routes as feature `agent-tasks` v1.
 
 CLI: `pisharp durable tasks list|create|show|run|pause|resume|runs|cancel|delete|preview` (`--device`, `--json` as the other durable
@@ -217,7 +257,10 @@ commands). `create` takes `--file <task.json>` and options (`--name`, `--prompt`
     `{{previous.files}}` / `{{previous.diff}}`;
   - `IsTaskRunWaiting: Func<AgentTaskRun, bool>?`: lets the host report a running run as `waiting` (an approval its own gate holds) beside the
     durable session's open questions;
-  - `OnTaskRunChanged: Action<AgentTaskRun>?`, called after each change of a run, outside the scheduler's lock.
+  - `OnTaskRunChanged: Action<AgentTaskRun>?`, called after each change of a run, outside the scheduler's lock;
+  - `TaskRunStop: Func<AgentTaskRun, string?>?`: a non-empty answer stops a running run (aborted as a timeout is, then `failed` with that
+    error), checked before its answer is read. The desktop host uses it for `budgetUsd`;
+  - `TaskRunCost: Func<AgentTaskRun, double?>?`: the run's `costUsd`, read as a started run ends (null keeps the stored cost).
 - `TaskToolRule(Tool, Prefix?)` is the `approvals.allow[]` item (`{ tool, prefix }`; `command` is read as another name for `prefix`).
 - Everything is `[Experimental("PISHARP_DURABLE001")]`, as the rest of the assembly is.
 

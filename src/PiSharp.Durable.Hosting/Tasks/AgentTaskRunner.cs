@@ -2,8 +2,8 @@
 // open), created with SpawnKey = run id; a prompt is sent to its Main with RequestId = run id, and a job is started with the run id as its
 // idempotency key. Every step is therefore safe to repeat: a run left half-started by a crash is started again on the next pass and finds its
 // session, message or job, and a run left running or waiting is watched again. The watch reads the submission (or job run): an answer
-// succeeds, no answer fails, an open question or approval is "waiting", and a run past its timeout is aborted and failed. An ended run
-// admits the tasks chained after it.
+// succeeds, no answer fails, an open question or approval is "waiting", and a run past its timeout (or one the host stops through
+// TaskRunStop, such as a spent budget) is aborted and failed. An ended run records its cost (TaskRunCost) and admits the tasks chained after it.
 using System.Globalization;
 using System.Text.RegularExpressions;
 using PiSharp.Durable.Chord;
@@ -79,6 +79,13 @@ public sealed partial class DurableDeviceHost
             return;
         }
         if (!session.IsAvailable) return;
+        // The host stops the run (its budget is spent): before the answer is read, so the reason wins over a late answer.
+        if (Options.TaskRunStop?.Invoke(run) is { Length: > 0 } stop)
+        {
+            await StopRunAsync(run, cancellationToken).ConfigureAwait(false);
+            await FinishRunAsync(task, run, AgentTaskRunStatus.Failed, null, stop, cancellationToken).ConfigureAwait(false);
+            return;
+        }
         var agent = run.AgentId ?? ConversationId.Root.Value;
         string status;
         if (job)
@@ -149,9 +156,16 @@ public sealed partial class DurableDeviceHost
             try { changes = await collect(task, run with { Status = status }, cancellationToken).ConfigureAwait(false); }
             catch (Exception failure) when (failure is not OperationCanceledException) { Options.OnReport?.Invoke(run.SessionId, failure); }
         }
+        var cost = run.CostUsd;
+        if (Options.TaskRunCost is { } price && run.StartedAt is not null)
+        {
+            try { cost = price(run with { Status = status }) ?? cost; }
+            catch (Exception failure) when (failure is not OperationCanceledException) { Options.OnReport?.Invoke(run.SessionId, failure); }
+        }
         var ended = SaveRun(run with
         {
             Status = status,
+            CostUsd = cost,
             EndedAt = Now(),
             Summary = summary is { Length: > AgentTaskRun.MaxSummaryLength } ? summary[..AgentTaskRun.MaxSummaryLength] : summary,
             Error = error,

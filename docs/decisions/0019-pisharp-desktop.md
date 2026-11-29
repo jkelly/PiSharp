@@ -57,8 +57,39 @@ The owner chose (2026-11-28):
        it saw, so a change made while the device was off fires on start. Git-commit triggers read loose refs and packed-refs, with
        `git rev-parse` as the fallback.
      - The host enforces the approval policy and the budget cap; Hosting stores and exposes them.
+   - Wired into the desktop host (`PiSharp.Desktop.Host/Tasks/TaskWiring.cs`):
+     - The host runs tasks. It makes worktree-per-run and reuse-worktree workspaces, reads each run's files and diff from git, and reports
+       a run whose approval waits in its broker as `waiting`.
+     - The task's approval policy becomes the run session's `WebApproval` override while the run is active. Its approvals have source
+       `task-run`, and "always" adds the approved call to the task's allow list.
+     - The budget cap is a small decorator over the host's models, not the Workbench Spend Guard, whose ledger and approvals the host
+       doesn't register. It counts each run's usage cost (in memory, from the host's start), refuses further requests at the cap, and
+       stops the run through the new `DurableDeviceOptions.TaskRunStop` hook with error `budget reached`. The new `TaskRunCost` hook
+       records each run's `costUsd`.
+
+4. **Packaging, CI and docs (P9).**
+   - `tools/desktop/publish-desktop.ps1` publishes the app and the host self-contained for `win-x64` into one folder, because the app
+     starts the host from its own folder. It zips the folder as `artifacts/desktop/PiSharp.Desktop-win-x64-<version>.zip`, with
+     `README.txt`, `LICENSE`, `THIRD-PARTY-NOTICES.md` and `licenses/`.
+     - Files both publishes carry are mostly identical; where they differ, the higher file version wins, else the app's copy.
+     - A RID-specific restore rewrites every `packages.lock.json` in the graph, so the script puts the lock files back afterwards.
+     - There is no installer, no signing and no single-file build. The WebView2 runtime is not bundled: Windows 11 has it, and Windows 10
+       users install it.
+   - `tools/desktop/smoke-desktop.ps1` starts the published host (`--faux --port 0 --no-autostart`) on a temporary data folder. It checks
+     `/healthz` and `/v1/desk/status`, then checks that the app, on the same folder, stays up beside it.
+   - `.github/workflows/desktop.yml` (Windows) builds the Desktop projects and runs `PiSharp.Desktop.Host.Tests`, `PiSharp.Desktop.Tests`
+     and `PiSharp.Desktop.Panels.Tests --skip-ui`. The panels' `ui.` cases run in a step that may fail without failing the job. Then it
+     publishes, smoke-runs and uploads the zip. Linux jobs never build the Windows projects; `EnableWindowsTargeting` keeps the weekly
+     audit's restore of `PiSharp.slnx` working.
+   - The user guide is [docs/desktop.md](../desktop.md), also on the site as `/docs/guides/desktop/`. The notices cover the zip's packages.
 
 ## Not done yet
 
-- The desktop host and the WPF app (shell, threads, diff, terminal, git, tasks UI, packaging and CI).
+- The rest of the desktop app (the full task editor; see the phases in the plan).
+- A signed installer (MSIX or MSI), a Windows ARM64 build and auto-update. The zip is unsigned and released nowhere.
+- Proof that the CI job's UI and smoke steps pass on a hosted runner. Locally, on Windows 11 with WebView2 present, the published app
+  and host ran together.
+- Agent Tasks in the host: a run's spend and its start commit are kept in memory only. After a host restart a resumed run's budget
+  counts from zero, and its diff is taken against the base branch (worktree-per-run) or HEAD. Task-run budgets don't go through the Spend
+  Guard's ledger, so they don't show on the Web Agent's spend pages.
 - Renaming the moved namespaces to `PiSharp.Agents.Workbench.*`.

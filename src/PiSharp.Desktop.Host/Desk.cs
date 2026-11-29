@@ -65,6 +65,7 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
     public async Task OpenAsync(IDurableModels models, CancellationToken cancellationToken)
     {
         var tools = settings.Get<ToolsSettings>();
+        models = DeskTasks.WrapModels(this, models);
         var options = DeviceHostService.CreateOptions(folder.Device, tools.EffectiveWorkingDirectory, models, settings, bindings, broker,
             (session, error) => log.LogWarning(error, "Durable session {Session}: {Message}", session ?? "-", error.Message)) with
         {
@@ -111,8 +112,19 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
     {
         try
         {
-            await foreach (var _ in device.WatchChangesAsync(TimeSpan.FromMilliseconds(250), token).ConfigureAwait(false))
+            await foreach (var changes in device.WatchChangesAsync(TimeSpan.FromMilliseconds(250), token).ConfigureAwait(false))
+            {
+                // A task's own change (created, changed, paused, deleted, pause-all) is relayed as tasks {taskId?}; run changes are relayed
+                // as they happen by the Agent Tasks wiring (OnTaskRunChanged).
+                foreach (var change in changes.Where(change => change.Kind == DeviceChangeKind.Tasks && change.RunId is null)
+                    .DistinctBy(change => change.TaskId ?? "", StringComparer.Ordinal))
+                {
+                    var data = new JsonObject();
+                    if (change.TaskId is { } taskId) data["taskId"] = taskId;
+                    events.Publish(new DeskSignal(DeskEventKinds.Tasks, data));
+                }
                 events.Signal(DeskEventKinds.Threads, DeskEventKinds.Status);
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { /* Stopped. */ }
         catch (ObjectDisposedException) { /* Closed. */ }
@@ -294,6 +306,18 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
         return await ThreadAsync(session, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Sets (or, with null, clears) thread <paramref name="sessionId"/>'s access mode; its next tool call is judged by it. A session
+    /// without a desk record (a task run, or one made through /v1) gets one.</summary>
+    public async Task<DeskThread> SetAccessModeAsync(string sessionId, string? accessMode, CancellationToken cancellationToken)
+    {
+        if (accessMode is not null) ParseMode(accessMode);
+        var session = Host.ResolveSession(sessionId);
+        var record = store.Thread(session.Id) ?? new ThreadRecord { ProjectId = DeskTasks.LinkOf(this, session.Id)?.ProjectId };
+        store.SetThread(session.Id, record with { AccessMode = accessMode });
+        events.Signal(DeskEventKinds.Threads);
+        return await ThreadAsync(session, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task DeleteThreadAsync(string sessionId, bool removeWorktree, CancellationToken cancellationToken)
     {
         var session = Host.ResolveSession(sessionId);
@@ -326,7 +350,7 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
     private DeskApproval ToApproval(PendingApproval pending)
     {
         var request = pending.Request;
-        var source = DeskTasks.LinkOf(this, request.SessionId) is { } link ? new DeskApprovalSource("task-run", link.AgentTaskId, link.RunId) : DeskApprovalSource.Thread;
+        var source = DeskTasks.ActiveLinkOf(this, request.SessionId) is { } link ? new DeskApprovalSource("task-run", link.AgentTaskId, link.RunId) : DeskApprovalSource.Thread;
         return new DeskApproval($"{request.SessionId}.{request.TaskId}", request.SessionId, request.AgentId, request.TaskId, request.CallId, request.Tool,
             (JsonObject)request.Arguments.DeepClone(), pending.Since.ToUnixTimeMilliseconds(), source);
     }
@@ -353,7 +377,7 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
         if (decision.Choice == ApprovalChoice.AllowChat && outcome.Request is { } request)
         {
             var rules = ToolAllowList.RulesFor(request.Tool, request.Arguments);
-            if (!DeskTasks.GrantForTask(this, sessionId, rules)) await broker.GrantAsync(sessionId, rules, cancellationToken).ConfigureAwait(false);
+            if (!await DeskTasks.GrantForTaskAsync(this, sessionId, rules).ConfigureAwait(false)) await broker.GrantAsync(sessionId, rules, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -448,6 +472,7 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
             try { await loop.ConfigureAwait(false); }
             catch (OperationCanceledException) { /* Stopped. */ }
         }
+        DeskTasks.DetachHost(this);
         WebApproval.SetOverrides(broker, null);
         if (Interlocked.Exchange(ref host, null) is { } device) await device.DisposeAsync().ConfigureAwait(false);
         stop.Dispose();

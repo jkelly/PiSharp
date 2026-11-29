@@ -1,0 +1,222 @@
+---
+title: PiSharp Desktop
+description: An experimental Windows agent workbench on Pi Durable, with projects, threads in git worktrees, approvals, diff, terminal and git panels, and scheduled Agent Tasks that run while the window is closed.
+sidebar:
+  badge:
+    text: Experimental
+    variant: caution
+---
+
+:::caution[Experimental]
+PiSharp Desktop is in development on the `feature/desktop` branch ([decision 0019](https://github.com/jkelly/PiSharp/blob/main/docs/decisions/0019-pisharp-desktop.md)). Nothing is packed or released yet: build it from source or take the zip from a CI run. Its data format, its API and the app may change in any commit, without notice.
+:::
+
+PiSharp Desktop is an experimental Windows agent workbench ([decision 0019](https://github.com/jkelly/PiSharp/blob/main/docs/decisions/0019-pisharp-desktop.md)). It has two parts:
+
+- **The app** (`PiSharp.Desktop.exe`) is a WPF window with your projects, agent threads, approvals, a diff panel, a terminal, git actions and Agent Tasks.
+- **The host** (`PiSharp.Desktop.Host.exe`) is a per-user background process with no window. It runs the threads and the tasks on Pi Durable, so a turn or a scheduled task keeps going when you close the window.
+
+The app is a client of the host. The contract between them is [desktop-host-api.md](https://github.com/jkelly/PiSharp/blob/main/docs/desktop-host-api.md).
+
+## Requirements
+
+- Windows 10 or Windows 11, on x64.
+- The Microsoft Edge **WebView2 Runtime** for the terminal panel. Windows 11 includes it. On Windows 10, install the Evergreen runtime from [developer.microsoft.com/microsoft-edge/webview2](https://developer.microsoft.com/microsoft-edge/webview2/). The other panels don't use it.
+- `git` on `PATH` for worktrees, the diff and git panels, and git-commit triggers. `gh` is optional and used only for "Create pull request".
+- To build from source: the .NET SDK that `global.json` pins.
+
+## Install
+
+Download or build `PiSharp.Desktop-win-x64-<version>.zip` (see [Publish](#publish)), unzip it anywhere, and run `PiSharp.Desktop.exe`. The zip is self-contained: it doesn't need a .NET runtime. Nothing is signed yet, so SmartScreen may warn the first time.
+
+To remove it, turn off **Settings › Host › Start at sign-in** (or delete the `PiSharp Desktop Host` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`), stop the host, and delete the folder. Your data stays in the data folder until you delete it.
+
+## Build and run from source
+
+```powershell
+dotnet build src/PiSharp.Desktop/PiSharp.Desktop.csproj -c Release
+dotnet build src/PiSharp.Desktop.Host/PiSharp.Desktop.Host.csproj -c Release
+dotnet run --project src/PiSharp.Desktop.Host -c Release -- --faux --no-autostart   # optional: a host with faux models only
+dotnet run --project src/PiSharp.Desktop -c Release
+```
+
+A source build of the app doesn't find the host beside it, so start the host yourself first. The published folder has both.
+
+## Publish
+
+```powershell
+./tools/desktop/publish-desktop.ps1                      # artifacts/desktop/PiSharp.Desktop-win-x64-<version>.zip
+./tools/desktop/publish-desktop.ps1 -Version 1.7.0.2     # stamps a version
+./tools/desktop/publish-desktop.ps1 -NoZip               # the folder only
+./tools/desktop/smoke-desktop.ps1 -Folder artifacts/desktop/PiSharp.Desktop-win-x64-<version>
+```
+
+The script publishes the app and the host self-contained for `win-x64` and merges them into one folder, `artifacts/desktop/PiSharp.Desktop-win-x64-<version>/`. The app starts the host from its own folder, so both must be there. The folder also has `README.txt`, `LICENSE`, `THIRD-PARTY-NOTICES.md` and `licenses/`. The script then zips the folder.
+
+A runtime-specific restore rewrites every `packages.lock.json` in the build. The script puts them back afterwards, so a local publish leaves the tree clean.
+
+`smoke-desktop.ps1` starts the published host on a temporary data folder (`--faux --port 0 --no-autostart`). It checks `/healthz` and `/v1/desk/status`, then starts the app on the same folder and checks that both stay up. It stops both and deletes the folder afterwards. CI runs both scripts ([`desktop.yml`](https://github.com/jkelly/PiSharp/blob/main/.github/workflows/desktop.yml)) and uploads the zip as the `pisharp-desktop-win-x64` artifact.
+
+## The host
+
+- **Data folder:** `%LOCALAPPDATA%\PiSharpDesktop`, or the `PISHARP_DESKTOP_DATA` environment variable, or `--data <dir>`. The app and the host read the same variable.
+  - `device\` holds the durable sessions, one per thread or task run.
+  - `webagent.db`, `keys\` and `credentials.json` hold accounts, settings, spend and custom providers. API keys are encrypted with DPAPI for your user.
+  - `desk.json` holds the projects and what each thread adds to its session.
+  - `worktrees\` holds the threads' and task runs' git worktrees.
+  - `token` is the bearer token, readable only by you. `host.json` says where the running host listens.
+  - `logs\host-YYYYMMDD.log` is the host's log.
+  - `WebView2\` is the terminal panel's browser profile (the app's, not the host's).
+- **Address:** `http://127.0.0.1:4795` by default (`--port`), loopback only. Every `/v1` route needs the token.
+- **One host per data folder.** A second host on the same folder exits with code 2.
+- **Autostart:** the host adds `PiSharp Desktop Host` to your HKCU Run key when it starts, so it starts at sign-in and tasks run without the window. **Settings › Host › Start at sign-in** turns it off; `--no-autostart` and `--faux` never write it. It's a per-user process, not a Windows service, so it sees your git, `gh` and credentials.
+- **Finding the host:** the app reads `host.json` and `token`, calls `/healthz`, and starts `PiSharp.Desktop.Host.exe` from its own folder when nothing answers. **Settings › Host** shows the address, PID and data folder, and can stop, start or restart the host.
+- **`--faux`** uses scripted models only and reads no provider keys or environment accounts. Use it to try the app without a provider.
+
+## Projects and threads
+
+Add a project with **Projects › +** (any folder; a git repository unlocks worktrees and the git panel). A **thread** is one agent conversation in a project, stored as a durable session: it survives a crash or a restart of the host and resumes where it stopped.
+
+**New thread** asks for:
+- the model and thinking level (models come from **Settings › Accounts**);
+- the workspace:
+  - **in place** works in the project folder;
+  - **worktree** creates `worktrees\t-<id>` on a new branch (default `desk/t-<id>`) from a base branch, so several threads can change the same repository without stepping on each other;
+- the access mode:
+  - **Ask** asks before every call that writes;
+  - **Allow-list** runs the rules in **Settings › Access** and asks for anything else;
+  - **Auto** asks nothing;
+- plan mode, where the agent proposes a plan for you to approve before it changes anything.
+
+Deleting a thread archives its session (`device\archive\`). It can also remove the worktree; the branch is kept.
+
+The composer sends with Enter and adds a line with Shift Enter. Ctrl K opens the command palette, which searches threads, tasks and commands.
+
+## Approvals and questions
+
+When a thread needs approval, the transcript shows a card with the tool and its arguments:
+- **Allow once** runs this call.
+- **Always** runs this exact call (the same command, or the same tool) for this thread until the host restarts. For a task run, it applies to that task.
+- **Deny** refuses the call. You can give a reason, which the agent sees.
+
+Questions from the agent (`ask_user_question`) and plan reviews show as cards too. The **Inbox** collects every open approval and question, and recent failed runs, across threads and tasks. With **Notify me when an approval is needed** on, the tray icon shows a Windows notification.
+
+## Panels
+
+The right panel has three tabs for the open thread's folder (its worktree, if it has one):
+- **Diff** lists the changed files and shows each as a unified or side-by-side diff. You can revert or stage a file.
+- **Terminal** is a shell (`pwsh` when it is installed, else Windows PowerShell, else `cmd`) in a ConPTY, drawn by xterm.js in WebView2. The xterm.js files are embedded in the app, so nothing loads from the network.
+- **Git** shows the branch and how far it is ahead of or behind its upstream. It can commit, push, pull and create a pull request with `gh pr create`, and lists the recent commits.
+
+## Agent Tasks
+
+An Agent Task is agent work that runs without you: on a schedule, on a trigger, or after another task. Each run is a normal durable session, so you can open any run as a thread. The **Tasks** screen lists tasks with their next run and lets you run, pause or resume them. **Runs** lists the runs with their status, cost and summary. The `AgentTask` JSON is in [desktop-host-api.md, section 3](https://github.com/jkelly/PiSharp/blob/main/docs/desktop-host-api.md#3-agent-tasks-v1tasks-in-pisharpdurableserver-types-in-pisharpdurablehostingtasks).
+
+### What a task runs
+
+- `target` is either a **prompt** (`{ "kind": "prompt", "prompt": "..." }`) or a registered durable job (`{ "kind": "job", "jobId": "...", "input": {} }`).
+- `cwd`, `model` and `thinkingLevel` set where and how it runs.
+- `workspace` decides where the run works:
+  - `in-place` works in `cwd`;
+  - `worktree-per-run` gets a new worktree for each run, on `task/{task}-{run}` from `baseBranch`;
+  - `reuse-worktree` keeps one worktree on `branch`.
+
+Prompts can use `{{task.name}}`, `{{run.id}}` and `{{run.started}}`.
+
+### Schedules
+
+| Schedule | JSON | Example |
+| --- | --- | --- |
+| Cron | `{ "kind": "cron", "expression": "0 3 * * *", "timeZone": "local" }` | 5 fields; `timeZone` is `local`, a Windows id or an IANA id. A time in a DST gap runs at the end of the gap; a time that happens twice runs once. |
+| Once | `{ "kind": "once", "at": 1798761600000 }` | Unix milliseconds. |
+| Interval | `{ "kind": "interval", "everyMinutes": 30, "anchorAt": 0 }` | Every N minutes from the anchor. |
+
+A task with no schedule runs only on its triggers, its chain or by hand. `pisharp durable tasks preview --cron "0 3 * * 1-5" --tz local` (or the editor) shows the next run times and describes the schedule.
+
+### Triggers
+
+| Trigger | JSON | Fires when |
+| --- | --- | --- |
+| File change | `{ "kind": "file-change", "globs": ["docs/**/*.md"], "debounceSeconds": 30 }` | A matching file under `cwd` changes, after the debounce. Changes made while the host was off fire when it starts. The run's `reason.detail` lists the files. |
+| Git commit | `{ "kind": "git-commit", "ref": "refs/remotes/origin/main", "pollSeconds": 60 }` | The ref moves to a new commit (`reason.detail` is the sha). The host doesn't fetch; pair it with a task or a hook that does. |
+| Webhook | `{ "kind": "webhook" }` | Something posts to `POST /v1/tasks/{id}/trigger` (see [Webhooks](#webhooks)). |
+
+A trigger's first look, on create, on resume or after you change it, only records what it sees, so it never fires on old changes.
+
+### Chains
+
+`"chain": { "afterTaskId": "t_...", "on": "success" }` runs the task after a run of another task ends with `success`, `failure` or either (`finished`). The prompt gets the previous run through `{{previous.summary}}`, `{{previous.status}}`, `{{previous.thread}}` (its session id), `{{previous.files}}` and `{{previous.diff}}`.
+
+### Approval policies
+
+Nobody is there to approve an unattended run, so each task chooses a policy:
+- **`auto-allow`** runs the `allow` rules. Anything else that changes state pauses the run, which waits in the Inbox.
+- **`ask`** pauses on every call that writes.
+- **`deny`** runs the `allow` rules and refuses everything else without asking.
+
+Rules are `{ "tool": "bash", "prefix": "dotnet test" }`: a tool, and for `bash` or `powershell` a command prefix. A paused run has status `waiting`.
+
+### Limits
+
+- `overlap` decides what happens when a run is due while one is active: `skip` records a skipped run, `queue` starts one run after the active one, and `parallel` starts it anyway.
+- `missed` decides what happens to slots that passed while the host was off: `run-once` makes one catch-up run, and `skip` records one skipped run.
+- `timeoutMinutes` aborts a run and marks it failed.
+- `budgetUsd` caps the cost of one run.
+
+A slot never runs twice, even after a crash: each run's id comes from what started it, and its session and message are keyed by that id.
+
+### Webhooks
+
+Give the task a `webhook` trigger, then issue a credential that can only call that task. The device token works too, but don't hand it out.
+
+```powershell
+$data = if ($env:PISHARP_DESKTOP_DATA) { $env:PISHARP_DESKTOP_DATA } else { "$env:LOCALAPPDATA\PiSharpDesktop" }
+$token = (Get-Content "$data\token" -TotalCount 1).Trim()
+$credential = Invoke-RestMethod -Method Post http://127.0.0.1:4795/v1/trigger-credentials `
+  -Headers @{ Authorization = "Bearer $token" } -ContentType application/json `
+  -Body '{ "label": "ci", "taskId": "t_8f3e21aa", "expiresInHours": 720 }'
+```
+
+The answer holds the credential's token (`dpi_trigger_…`), shown once. Then trigger the task:
+
+```sh
+curl -X POST http://127.0.0.1:4795/v1/tasks/t_8f3e21aa/trigger \
+  -H "Authorization: Bearer $TRIGGER_TOKEN" \
+  -H "Idempotency-Key: build-4711" \
+  -H "Content-Type: application/json" \
+  -d '{ "detail": "build 4711 finished" }'
+```
+
+It answers `202` with the run. A repeated delivery with the same `Idempotency-Key` answers the same run. A task without a webhook trigger answers `400`, and a paused task `409`. The host listens on loopback only, so a webhook from another machine needs a tunnel or a reverse proxy that you set up.
+
+### Tasks from the command line
+
+`pisharp durable tasks` works against the desktop host like any durable device. Point it at the host and give it the token through the environment (never on the command line):
+
+```powershell
+$env:PISHARP_DEVICE_TOKEN = (Get-Content "$env:LOCALAPPDATA\PiSharpDesktop\token" -TotalCount 1).Trim()
+$device = 'http://127.0.0.1:4795'
+pisharp durable tasks list --device $device
+pisharp durable tasks create --device $device --name "Nightly audit" --cwd E:\repo `
+  --prompt "Run dotnet list package --vulnerable and summarise anything new." --cron "0 3 * * *" --tz local --overlap skip --timeout 60
+pisharp durable tasks create --device $device --file task.json --paused
+pisharp durable tasks preview --device $device --cron "*/15 9-17 * * 1-5"
+pisharp durable tasks run <task> --device $device
+pisharp durable tasks runs --device $device --status failed --limit 20
+pisharp durable tasks pause|resume|show|delete <task> --device $device
+pisharp durable tasks cancel <run> --device $device
+```
+
+`--json` prints the wire JSON. `create --file` takes the `AgentTask` JSON, and the options override the file.
+
+## Troubleshooting
+
+- **"Host not reachable."** Open **Settings › Host** and choose **Start host**, or run `PiSharp.Desktop.Host.exe` from the app folder in a terminal to see its error. Check `logs\host-*.log` in the data folder.
+- **The host exits with code 2:** another host already runs on that data folder (a Web Agent on the same folder counts too). Stop it, or use another folder with `PISHARP_DESKTOP_DATA`.
+- **The host exits with code 1:** a bad argument. Run it with no arguments, or check the log.
+- **Port 4795 is taken:** start the host with `--port <n>`. The app reads the port from `host.json`.
+- **The terminal panel is blank or shows an error:** install the WebView2 Runtime (see [Requirements](#requirements)). WebView2 keeps its profile under the data folder; delete `WebView2` there if it is corrupt.
+- **A task doesn't run:** check that it is enabled, that **Pause all** is off, and the next run time on the Tasks screen. A skipped run says why. `missed: skip` doesn't catch up slots that passed while the host was off.
+- **A run is `waiting`:** it needs an approval. Open the Inbox, or change the task's approval policy.
+- **No models:** add an account in **Settings › Accounts**, or start the host with `--faux` to try the app with scripted models.
+- **Stale `host.json` after a crash:** the app sees that `/healthz` doesn't answer and starts a new host. You can delete `host.json` safely while no host runs.

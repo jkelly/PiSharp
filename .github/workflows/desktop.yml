@@ -1,0 +1,116 @@
+name: Desktop
+
+# CI for PiSharp Desktop (decision 0019), experimental and Windows only: the WPF app (src/PiSharp.Desktop), its right-panel controls
+# (src/PiSharp.Desktop.Panels), its per-user host (src/PiSharp.Desktop.Host) and the Workbench services they share. Runs on main and on
+# feature/desktop. The host suite starts the host as a child process with --faux, a free port, a temporary data folder and a test autostart
+# key, so nothing reaches a provider or the runner's real HKCU Run entry; the app suite runs against an in-process fake host. The panels'
+# "ui." cases (WPF windows and the WebView2 terminal) run in their own step, which may fail without failing the job. The publish step builds
+# the self-contained zip (tools/desktop/publish-desktop.ps1), the smoke step starts it on a temporary data folder, and the zip is uploaded.
+# Linux and macOS jobs never build these projects; the net10.0-windows ones set EnableWindowsTargeting so the weekly audit's restore of
+# PiSharp.slnx on Linux still works.
+on:
+  push:
+    branches: [main, feature/desktop]
+    paths-ignore:
+      - 'website/**'
+      - 'docs/**'
+      - 'AI_DOCS/**'
+  pull_request:
+    branches: [main, feature/desktop]
+    paths-ignore:
+      - 'website/**'
+      - 'docs/**'
+      - 'AI_DOCS/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Desktop tests and zip (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Build the Desktop projects
+        shell: pwsh
+        run: |
+          foreach ($project in 'src/PiSharp.Desktop.Host/PiSharp.Desktop.Host.csproj', 'src/PiSharp.Desktop/PiSharp.Desktop.csproj') {
+            dotnet build $project -c Release -p:RestoreSources=https://api.nuget.org/v3/index.json -p:RestoreLockedMode=false
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Run PiSharp.Desktop.Host.Tests
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          dotnet run --project tests/PiSharp.Desktop.Host.Tests/PiSharp.Desktop.Host.Tests.csproj -c Release \
+            -p:RestoreSources=https://api.nuget.org/v3/index.json -p:RestoreLockedMode=false \
+            -- --report "$RUNNER_TEMP/desktop-host.json"
+
+      - name: Run PiSharp.Desktop.Tests
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          dotnet run --project tests/PiSharp.Desktop.Tests/PiSharp.Desktop.Tests.csproj -c Release \
+            -p:RestoreSources=https://api.nuget.org/v3/index.json -p:RestoreLockedMode=false \
+            -- --report "$RUNNER_TEMP/desktop-app.json"
+
+      # Diff, rows, git and ConPTY cases; the "ui." cases are left out here.
+      - name: Run PiSharp.Desktop.Panels.Tests (no UI)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          dotnet run --project tests/PiSharp.Desktop.Panels.Tests/PiSharp.Desktop.Panels.Tests.csproj -c Release \
+            -p:RestoreSources=https://api.nuget.org/v3/index.json -p:RestoreLockedMode=false \
+            -- --skip-ui --report "$RUNNER_TEMP/desktop-panels.json"
+
+      # WPF windows and the WebView2 terminal. The runner image has the WebView2 runtime; whether its session can host the controls is not
+      # guaranteed, so this step reports without gating the job.
+      - name: Run PiSharp.Desktop.Panels.Tests (UI cases)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          dotnet run --project tests/PiSharp.Desktop.Panels.Tests/PiSharp.Desktop.Panels.Tests.csproj -c Release --no-build \
+            -- --only ui.
+
+      - name: Publish the PiSharp Desktop zip
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./tools/desktop/publish-desktop.ps1 -PackageSource https://api.nuget.org/v3/index.json
+
+      - name: Smoke-run the published app and host
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $folder = Get-ChildItem artifacts/desktop -Directory -Filter 'PiSharp.Desktop-win-x64-*' | Select-Object -First 1
+          if (-not $folder) { throw 'No published folder under artifacts/desktop.' }
+          ./tools/desktop/smoke-desktop.ps1 -Folder $folder.FullName -Seconds 15
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: pisharp-desktop-win-x64
+          path: artifacts/desktop/*.zip
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: desktop-reports
+          path: |
+            ${{ runner.temp }}/desktop-host.json
+            ${{ runner.temp }}/desktop-app.json
+            ${{ runner.temp }}/desktop-panels.json
+          if-no-files-found: ignore

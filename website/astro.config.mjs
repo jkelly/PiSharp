@@ -86,6 +86,7 @@ export default defineConfig({
 						'docs/guides/codemode',
 						'docs/guides/mcp',
 						'docs/guides/durable',
+						'docs/guides/desktop',
 						'docs/guides/service-tiers',
 						'docs/guides/media',
 					],

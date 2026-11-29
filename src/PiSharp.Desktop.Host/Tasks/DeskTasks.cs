@@ -1,7 +1,7 @@
-// Decision 0019 (docs/desktop-host-api.md, section 3): the seams of the Agent Tasks wiring. Agent Tasks are being added to
-// PiSharp.Durable.Hosting separately; until they merge, Tasks/TaskWiring.cs (which implements these partial methods against the contract's
-// Hosting API) is excluded from compilation and every seam below is a no-op: the host runs no tasks, has no task-run sessions, and reports
-// tasksPaused false. Enabling it is one line in the project file.
+// Decision 0019 (docs/desktop-host-api.md, section 3): the seams of the Agent Tasks wiring. Tasks/TaskWiring.cs implements them against
+// PiSharp.Durable.Hosting's Agent Tasks; without it (the file excluded from compilation) every seam is a no-op: the host runs no tasks, has no
+// task-run sessions, and reports tasksPaused false.
+using PiSharp.Durable;
 using PiSharp.Durable.Hosting;
 using PiSharp.WebAgent.Chat;
 using PiSharp.WebAgent.Contracts;
@@ -11,23 +11,38 @@ namespace PiSharp.Desktop.Host;
 /// <summary>The Agent Tasks seams (no-ops without Tasks/TaskWiring.cs).</summary>
 internal static partial class DeskTasks
 {
-    /// <summary>Changes the device options: <c>RunTasks</c>, <c>PrepareTaskWorkspace</c>, <c>OnTaskRunChanged</c>.</summary>
+    /// <summary>Wraps the device's models (the per-run budget).</summary>
+    static partial void Models(Desk desk, ref IDurableModels models);
+
+    /// <summary>Changes the device options: <c>RunTasks</c>, the workspace, changes, waiting, stop and cost hooks, <c>OnTaskRunChanged</c>.</summary>
     static partial void Configure(Desk desk, ref DurableDeviceOptions options);
 
     /// <summary>Runs once the device is open.</summary>
     static partial void Attach(Desk desk, DurableDeviceHost host);
 
-    /// <summary>The approval override of a task run's session.</summary>
+    /// <summary>Runs as the device closes.</summary>
+    static partial void Detach(Desk desk);
+
+    /// <summary>The approval override of an active task run's session.</summary>
     static partial void Override(Desk desk, string sessionId, ref ApprovalOverride? over);
 
-    /// <summary>The task run a session belongs to.</summary>
+    /// <summary>The task run a session belongs to (active or ended).</summary>
     static partial void Link(Desk desk, string sessionId, ref TaskLink? link);
 
-    /// <summary>"Always" on a task run's approval: a grant for the task instead of the thread.</summary>
-    static partial void Always(Desk desk, string sessionId, IReadOnlyList<ToolAllowRule> rules, ref bool handled);
+    /// <summary>The task run a session belongs to while that run is active (queued, running or waiting).</summary>
+    static partial void Active(Desk desk, string sessionId, ref TaskLink? link);
+
+    /// <summary>"Always" on an active task run's approval: a grant for the task instead of the thread (null: not handled).</summary>
+    static partial void Always(Desk desk, string sessionId, IReadOnlyList<ToolAllowRule> rules, ref Task<bool>? handled);
 
     /// <summary>Whether tasks are paused.</summary>
     static partial void Paused(Desk desk, ref bool paused);
+
+    public static IDurableModels WrapModels(Desk desk, IDurableModels models)
+    {
+        Models(desk, ref models);
+        return models;
+    }
 
     public static DurableDeviceOptions ConfigureOptions(Desk desk, DurableDeviceOptions options)
     {
@@ -36,6 +51,8 @@ internal static partial class DeskTasks
     }
 
     public static void AttachHost(Desk desk, DurableDeviceHost host) => Attach(desk, host);
+
+    public static void DetachHost(Desk desk) => Detach(desk);
 
     public static ApprovalOverride? OverrideFor(Desk desk, string sessionId)
     {
@@ -51,11 +68,18 @@ internal static partial class DeskTasks
         return link;
     }
 
-    public static bool GrantForTask(Desk desk, string sessionId, IReadOnlyList<ToolAllowRule> rules)
+    public static TaskLink? ActiveLinkOf(Desk desk, string sessionId)
     {
-        var handled = false;
+        TaskLink? link = null;
+        Active(desk, sessionId, ref link);
+        return link;
+    }
+
+    public static Task<bool> GrantForTaskAsync(Desk desk, string sessionId, IReadOnlyList<ToolAllowRule> rules)
+    {
+        Task<bool>? handled = null;
         Always(desk, sessionId, rules, ref handled);
-        return handled;
+        return handled ?? Task.FromResult(false);
     }
 
     public static bool IsPaused(Desk desk)
