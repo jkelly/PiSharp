@@ -33,6 +33,7 @@
     <Project Path="src/PiSharp.Durable.Client/PiSharp.Durable.Client.csproj" />
     <Project Path="src/PiSharp.Durable.Server/PiSharp.Durable.Server.csproj" />
     <Project Path="src/PiSharp.Durable.Web/PiSharp.Durable.Web.csproj" />
+    <Project Path="src/PiSharp.Agents.Workbench/PiSharp.Agents.Workbench.csproj" />
     <Project Path="src/PiSharp.Web.Common/PiSharp.Web.Common.csproj" />
     <Project Path="src/PiSharp.WebAgent/PiSharp.WebAgent.csproj" />
     <Project Path="src/PiSharp.Chord.Hosting/PiSharp.Chord.Hosting.csproj" />

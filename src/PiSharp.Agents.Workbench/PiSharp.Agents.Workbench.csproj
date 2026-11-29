@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Decision 0019 (PiSharp Desktop, phase P2): the Web Agent's UI-free services, moved here unchanged so PiSharp Desktop's host can use them
+       too: accounts and the credential vault (Data Protection, DPAPI on Windows), sign-in flows, account routing and the runtime model catalog,
+       custom providers, git workspaces (a worktree or copy per run, diffs, patches), the spend ledger, estimates and guard, webagent.db with its
+       migrations and settings store, and the faux models. Namespaces stay PiSharp.WebAgent.* for now; endpoints, pages and the area modules
+       (DI and routes) stay in PiSharp.WebAgent. Not packed. -->
+  <PropertyGroup>
+    <NoWarn>$(NoWarn);PISHARP_DURABLE001</NoWarn>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Data Protection, logging, options and hosted services come from the ASP.NET Core shared framework, as in the Web Agent. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The implicit usings Microsoft.NET.Sdk.Web gave these files in PiSharp.WebAgent. -->
+    <Using Include="Microsoft.Extensions.Configuration" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Microsoft.Extensions.Hosting" />
+    <Using Include="Microsoft.Extensions.Logging" />
+    <Using Include="System.Net.Http.Json" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="PiSharp.WebAgent" />
+    <InternalsVisibleTo Include="PiSharp.WebAgent.Tests" />
+    <InternalsVisibleTo Include="PiSharp.Agents.Workbench.Tests" />
+    <InternalsVisibleTo Include="PiSharp.Desktop.Host" />
+    <InternalsVisibleTo Include="PiSharp.Desktop" />
+    <InternalsVisibleTo Include="PiSharp.Desktop.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../PiSharp.Durable.Hosting/PiSharp.Durable.Hosting.csproj" />
+    <ProjectReference Include="../PiSharp.Durable.Client/PiSharp.Durable.Client.csproj" />
+    <ProjectReference Include="../PiSharp.ModelRuntime/PiSharp.ModelRuntime.csproj" />
+    <!-- ProviderLogos: the provider id to logo key map the catalog hands out. -->
+    <ProjectReference Include="../PiSharp.Web.Common/PiSharp.Web.Common.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- webagent.db, with the Web Agent's (and PiSharp.Durable.Sqlite's) exact pins (decision 0005). -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="$(PiSharpSqliteVersion)" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="$(PiSharpSqlitePclRawVersion)" />
+    <PackageReference Include="SQLitePCLRaw.core" Version="$(PiSharpSqlitePclRawVersion)" />
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="$(PiSharpSqlitePclRawVersion)" />
+    <PackageReference Include="SQLitePCLRaw.provider.e_sqlite3" Version="$(PiSharpSqlitePclRawVersion)" />
+  </ItemGroup>
+</Project>

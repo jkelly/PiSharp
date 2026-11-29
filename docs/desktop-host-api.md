@@ -1,0 +1,186 @@
+# PiSharp Desktop: host process and API contract
+
+Decision 0019. This is the contract between the parts of PiSharp Desktop, so they can be built at the same time:
+- **Agent Tasks** in `PiSharp.Durable.Hosting/Tasks`, with routes in `PiSharp.Durable.Server` and a client in `PiSharp.Durable.Client`;
+- the **host process** `PiSharp.Desktop.Host`;
+- the **WPF app** `PiSharp.Desktop`.
+
+A part that needs to change the contract changes this file in the same commit.
+
+All JSON is camelCase. Times are Unix milliseconds (UTC). Every route needs `Authorization: Bearer <device token>` (or `X-DPI-Token`), as every `/v1` route of the durable device server does.
+
+## 1. Host process (`PiSharp.Desktop.Host`)
+
+- **Executable:** `PiSharp.Desktop.Host.exe`, a console/worker app on `net10.0` with no window.
+- **Arguments:**
+  - `--data <dir>`: default `%LOCALAPPDATA%\PiSharpDesktop`, or `PISHARP_DESKTOP_DATA`.
+  - `--port <n>`: default 4795. `0` picks a free port, which tests use.
+  - `--faux`: faux models only, no provider code.
+  - `--no-autostart`: don't write the HKCU Run entry.
+  - `--exit-when-parent-exits <pid>`: used by tests.
+- **Address:** it listens only on `http://127.0.0.1:<port>`.
+- **One host per data folder:** a second start on a folder in use exits with code 2 and the message `Another PiSharp Desktop host is running on <dir>.`.
+- **Data folder:**
+  - `device\`: the `DurableDeviceHost` data. Every session is a thread or a task run.
+  - `keys\`, `webagent.db`, `credentials.json`: accounts, settings, spend and the custom providers. The Workbench services use `WebAgentOptions { DataDirectory = <data> }`.
+  - `host.json`: discovery, written after the server listens and deleted on a clean stop: `{ "url": "http://127.0.0.1:4795", "pid": 1234, "version": "1.7.0", "startedAt": 0, "dataDirectory": "..." }`.
+  - `token`: the bearer token, one line, readable by the current user only. The durable server's token file is reused if it has one.
+  - `logs\host-YYYYMMDD.log`.
+- **Finding the host (the app):**
+  1. Read `host.json` and `token`.
+  2. Call `GET /healthz`.
+  3. If that fails, start `PiSharp.Desktop.Host.exe` from the app's own folder, detached, and poll `host.json` and `/healthz` for up to 15 s.
+- **Models:** the Workbench `AccountRouter` / `WebDurableModels` (real accounts), or the faux models with `--faux`.
+- **Session registry:** the durable default plus `WebApproval` (Workbench `Chat/WebApproval.cs`) with one `ApprovalBroker`.
+
+## 2. Desktop routes (`/v1/desk/...`, served by the host beside the durable `/v1` API)
+
+| Route | Body / answer |
+| --- | --- |
+| `GET /v1/desk/status` | `{ version, pid, startedAt, dataDirectory, faux, autostart, tasksPaused, threadsRunning, approvalsWaiting }` |
+| `POST /v1/desk/stop` | `{}`: the host stops cleanly (tasks are not run while it's stopped). |
+| `PUT /v1/desk/autostart` | `{ enabled }` → `{ enabled }` |
+| `GET /v1/desk/projects` | `[Project]` |
+| `POST /v1/desk/projects` | `{ path, name? }` → `Project` (the path must exist) |
+| `DELETE /v1/desk/projects/{id}` | `204` (its threads are kept) |
+| `GET /v1/desk/threads` | `[Thread]`, newest first |
+| `POST /v1/desk/threads` | `NewThread` → `Thread`. The first message is sent if one is given. |
+| `PATCH /v1/desk/threads/{sessionId}` | `{ name? }` → `Thread` |
+| `DELETE /v1/desk/threads/{sessionId}?removeWorktree=true` | `204` |
+| `GET /v1/desk/approvals` | `[Approval]` |
+| `POST /v1/desk/approvals/{id}` | `{ choice: "allow-once" \| "always" \| "deny", reason? }` → `204`. `always` adds a grant for this thread (a task run: for the task). |
+| `GET /v1/desk/events` | SSE. Events: `approvals` (data `[Approval]`), `threads` (data `[Thread]`), `status` (data status), `tasks` (data `{ taskId?, runId? }`, see section 3). One snapshot of each is sent on connect. |
+| `GET /v1/desk/models` | `{ providers: [{ id, name, logoKey, connected, models: [{ id, name, reasoning, contextWindow, inputPrice?, outputPrice? }] }], default: { provider, modelId } \| null }` |
+| `GET /v1/desk/settings/tools` / `PUT` | Workbench `ToolsSettings` JSON: `{ workingDirectory, approvalMode: "ask" \| "allowList" \| "auto", allowList: [ToolAllowRule] }` |
+| `GET /v1/desk/accounts` | `[{ id, provider, label, kind: "apiKey" \| "oauth" \| "environment" \| "ambient", status, masked?, plan? }]` |
+| `POST /v1/desk/accounts/api-key` | `{ provider, key, label? }` → account |
+| `DELETE /v1/desk/accounts/{id}` | `204` |
+| `POST /v1/desk/accounts/sign-in` | `{ provider: "openai-codex" \| "github-copilot", method: "browser" \| "deviceCode" }` → `{ flowId, url?, userCode?, verificationUrl? }` |
+| `GET /v1/desk/accounts/sign-in/{flowId}` | `{ state: "pending" \| "done" \| "failed", error?, accountId? }` |
+
+The types:
+- `Project` = `{ id, name, path, isGitRepository, branch? }`
+- `NewThread` = `{ projectId, workspace: "in-place" | "worktree", baseBranch?, branch?, model: { provider, modelId } | null, thinkingLevel?, accessMode?: "ask" | "allowList" | "auto", planMode?: bool, firstMessage?, name? }`
+- `Thread` = `{ sessionId, agentId, projectId, name, cwd, workspace, branch?, worktreePath?, baseBranch?, createdAt, busy, waiting, taskRunId?, agentTaskId?, model }`
+  - `waiting` is true when an approval or question is open.
+  - `taskRunId` is set when an Agent Task started the thread.
+- `Approval` = `{ id, sessionId, agentId, toolTaskId, callId, tool, arguments, createdAt, source: { kind: "thread" | "task-run", agentTaskId?, runId? } }`
+
+Threads use the durable API for everything else: messages (`POST /v1/sessions/{s}/agents/{a}/messages`), the live transcript (`GET .../events` SSE, reduced with `PiSharp.Durable.Client`'s `AgentModel` and transcript items), abort, config (model, thinking), plan mode, questions (`/interactions`), compact and fork.
+
+## 3. Agent Tasks (`/v1/tasks`, in `PiSharp.Durable.Server`; types in `PiSharp.Durable.Hosting/Tasks`)
+
+### AgentTask
+
+```json
+{
+  "id": "t_8f3e21aa", "name": "Nightly dependency audit", "enabled": true, "revision": 3, "createdAt": 0, "updatedAt": 0,
+  "target": { "kind": "prompt", "prompt": "..." },
+  "cwd": "E:\\repo", "projectId": "p_...", "model": { "provider": "anthropic", "modelId": "claude-haiku-5-5" }, "thinkingLevel": "low",
+  "workspace": { "mode": "in-place" },
+  "schedule": { "kind": "cron", "expression": "0 3 * * *", "timeZone": "local" },
+  "triggers": [],
+  "chain": null,
+  "approvals": { "mode": "auto-allow", "allow": [ { "tool": "bash", "prefix": "dotnet list" } ] },
+  "overlap": "skip", "missed": "run-once", "timeoutMinutes": 60, "budgetUsd": null,
+  "nextAt": 0, "lastRun": null
+}
+```
+
+- `target`:
+  - `{ kind: "prompt", prompt }`;
+  - `{ kind: "job", jobId, input }`: a registered `JobDefinition`, run with `RunJobAsync`.
+- `workspace.mode`:
+  - `in-place`;
+  - `worktree-per-run`: needs `baseBranch`; `branchTemplate` defaults to `task/{task}-{run}`;
+  - `reuse-worktree`: `branch`.
+
+  The host's `DurableDeviceOptions.PrepareTaskWorkspace` hook makes worktrees. Without it only `in-place` is accepted.
+- `schedule`: null (triggers or chain only), or one of:
+  - `{ kind: "cron", expression, timeZone }`: 5-field cron. `timeZone` is a Windows/IANA id or `local`;
+  - `{ kind: "once", at }`;
+  - `{ kind: "interval", everyMinutes, anchorAt }`.
+- `triggers[]`:
+  - `{ kind: "file-change", globs: ["docs/**/*.md"], debounceSeconds: 30 }`: relative to `cwd`;
+  - `{ kind: "git-commit", ref: "refs/remotes/origin/main", pollSeconds: 60 }`;
+  - `{ kind: "webhook" }`: allows `POST /v1/tasks/{id}/trigger`.
+- `chain`: `{ afterTaskId, on: "success" | "failure" | "finished" }`.
+- `approvals.mode`:
+  - `auto-allow`: the listed rules run, and anything else that changes state pauses and asks;
+  - `ask`: every writer asks;
+  - `deny`: the listed rules run, and anything else is refused without asking.
+
+  `allow[]` uses the Workbench `ToolAllowRule` shape.
+- `overlap`:
+  - `skip`: a due run is recorded as `skipped` while one is active;
+  - `queue`: one run waits and starts when the active one ends;
+  - `parallel`.
+- `missed`: when the host was off past one or more slots:
+  - `run-once`: one catch-up run;
+  - `skip`: record one `skipped` run and wait for the next slot.
+- `timeoutMinutes`: the run is aborted and marked `failed` with error `timed out`.
+- `budgetUsd`: a cap per run, or null. It is enforced by the host's spend guard when it is available.
+
+### AgentTaskRun
+
+```json
+{ "id": "r_...", "taskId": "t_...", "taskRevision": 3, "taskName": "...",
+  "reason": { "kind": "cron", "detail": "0 3 * * *" }, "slot": 0,
+  "status": "running", "sessionId": "...", "agentId": 1, "submissionId": 5, "cwd": "...", "branch": null,
+  "queuedAt": 0, "startedAt": 0, "endedAt": null, "summary": null, "error": null, "costUsd": null }
+```
+
+- `reason.kind` is one of `cron`, `once`, `interval`, `file-change`, `git-commit`, `webhook`, `chain` or `manual`. Its `detail` holds:
+  - the changed files, for `file-change`;
+  - the commit sha, for `git-commit`;
+  - the upstream run id, for `chain`.
+- `status` is one of `queued`, `running`, `waiting` (an approval or question is open), `succeeded`, `failed`, `cancelled` or `skipped`.
+- `summary` is the last assistant message of the run, cut to 4000 characters.
+- **Runs exactly once.** A slot's run id is derived from `(taskId, revision, slot)`. The run's session is created with `SpawnKey = runId`, and its message is sent with `RequestId = runId`. A restart therefore never starts a slot twice and never sends twice. Runs left `running` or `waiting` resume being watched after a restart.
+- **Chained runs** get the previous run in their prompt through `{{previous.summary}}`, `{{previous.status}}`, `{{previous.thread}}` (session id), `{{previous.files}}` and `{{previous.diff}}`. The last two are empty unless the host's workspace hook supplies them. `{{task.name}}`, `{{run.id}}` and `{{run.started}}` work in every prompt.
+
+### Routes
+
+| Route | |
+| --- | --- |
+| `GET /v1/tasks` | `[AgentTask]` |
+| `POST /v1/tasks` | AgentTask without `id`, `revision`, timestamps or `nextAt` → `201` with the AgentTask |
+| `GET /v1/tasks/{id}` / `PATCH` / `DELETE` | A `PATCH` replaces the given top-level fields and bumps `revision`. |
+| `POST /v1/tasks/{id}/run` | `{}` → the AgentTaskRun of a manual run (overlap rules apply). |
+| `POST /v1/tasks/{id}/pause` / `resume` | → AgentTask |
+| `GET /v1/tasks/{id}/preview?count=5` | `{ times: [ms] }`, the next fire times of its schedule. |
+| `POST /v1/tasks/preview` | `{ schedule, count? }` → `{ times, description }`. Checks an unsaved schedule and describes it ("At 03:00 every day"); a bad schedule is `400`. |
+| `GET /v1/tasks/{id}/runs?limit=50` | `[AgentTaskRun]`, newest first |
+| `GET /v1/task-runs?limit=&status=&taskId=&before=` | `[AgentTaskRun]` |
+| `GET /v1/task-runs/{id}` / `POST /v1/task-runs/{id}/cancel` | |
+| `POST /v1/tasks/{id}/trigger` | Webhook: `{ detail? }` → `202` with the run. It accepts the device token or a trigger credential restricted to this task (`dpi_trigger_…`, the existing `TriggerCredentials` with `taskId`). |
+| `POST /v1/tasks/pause-all` / `resume-all` | → `{ paused }` |
+
+Changes are announced on the device change feed (`DeviceChangeKind.Tasks`) and on `/v1/events` as `tasks`.
+
+### Hosting API (C#)
+
+- `DurableDeviceHost`:
+  - `Tasks()`, `CreateTaskAsync`, `UpdateTaskAsync`, `DeleteTaskAsync`, `RunTaskNowAsync`, `TriggerTaskAsync(id, reason, dedupeKey)`;
+  - `TaskRuns(query)`, `TaskRun(id)`, `CancelTaskRunAsync`;
+  - `PreviewSchedule(schedule, count)`, `PauseAllTasks(bool)`;
+  - `TaskRunForSession(sessionId)`, which returns the run or null.
+- `DurableDeviceOptions`:
+  - `RunTasks` (default false);
+  - `TaskPollInterval` (15 s);
+  - `PrepareTaskWorkspace: Func<AgentTaskDefinition, AgentTaskRun, CancellationToken, Task<TaskWorkspace>>?`, where `TaskWorkspace(Cwd, Branch?)`;
+  - `OnTaskRunChanged: Action<AgentTaskRun>?`.
+- Everything is `[Experimental("PISHARP_DURABLE001")]`, as the rest of the assembly is.
+
+## 4. App (`PiSharp.Desktop`)
+
+- `net10.0-windows` WPF with the Fluent theme, dark by default with a light theme. The colours come from the approved mockups' tokens (`Themes/Dark.xaml`, `Themes/Light.xaml`).
+- MVVM with CommunityToolkit.Mvvm.
+- `Services/HostConnection` finds or starts the host (section 1). It wraps `DurableDeviceClient` plus a small `DeskClient` for `/v1/desk` and a `TaskClient` for `/v1/tasks`.
+- Screens match the approved mockups:
+  - sidebar (projects → threads, Tasks, Runs, Inbox, Settings);
+  - thread (transcript, composer, approvals and questions, plan review);
+  - right panel (Diff, Terminal, Git), from `PiSharp.Desktop.Panels`;
+  - Tasks, task editor, Runs, Inbox, Settings;
+  - command palette (Ctrl K);
+  - tray icon and Windows notifications.

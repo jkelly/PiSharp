@@ -15,7 +15,6 @@ using PiSharp.Durable;
 using PiSharp.Durable.Hosting.Testing;
 using PiSharp.WebAgent.Contracts;
 using PiSharp.WebAgent.Credentials;
-using PiSharp.WebAgent.Settings;
 
 namespace PiSharp.WebAgent.Spend;
 
@@ -34,6 +33,14 @@ public sealed record BillingAccount(string Provider, string ProviderName, string
 /// <summary>Resolves the billing mode of a provider account (<see cref="IBillingModes"/>). A singleton; safe to call from many threads.</summary>
 public sealed class BillingModes : IBillingModes
 {
+    /// <summary>A ChatGPT plan name as people say it: <c>plus</c> → <c>ChatGPT Plus</c>.</summary>
+    public static string PlanName(string plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var trimmed = plan.Trim();
+        return trimmed.Length == 0 ? "ChatGPT" : "ChatGPT " + char.ToUpperInvariant(trimmed[0]) + trimmed[1..];
+    }
+
     /// <summary>The providers whose accounts are subscriptions: OpenAI Codex (ChatGPT sign-in) and GitHub Copilot.</summary>
     public static IReadOnlySet<string> SubscriptionProviders { get; } = new[] { "openai-codex", "github-copilot" }.ToFrozenSet(StringComparer.Ordinal);
 
@@ -159,7 +166,7 @@ public sealed class BillingModes : IBillingModes
 
     private static string SubscriptionBasis(CatalogProvider provider, AccountInfo? account) => account?.Kind switch
     {
-        AccountKind.OAuth when account.Details.TryGetValue("plan", out var plan) => SettingsText.Plan(plan),
+        AccountKind.OAuth when account.Details.TryGetValue("plan", out var plan) => PlanName(plan),
         AccountKind.OAuth when account.Details.TryGetValue("host", out var host) => provider.DisplayName + " · " + host,
         AccountKind.OAuth => provider.Id == SignInFlows.CodexProvider ? "ChatGPT sign-in" : provider.DisplayName + " sign-in",
         AccountKind.Environment => "Environment · " + (account.Source ?? "variable"),

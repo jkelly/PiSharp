@@ -256,6 +256,11 @@ public sealed class AccountRouter : IAsyncDisposable
         catch { handlers.Dispose(); throw; }
     }
 
+    /// <summary>Whether the current provider call needs its request to go over HTTP (the Web Agent's run capture hook must see it), read per
+    /// request in the call's async flow; null: never. PiSharp.WebAgent sets it when it loads (Runs/RunHttpScope.NeedsHttp); decision 0019 moved
+    /// the router here without the run engine.</summary>
+    public static Func<bool>? NeedsHttpTransport { get; set; }
+
     private LiveRouteRuntime Runtime(Func<string, string?> environment, PiSharp.Cli.Authentication.IProviderCredentialSource source, string provider, string? baseUrl, ProviderHandlerOwner handlers) =>
         new(environment, handlers.Get, credentials.CreateHttp, Time, ModelsPath: custom?.Current.RoutesPath)
         {
@@ -266,7 +271,7 @@ public sealed class AccountRouter : IAsyncDisposable
             // A run whose request the capture hook must change or record (RunHttpContext.NeedsHttp: a patch, strict tools, a cache edit, an
             // API version, retries, a timeout, or raw payloads) goes over SSE: the hook cannot reach a WebSocket frame, and its options would
             // otherwise be dropped. Read per request, in the run's async flow.
-            Transport = () => (Runs.RunHttpScope.Current is { NeedsHttp: true } || NativeDurableModels.HasActiveProviderPayloadHook) ? "sse" : options.CodexTransport,
+            Transport = () => (NeedsHttpTransport?.Invoke() == true || NativeDurableModels.HasActiveProviderPayloadHook) ? "sse" : options.CodexTransport,
             HomeDirectory = credentials.Home,
             CreateCatalogClient = () => new HttpClient(new OfflineCatalogHandler()),
             ConfigureRegistry = baseUrl is not null

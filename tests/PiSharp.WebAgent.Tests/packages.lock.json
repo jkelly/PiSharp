@@ -94,6 +94,20 @@
           "PiSharp.Contracts": "[1.5.0.1, )"
         }
       },
+      "pisharp.agents.workbench": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Data.Sqlite": "[10.0.12, 10.0.12]",
+          "PiSharp.Durable.Client": "[1.5.0.1, )",
+          "PiSharp.Durable.Hosting": "[1.5.0.1, )",
+          "PiSharp.ModelRuntime": "[1.5.0.1, )",
+          "PiSharp.Web.Common": "[1.5.0.1, )",
+          "SQLitePCLRaw.bundle_e_sqlite3": "[2.1.12, 2.1.12]",
+          "SQLitePCLRaw.core": "[2.1.12, 2.1.12]",
+          "SQLitePCLRaw.lib.e_sqlite3": "[2.1.12, 2.1.12]",
+          "SQLitePCLRaw.provider.e_sqlite3": "[2.1.12, 2.1.12]"
+        }
+      },
       "pisharp.ai": {
         "type": "Project",
         "dependencies": {
@@ -227,6 +241,7 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.Data.Sqlite": "[10.0.12, 10.0.12]",
+          "PiSharp.Agents.Workbench": "[1.5.0.1, )",
           "PiSharp.Durable.Client": "[1.5.0.1, )",
           "PiSharp.Durable.Hosting": "[1.5.0.1, )",
           "PiSharp.Durable.Server": "[1.5.0.1, )",

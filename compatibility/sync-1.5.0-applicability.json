@@ -2162,8 +2162,8 @@
       "pisharp": [
         "src/PiSharp.Durable/Harness/Models.cs",
         "src/PiSharp.Durable/Models/NativeDurableModels.cs",
-        "src/PiSharp.WebAgent/Routing/AccountRouter.cs",
-        "src/PiSharp.WebAgent/Routing/WebDurableModels.cs"
+        "src/PiSharp.Agents.Workbench/Routing/AccountRouter.cs",
+        "src/PiSharp.Agents.Workbench/Routing/WebDurableModels.cs"
       ],
       "release": "1.5.0",
       "notes": "PiSharp has no identity type today: user agents are fixed per protocol (\"PiSharp\" at CompletionsKeyAuthRequestFactory.cs:167, AnthropicMessagesKeyAuthRequestFactory.cs:113 and AnthropicMessagesAuthenticatedRequestFactory.cs:63; \"pi/1.2.0\" at GoogleKeyAuthRequestFactory.cs:46, GoogleVertexRequestFactory.cs:42 and OpenAICodexResponsesTransport.cs:41; none on Responses or Azure), and the only attribution header is x-opencode-client: pisharp, sent with a session (NativeProviderFactory.ProviderRoutes.cs:100). Port ClientIdentity, FormatUserAgent, GetIdentityHeaders and the merge rules into PiSharp.AI as [Experimental] API, with the identity on ChatRequest and ModelRequestOptions. 0013 design point Identity: the version is the Pi version PiSharp tracks (1.5.0, worklist pin pi-version-identity) and the runtime field names .NET (dotnet/<version>, as BugReport.PiUserAgent does at BugReport.cs:84). Which attribution PiSharp sends is the owner's call (core.client-identity-attribution). Regenerate the Mistral source-inventory.json, which pins the deleted pi-user-agent.ts (worklist pin json-source-inventories). Bedrock, images, pi-messages and classifiers are ai.identity-more-requests.",
@@ -10214,8 +10214,8 @@
       "pisharp": [
         "src/PiSharp.Durable/Harness/Models.cs",
         "src/PiSharp.Durable/Models/NativeDurableModels.cs",
-        "src/PiSharp.WebAgent/Routing/AccountRouter.cs",
-        "src/PiSharp.WebAgent/Routing/WebDurableModels.cs"
+        "src/PiSharp.Agents.Workbench/Routing/AccountRouter.cs",
+        "src/PiSharp.Agents.Workbench/Routing/WebDurableModels.cs"
       ],
       "release": "1.5.0",
       "notes": "Depends on ai@1.4.0/Added#1 and agent@1.4.0/Added#1 (group B: ClientIdentity in PiSharp.AI). 0013 design point 'Identity': PiSharp identifies as the Pi version it tracks (user agent pi/<version> (<platform>; <runtime>; <arch>)). NativeDurableModels and the CLI's DurableModels stream over PiSharp.AI transports, so the identity must reach them; the device host and the web agent (decisions 0008 and 0011) open Harnesses and should pass the same identity.",
@@ -10842,8 +10842,8 @@
       "pisharp": [
         "src/PiSharp.Durable/Harness/Models.cs",
         "src/PiSharp.Durable/Models/NativeDurableModels.cs",
-        "src/PiSharp.WebAgent/Routing/AccountRouter.cs",
-        "src/PiSharp.WebAgent/Routing/WebDurableModels.cs"
+        "src/PiSharp.Agents.Workbench/Routing/AccountRouter.cs",
+        "src/PiSharp.Agents.Workbench/Routing/WebDurableModels.cs"
       ],
       "release": "1.5.0",
       "notes": "Upstream passes the chain as pi-ai's onPayload stream option. IDurableModels streams over PiSharp.AI's native transports (decision 0005 'Model adapter'), which must hand the provider body to a callback on every route, the CLI's live routes included; check what PiSharp.AI's payload hook already offers before adding a durable stream option. No PiSharp-only surface is affected.",

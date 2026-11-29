@@ -12,6 +12,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="PiSharp.Cli" />
     <InternalsVisibleTo Include="PiSharp.WebAgent" />
+    <InternalsVisibleTo Include="PiSharp.Agents.Workbench" />
+    <InternalsVisibleTo Include="PiSharp.Desktop.Host" />
     <InternalsVisibleTo Include="PiSharp.WebAgent.Tests" />
     <InternalsVisibleTo Include="PiSharp.ModelRuntime.Tests" />
     <!-- Every test assembly that saw these internals through PiSharp.Cli (its csproj and Properties/*Access.cs). -->
