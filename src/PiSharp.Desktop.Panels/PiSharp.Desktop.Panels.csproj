@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Decision 0019 (PiSharp Desktop, phase P7): the right panel's three WPF controls, hosted by the app (PiSharp.Desktop) in a ContentControl
+       per tab: DiffPanel (changed files, unified and side-by-side diffs in AvalonEdit, revert and stage per file), TerminalPanel (a ConPTY
+       shell rendered by xterm.js in one WebView2) and GitPanel (branch, ahead/behind, commit, push, pull, gh pr create, recent commits).
+       Git and diff parsing come from PiSharp.Agents.Workbench (AgentCompare/Workspaces). The colours are ComponentResourceKeys
+       (PanelBrushes, Themes/PanelBrushes.xaml) the app overrides. Not packed. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- Lets the Linux jobs that restore PiSharp.slnx (the weekly audit) restore and build it too. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);PISHARP_DURABLE001</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- WPF's implicit usings leave System.IO out (it clashes with System.Windows.Shapes.Path in XAML code-behind). -->
+    <Using Include="System.IO" />
+    <InternalsVisibleTo Include="PiSharp.Desktop.Panels.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../PiSharp.Agents.Workbench/PiSharp.Agents.Workbench.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="AvalonEdit" Version="$(PiSharpAvalonEditVersion)" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="$(PiSharpWebView2Version)" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- xterm.js 6.0.0 and @xterm/addon-fit 0.11.0 (MIT, licences beside them), served to the WebView2 from these resources: nothing is
+         loaded from a CDN at run time. -->
+    <EmbeddedResource Include="Terminal/web/*" LogicalName="PiSharp.Desktop.Panels.Terminal.web.%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

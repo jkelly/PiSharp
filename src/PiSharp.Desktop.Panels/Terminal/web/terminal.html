@@ -1,0 +1,107 @@
+<!doctype html>
+<!-- Decision 0019 (P7): the terminal panel's page, served from the assembly's resources to one WebView2. It holds one xterm.js terminal
+     per tab; the host (TerminalPanel) creates, shows and disposes them and sends their output; the page sends typed input and sizes back.
+     Messages are JSON: host to page {type: create|show|output|dispose|theme|focus, id, data, ...}; page to host {type: ready|input|resize}. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'">
+<link rel="stylesheet" href="xterm.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0c0c0c; }
+  .term { position: absolute; inset: 0; padding: 6px 4px 4px 10px; box-sizing: border-box; }
+  .term[hidden] { display: none; }
+  .xterm .xterm-viewport { scrollbar-width: thin; }
+</style>
+<script src="xterm.js"></script>
+<script src="addon-fit.js"></script>
+</head>
+<body>
+<script>
+  const terms = new Map();
+  let active = null;
+  let options = {
+    fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
+    fontSize: 13,
+    theme: { background: '#0c0c0c', foreground: '#cccccc', cursor: '#cccccc', selectionBackground: 'rgba(255,255,255,0.25)' },
+  };
+  const post = message => window.chrome.webview.postMessage(message);
+
+  function fit(id) {
+    const entry = terms.get(id);
+    if (!entry || entry.el.hidden) return;
+    try { entry.fit.fit(); } catch { }
+    post({ type: 'resize', id, cols: entry.term.cols, rows: entry.term.rows });
+  }
+
+  function create(id) {
+    if (terms.has(id)) return;
+    const el = document.createElement('div');
+    el.className = 'term';
+    el.hidden = true;
+    document.body.appendChild(el);
+    const term = new Terminal({ ...options, cursorBlink: true, scrollback: 5000, minimumContrastRatio: 4.5, allowTransparency: false, convertEol: false });
+    const fitAddon = new FitAddon.FitAddon();
+    term.loadAddon(fitAddon);
+    term.open(el);
+    term.onData(data => post({ type: 'input', id, data }));
+    term.onBinary(data => post({ type: 'input', id, data }));
+    term.onResize(({ cols, rows }) => post({ type: 'resize', id, cols, rows }));
+    // Ctrl+C copies when text is selected (otherwise it is ^C for the shell); Ctrl+V and Ctrl+Shift+V paste.
+    term.attachCustomKeyEventHandler(event => {
+      if (event.type !== 'keydown') return true;
+      const key = event.key.toLowerCase();
+      if (event.ctrlKey && key === 'c' && term.hasSelection()) {
+        navigator.clipboard.writeText(term.getSelection()).catch(() => { });
+        term.clearSelection();
+        return false;
+      }
+      if (event.ctrlKey && key === 'v') {
+        navigator.clipboard.readText().then(text => term.paste(text)).catch(() => { });
+        return false;
+      }
+      return true;
+    });
+    terms.set(id, { el, term, fit: fitAddon });
+  }
+
+  function show(id) {
+    for (const [key, entry] of terms) entry.el.hidden = key !== id;
+    active = id;
+    const entry = terms.get(id);
+    if (!entry) return;
+    requestAnimationFrame(() => { fit(id); entry.term.focus(); });
+  }
+
+  window.addEventListener('resize', () => { if (active !== null) fit(active); });
+
+  window.chrome.webview.addEventListener('message', event => {
+    const m = event.data;
+    switch (m.type) {
+      case 'create': create(m.id); break;
+      case 'show': show(m.id); break;
+      case 'output': terms.get(m.id)?.term.write(m.data); break;
+      case 'dispose': {
+        const entry = terms.get(m.id);
+        if (entry) { entry.term.dispose(); entry.el.remove(); terms.delete(m.id); }
+        break;
+      }
+      case 'focus': if (active !== null) terms.get(active)?.term.focus(); break;
+      case 'theme': {
+        options = { ...options, fontFamily: m.fontFamily || options.fontFamily, fontSize: m.fontSize || options.fontSize, theme: { ...options.theme, ...m.theme } };
+        document.body.style.background = options.theme.background;
+        for (const [id, entry] of terms) {
+          entry.term.options.theme = options.theme;
+          entry.term.options.fontFamily = options.fontFamily;
+          entry.term.options.fontSize = options.fontSize;
+          fit(id);
+        }
+        break;
+      }
+    }
+  });
+
+  post({ type: 'ready' });
+</script>
+</body>
+</html>
