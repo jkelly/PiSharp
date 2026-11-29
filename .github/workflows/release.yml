@@ -30,26 +30,22 @@ concurrency:
 
 jobs:
   core-validation:
-    if: github.event_name != 'push'  # TEMPORARY: 1.7.0.1 published without tests
     uses: ./.github/workflows/core.yml
     with:
       source_sha: ${{ github.sha }}
 
   durable-validation:
-    if: github.event_name != 'push'  # TEMPORARY: 1.7.0.1 published without tests
     uses: ./.github/workflows/durable.yml
     with:
       source_sha: ${{ github.sha }}
       include_web: false
 
   gap-validation:
-    if: github.event_name != 'push'  # TEMPORARY: 1.7.0.1 published without tests
     uses: ./.github/workflows/gap-regressions.yml
     with:
       source_sha: ${{ github.sha }}
 
   native-env-validation:
-    if: github.event_name != 'push'  # TEMPORARY: 1.7.0.1 published without tests
     uses: ./.github/workflows/env-native.yml
     with:
       source_sha: ${{ github.sha }}
@@ -86,11 +82,11 @@ jobs:
 
       # 23 explicitly selected suites; core and Durable gates run at this exact SHA.
       - name: Verify historical model catalog evidence
-        if: github.event_name != 'push' && !inputs.skip_tests
+        if: github.event_name == 'push' || !inputs.skip_tests
         run: node tools/ci/ensure-historical-ai-archive.mjs
 
       - name: Install and verify the current Pi 1.7.0 extension fixture
-        if: github.event_name != 'push' && !inputs.skip_tests
+        if: github.event_name == 'push' || !inputs.skip_tests
         shell: bash
         run: |
           mkdir -p artifacts/node-runtime-170
@@ -100,7 +96,7 @@ jobs:
           echo "PISHARP_TEST_PI170_NODE_MODULES=$GITHUB_WORKSPACE/artifacts/node-runtime-170/node_modules" >> "$GITHUB_ENV"
 
       - name: Run offline tests
-        if: github.event_name != 'push' && !inputs.skip_tests
+        if: github.event_name == 'push' || !inputs.skip_tests
         run: |
           mkdir -p "$RUNNER_TEMP/release-reports"
           export PISHARP_TEST_DOTNET="$(command -v dotnet)"
@@ -111,14 +107,14 @@ jobs:
           done
 
       - name: Current checkout release suite manifest
-        if: always() && (github.event_name != 'push' && !inputs.skip_tests)
+        if: always() && (github.event_name == 'push' || !inputs.skip_tests)
         shell: bash
         run: |
           reports=()
           for t in PiSharp.AzureResponses.Tests PiSharp.MistralConversations.Tests PiSharp.AnthropicAuthSync.Tests PiSharp.McpSync.Tests PiSharp.ProviderSync.Tests PiSharp.WireSync.Tests PiSharp.CliSync.Tests PiSharp.ToolSearch.Tests PiSharp.Classifiers.Tests PiSharp.Models.Tests PiSharp.Schema.Tests PiSharp.Telemetry.Tests PiSharp.Extensions.AI.Tests PiSharp.Codemode.Tests PiSharp.ProviderApis.Tests PiSharp.CliParity.Tests PiSharp.McpParity.Tests PiSharp.SessionParity.Tests PiSharp.InteractiveParity.Tests PiSharp.ExtensionParity.Tests PiSharp.Durable.Tests PiSharp.DurableCli.Tests PiSharp.CustomAgents.Tests; do reports+=(--report "$t=$RUNNER_TEMP/release-reports/$t.json"); done
           node tools/ci/write-validation-manifest.mjs "${reports[@]}" --output "$RUNNER_TEMP/release-reports/manifest.json" --prerequisite "dotnet-sdk=$(dotnet --version)" --prerequisite "node=$(node --version); npm and frozen fixtures; no provider keys"
       - uses: actions/upload-artifact@v7
-        if: always() && (github.event_name != 'push' && !inputs.skip_tests)
+        if: always() && (github.event_name == 'push' || !inputs.skip_tests)
         with:
           name: release-suite-reports
           path: ${{ runner.temp }}/release-reports
@@ -179,7 +175,7 @@ jobs:
 
   publish:
     name: Publish to NuGet
-    needs: [build]
+    needs: [build, core-validation, durable-validation, gap-validation, native-env-validation]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: nuget
@@ -211,7 +207,7 @@ jobs:
 
   release:
     name: Create GitHub release
-    needs: [build, publish]
+    needs: [build, publish, core-validation, durable-validation, gap-validation, native-env-validation]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
