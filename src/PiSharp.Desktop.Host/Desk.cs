@@ -94,6 +94,9 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
         var account = binding.AccountId;
         if (provider is not null && provider != binding.Provider)
             account = CustomProviderJson.IsBuiltin(provider) ? accounts.Active(provider)?.Id : null;
+        else if (account is null && CustomProviderJson.IsBuiltin(binding.Provider))
+            // A thread made before its provider had an account (for example, before a ChatGPT sign-in) uses the account signed in since.
+            account = accounts.Active(binding.Provider)?.Id;
         return SessionStreamMetadata.Fields(("account", account), ("tier", binding.Tier));
     }
 
