@@ -103,6 +103,21 @@ The right panel has three tabs for the open thread's folder (its worktree, if it
 
 An Agent Task is agent work that runs without you: on a schedule, on a trigger, or after another task. Each run is a normal durable session, so you can open any run as a thread. The **Tasks** screen lists tasks with their next run and lets you run, pause or resume them. **Runs** lists the runs with their status, cost and summary. The `AgentTask` JSON is in [desktop-host-api.md, section 3](desktop-host-api.md#3-agent-tasks-v1tasks-in-pisharpdurableserver-types-in-pisharpdurablehostingtasks).
 
+The screens:
+- **Tasks** has an enable switch on each row, and a menu to run now, pause or resume, edit, see the runs, or delete. **Pause all** stops every schedule and trigger until you resume. The **Chains** tab draws each chain as A → B.
+- **The task editor** (New task, or Edit) sets the target, the project and model, the workspace, the schedule and triggers, the chain, and the guardrails.
+  - The schedule can be cron, once, interval or none. Triggers are switched on separately, so a task can have both a schedule and triggers.
+  - While you type, the editor shows the next 5 run times and describes the schedule. If the host rejects the schedule, the error appears under the field.
+  - **Save** stays in the editor. Save a new task before you create its webhook token: the token is shown once, with a copy button and a `curl` example.
+  - Leaving with unsaved changes asks first.
+- **Runs** filters by status and task. Open a run to see its thread, or cancel it while it is active.
+- **Inbox** collects what needs you:
+  - task-run approvals, labelled with their task, that you answer inline;
+  - open questions;
+  - recent failed runs.
+  
+  The sidebar badge counts them. A run that starts waiting or fails also shows a Windows notification; clicking it opens the run's thread.
+
 ### What a task runs
 
 - `target` is either a **prompt** (`{ "kind": "prompt", "prompt": "..." }`) or a registered durable job (`{ "kind": "job", "jobId": "...", "input": {} }`).
