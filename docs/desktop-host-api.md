@@ -320,16 +320,16 @@ The section holds no secrets: no tokens, no keys and no account ids.
 
 | Tool | Effect | Arguments → result |
 | --- | --- | --- |
-| `desk_status` | read | `{}` → status (section 2), plus counts of MCP servers |
+| `desk_status` | read | `{}` → status (section 2), plus `mcpServers` and `mcpServersConnected` (counts of the user's and every project's servers; left out without `Tools/Mcp`) |
 | `desk_list_projects` | read | `{}` → `[Project]` |
-| `desk_list_threads` | read | `{ projectId?, limit? = 50 }` → `[Thread]`, without transcripts |
-| `desk_read_thread` | read | `{ sessionId, last? = 20 }` → `{ thread, messages: [{ role, text }] }`: text only, each message trimmed to 4,000 characters |
+| `desk_list_threads` | read | `{ projectId?, limit? = 50 (1 to 200) }` → `[Thread]`, without transcripts |
+| `desk_read_thread` | read | `{ sessionId, last? = 20 (1 to 200) }` → `{ thread, messages: [{ role: "user" \| "assistant" \| "tool", text }] }`: the active transcript's text only, each message trimmed to 4,000 characters; a tool message is `<tool>: <result>` |
 | `desk_list_tasks` | read | `{}` → `[AgentTask]` (section 3); trigger tokens are never shown |
-| `desk_task_runs` | read | `{ taskId, limit? = 20 }` → `[AgentTaskRun]` |
+| `desk_task_runs` | read | `{ taskId, limit? = 20 (1 to 500) }` → `[AgentTaskRun]` |
 | `desk_list_mcp_servers` | read | `{ projectId? }` → `[McpServer]` (5.3), with config secrets masked |
-| `search_app_docs` | read | `{ query, limit? = 5 }` → `[{ doc, heading, text }]` |
+| `search_app_docs` | read | `{ query, limit? = 5 (1 to 20) }` → `[{ doc, heading, text }]` |
 | `desk_create_task` | always asks | a `POST /v1/tasks` body → `AgentTask` |
-| `desk_update_task` | always asks | `{ taskId, ...the fields of PUT /v1/tasks/{id} }` → `AgentTask` |
+| `desk_update_task` | always asks | `{ taskId, ...the fields of PATCH /v1/tasks/{id} }` → `AgentTask` |
 | `desk_run_task` | always asks | `{ taskId }` → `AgentTaskRun` |
 | `desk_pause_task` | always asks | `{ taskId, paused }` → `AgentTask` |
 | `desk_start_thread` | always asks | `NewThread` (section 2) → `Thread` |
@@ -343,6 +343,7 @@ The section holds no secrets: no tokens, no keys and no account ids.
 
 **App docs.** `docs/desktop.md`, `docs/desktop-host-api.md` and `docs/desktop-tools.md` are embedded in the host. `search_app_docs` splits
 them at their `##` and `###` headings and ranks the sections by the query's words: case-insensitive, with heading matches counting double.
+A word is a run of letters, digits and `_`, matched whole; one-letter words don't count. Sections that match nothing are left out.
 
 **The host as an MCP server.** `POST /v1/desk/mcp` is a streamable-HTTP MCP endpoint that takes the host's bearer token. It answers with
 JSON only; `GET` and `DELETE` get `405`.
@@ -356,9 +357,11 @@ JSON only; `GET` and `DELETE` get `405`.
   - the `desk` read tools, always;
   - the write tools, only while outside clients may change the app. The switch is `GET` and `PUT /v1/desk/settings/outside-clients`
     with `{ allowChanges: bool }`, off by default.
-- An outside client's writes don't ask, because there is no session to ask in. Turning the switch on is the consent.
+- An outside client's writes don't ask, because there is no session to ask in. Turning the switch on is the consent. While it is off, a
+  `tools/call` of a write tool answers a tool error (`isError: true`). The switch is kept in `<data>\outside-clients.json`.
+- A notification gets `202` with no body. A request with an `Origin` header that isn't a loopback address gets `403`.
 - `GET /v1/desk/mcp/connect` → `{ url, claudeCode, json }`: the endpoint URL, a `claude mcp add --transport http …` command line, and an
-  `mcpServers` JSON entry. The last two include the token and back the app's copy buttons.
+  `mcpServers` JSON entry as indented JSON text. The last two include the token and back the app's copy buttons.
 
 ### 5.3 MCP servers (`Tools/Mcp`)
 
