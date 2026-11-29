@@ -19,13 +19,17 @@ All JSON is camelCase. Times are Unix milliseconds (UTC). Every route needs `Aut
   - `--no-autostart`: don't write the HKCU Run entry.
   - `--exit-when-parent-exits <pid>`: used by tests.
 - **Address:** it listens only on `http://127.0.0.1:<port>`.
-- **One host per data folder:** a second start on a folder in use exits with code 2 and the message `Another PiSharp Desktop host is running on <dir>.`.
+- **One host per data folder:** a second start on a folder in use exits with code 2 and the message `Another PiSharp Desktop host is running on <dir>.` (on standard error). The lock is the Workbench's `webagent.lock`, so a Web Agent can't share the folder either. Bad arguments exit with code 1.
 - **Data folder:**
   - `device\`: the `DurableDeviceHost` data. Every session is a thread or a task run.
   - `keys\`, `webagent.db`, `credentials.json`: accounts, settings, spend and the custom providers. The Workbench services use `WebAgentOptions { DataDirectory = <data> }`.
+  - `desk.json`: the projects, and what each thread adds to its session (project, workspace, branches, worktree, access mode). Not a secret.
+  - `worktrees\`: the threads' (and task runs') git worktrees.
   - `host.json`: discovery, written after the server listens and deleted on a clean stop: `{ "url": "http://127.0.0.1:4795", "pid": 1234, "version": "1.7.0", "startedAt": 0, "dataDirectory": "..." }`.
-  - `token`: the bearer token, one line, readable by the current user only. The durable server's token file is reused if it has one.
+  - `token`: the bearer token, one line, readable by the current user only (a Windows ACL with only the user). A `device\token` left by `pisharp durable serve` is copied when the folder has none.
   - `logs\host-YYYYMMDD.log`.
+- **Autostart:** the HKCU Run value `PiSharp Desktop Host` runs `"<exe>" --data "<dir>"`. It is written at start unless `--no-autostart` or `--faux`; `status.autostart` is true when the value runs this host on this folder. Off Windows it is always off and turning it on is `400`. `PISHARP_DESKTOP_AUTOSTART_KEY` moves the key under HKCU (tests).
+- **`--faux`:** the faux models and catalog, and an offline credentials area that reads no environment (no environment accounts, no sign-in).
 - **Finding the host (the app):**
   1. Read `host.json` and `token`.
   2. Call `GET /healthz`.
@@ -65,6 +69,18 @@ The types:
   - `waiting` is true when an approval or question is open.
   - `taskRunId` is set when an Agent Task started the thread.
 - `Approval` = `{ id, sessionId, agentId, toolTaskId, callId, tool, arguments, createdAt, source: { kind: "thread" | "task-run", agentTaskId?, runId? } }`
+  - `id` is `<sessionId>.<toolTaskId>`.
+
+How the host answers (`PiSharp.Desktop.Host`):
+- Errors are the device API's `{ error: { code, message } }` with its codes and statuses (`invalid` 400, `unauthorized` 401, `not_found` 404, `conflict` 409, `too_large` 413).
+- `POST /v1/desk/projects` with a folder that already is a project returns that project.
+- `GET /v1/desk/threads` lists every session of the device, including ones made through `/v1` or by a task; `projectId` is null when none is known. `Thread` also carries `accessMode?`, the thread's own mode when it has one.
+- A thread without `model` gets Settings › Defaults' model, else the first model of the first connected provider. Its access mode replaces Settings › Tools' mode for that thread: `ask` asks before every writing call, `allowList` uses Settings › Tools' allow-list, `auto` asks nothing.
+- `worktree` threads get `<data>\worktrees\t-<id>` on a new `branch` (default `desk/t-<id>`) from `baseBranch` (default the project's current branch). Git runs with no hooks and no fsmonitor.
+- `DELETE /v1/desk/threads/{sessionId}` archives the session (as the Web Agent deletes a chat: it moves to `device\archive\`, nothing is deleted). `removeWorktree=true` also runs `git worktree remove --force`; the branch is kept.
+- `POST /v1/desk/approvals/{id}`: `404` when nothing waits under that id, `409` when it was already decided. `always` grants the exact call (the bash or powershell command as run, else the tool) to the thread until the host restarts.
+- `GET /v1/desk/models` leaves out models Settings › Models hides. A provider is `connected` when it needs no credentials or its active account is connected.
+- `POST /v1/desk/accounts/sign-in` is `400` with `--faux` (offline).
 
 Threads use the durable API for everything else: messages (`POST /v1/sessions/{s}/agents/{a}/messages`), the live transcript (`GET .../events` SSE, reduced with `PiSharp.Durable.Client`'s `AgentModel` and transcript items), abort, config (model, thinking), plan mode, questions (`/interactions`), compact and fork.
 
@@ -163,7 +179,7 @@ Changes are announced on the device change feed (`DeviceChangeKind.Tasks`) and o
 - `DurableDeviceHost`:
   - `Tasks()`, `CreateTaskAsync`, `UpdateTaskAsync`, `DeleteTaskAsync`, `RunTaskNowAsync`, `TriggerTaskAsync(id, reason, dedupeKey)`;
   - `TaskRuns(query)`, `TaskRun(id)`, `CancelTaskRunAsync`;
-  - `PreviewSchedule(schedule, count)`, `PauseAllTasks(bool)`;
+  - `PreviewSchedule(schedule, count)`, `PauseAllTasks(bool)`, and `TasksPaused` (bool, for the desktop host's `status.tasksPaused`);
   - `TaskRunForSession(sessionId)`, which returns the run or null.
 - `DurableDeviceOptions`:
   - `RunTasks` (default false);

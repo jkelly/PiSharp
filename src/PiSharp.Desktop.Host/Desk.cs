@@ -1,0 +1,455 @@
+// Decision 0019 (docs/desktop-host-api.md, sections 1 and 2): the host's desk: the durable device and what /v1/desk serves over it.
+//
+// The device is opened the way the Web Agent opens its own (Workbench DeviceHostService.CreateOptions): the durable default registry plus
+// web-approval with this host's one ApprovalBroker, reading Settings › Tools at every call, and no jobs or schedules; the device is named
+// "PiSharp Desktop". A session's stream metadata names its account: the account the thread bound at creation (ChatBindings, as a chat does),
+// or, once the thread's model moved to another provider, that provider's active account (AccountRouter sends nothing without one).
+//
+// A thread is a durable session. desk.json (DeskStore) adds its project, workspace, branches and access mode. A thread with an access mode
+// of its own is judged by that mode instead of Settings › Tools' (a WebApproval per-session override whose workspace root never exists, so
+// "ask" asks before every writing call, as Settings › Tools' Ask does; "allowList" uses Settings › Tools' allow-list; "auto" asks nothing).
+// Agent Tasks add their own overrides for task-run sessions through the DeskTasks seams. Deleting a thread archives its session (nothing is
+// deleted, as in the Web Agent) and, when asked, removes its worktree.
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
+using PiSharp.Durable;
+using PiSharp.Durable.Chord;
+using PiSharp.Durable.Hosting;
+using PiSharp.WebAgent.AgentCompare.Workspaces;
+using PiSharp.WebAgent.Chat;
+using PiSharp.WebAgent.Contracts;
+using PiSharp.WebAgent.Credentials;
+using PiSharp.WebAgent.CustomProviders;
+using PiSharp.WebAgent.Spend;
+
+namespace PiSharp.Desktop.Host;
+
+/// <summary>An error the desk API answers with <c>{error: {code, message}}</c>.</summary>
+internal sealed class DeskException(string code, string message) : Exception(message)
+{
+    public string Code { get; } = code;
+}
+
+/// <summary>The host's desk. A singleton.</summary>
+internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore store, Worktrees worktrees, ApprovalBroker broker,
+    ChatBindings bindings, ISettingsStore settings, IModelCatalog catalog, IAccountStore accounts, ISignInFlows signIns, Autostart autostart,
+    DeskEvents events, ILogger<Desk> log) : IAsyncDisposable
+{
+    /// <summary>The device's name.</summary>
+    public const string DeviceName = "PiSharp Desktop";
+
+    private readonly CancellationTokenSource stop = new();
+    private DurableDeviceHost? host;
+    private Task? watching;
+    private int disposed;
+
+    public HostArguments Arguments => arguments;
+    public DataFolder Folder => folder;
+    public DeskStore Store => store;
+    public Worktrees Worktrees => worktrees;
+    public ApprovalBroker Broker => broker;
+    public ISettingsStore Settings => settings;
+    public DeskEvents Events => events;
+    public ILogger Log => log;
+
+    /// <summary>When the host started (Unix ms).</summary>
+    public long StartedAt { get; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    /// <summary>The open device.</summary>
+    public DurableDeviceHost Host => Volatile.Read(ref host) ?? throw new InvalidOperationException("The durable device is not open.");
+
+    /// <summary>Where no thread's workspace is: a write is never "inside" it, so an override's Ask asks before every writing call.</summary>
+    public string NoWorkspaceRoot => Path.Join(folder.Root, "no-workspace");
+
+    /// <summary>Opens the device on <c>device\</c> with <paramref name="models"/>.</summary>
+    public async Task OpenAsync(IDurableModels models, CancellationToken cancellationToken)
+    {
+        var tools = settings.Get<ToolsSettings>();
+        var options = DeviceHostService.CreateOptions(folder.Device, tools.EffectiveWorkingDirectory, models, settings, bindings, broker,
+            (session, error) => log.LogWarning(error, "Durable session {Session}: {Message}", session ?? "-", error.Message)) with
+        {
+            DeviceName = DeviceName,
+            SessionStream = sessionId => SpendMetadata.Chat(StreamFields(sessionId), sessionId),
+        };
+        options = DeskTasks.ConfigureOptions(this, options);
+        var device = await DurableDeviceHost.OpenAsync(options, cancellationToken).ConfigureAwait(false);
+        Volatile.Write(ref host, device);
+        WebApproval.SetOverrides(broker, OverrideFor);
+        broker.Changed += _ => events.Signal(DeskEventKinds.Approvals, DeskEventKinds.Threads, DeskEventKinds.Status);
+        DeskTasks.AttachHost(this, device);
+        watching = WatchAsync(device, stop.Token);
+    }
+
+    private JsonObjectValue? StreamFields(string sessionId)
+    {
+        if (bindings.Get(sessionId) is not { } binding) return null;
+        var account = binding.AccountId;
+        var provider = Volatile.Read(ref host)?.Sessions.FirstOrDefault(session => session.Id == sessionId)?.Model?.Provider;
+        if (provider is not null && provider != binding.Provider)
+            account = CustomProviderJson.IsBuiltin(provider) ? accounts.Active(provider)?.Id : null;
+        return SessionStreamMetadata.Fields(("account", account), ("tier", binding.Tier));
+    }
+
+    private ApprovalOverride? OverrideFor(string sessionId)
+    {
+        if (DeskTasks.OverrideFor(this, sessionId) is { } task) return task;
+        if (store.Thread(sessionId)?.AccessMode is not { } mode) return null;
+        var cwd = Volatile.Read(ref host)?.Sessions.FirstOrDefault(session => session.Id == sessionId)?.Cwd ?? NoWorkspaceRoot;
+        return new ApprovalOverride(ParseMode(mode), NoWorkspaceRoot, cwd);
+    }
+
+    /// <summary>An access mode's approval mode.</summary>
+    public static ToolApprovalMode ParseMode(string mode) => mode switch
+    {
+        "ask" => ToolApprovalMode.Ask,
+        "allowList" => ToolApprovalMode.AllowList,
+        "auto" => ToolApprovalMode.Auto,
+        _ => throw new DeskException("invalid", $"accessMode must be ask, allowList or auto, not \"{mode}\"."),
+    };
+
+    private async Task WatchAsync(DurableDeviceHost device, CancellationToken token)
+    {
+        try
+        {
+            await foreach (var _ in device.WatchChangesAsync(TimeSpan.FromMilliseconds(250), token).ConfigureAwait(false))
+                events.Signal(DeskEventKinds.Threads, DeskEventKinds.Status);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { /* Stopped. */ }
+        catch (ObjectDisposedException) { /* Closed. */ }
+    }
+
+    // ─── Status ─────────────────────────────────────────────────────────────
+
+    public async Task<DeskStatus> StatusAsync(CancellationToken cancellationToken)
+    {
+        var running = 0;
+        foreach (var session in Host.Sessions.Where(session => session.IsAvailable))
+        {
+            try { if ((await session.AgentsAsync(cancellationToken).ConfigureAwait(false)).Any(agent => agent.Busy)) running++; }
+            catch (Exception error) when (error is DurableHostException or ObjectDisposedException or InvalidOperationException) { /* Closing. */ }
+        }
+        return new DeskStatus(DataFolder.Version, Environment.ProcessId, StartedAt, folder.Root, arguments.Faux, autostart.Enabled,
+            DeskTasks.IsPaused(this), running, broker.Pending().Count);
+    }
+
+    public bool SetAutostart(bool enabled)
+    {
+        var result = autostart.Set(enabled);
+        events.Signal(DeskEventKinds.Status);
+        return result;
+    }
+
+    // ─── Projects ───────────────────────────────────────────────────────────
+
+    public async Task<IReadOnlyList<DeskProject>> ProjectsAsync(CancellationToken cancellationToken)
+    {
+        var list = new List<DeskProject>();
+        foreach (var project in store.Projects()) list.Add(await ProjectAsync(project, cancellationToken).ConfigureAwait(false));
+        return list;
+    }
+
+    public async Task<DeskProject> AddProjectAsync(string? path, string? name, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(path)) throw new DeskException("invalid", "path is required.");
+        string full;
+        try { full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path.Trim())); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            throw new DeskException("invalid", $"\"{path}\" is not a folder path.");
+        }
+        if (!Path.IsPathFullyQualified(path.Trim())) throw new DeskException("invalid", "path must be a full path.");
+        if (!Directory.Exists(full)) throw new DeskException("invalid", $"The folder {full} does not exist.");
+        var project = store.AddProject(full, name, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        return await ProjectAsync(project, cancellationToken).ConfigureAwait(false);
+    }
+
+    public void RemoveProject(string id)
+    {
+        if (!store.RemoveProject(id)) throw new DeskException("not_found", $"No project {id}.");
+    }
+
+    private async Task<DeskProject> ProjectAsync(ProjectRecord project, CancellationToken cancellationToken)
+    {
+        var (isGit, branch) = Directory.Exists(project.Path) ? await worktrees.InspectAsync(project.Path, cancellationToken).ConfigureAwait(false) : (false, null);
+        return new DeskProject(project.Id, project.Name, project.Path, isGit, branch);
+    }
+
+    // ─── Threads ────────────────────────────────────────────────────────────
+
+    public async Task<IReadOnlyList<DeskThread>> ThreadsAsync(CancellationToken cancellationToken)
+    {
+        var list = new List<DeskThread>();
+        foreach (var session in Host.Sessions.OrderByDescending(session => session.CreatedAt))
+            list.Add(await ThreadAsync(session, cancellationToken).ConfigureAwait(false));
+        return list;
+    }
+
+    public async Task<DeskThread> ThreadAsync(HostedSession session, CancellationToken cancellationToken)
+    {
+        long main = 1;
+        var busy = false;
+        var waiting = broker.Pending(session.Id).Count > 0;
+        if (session.IsAvailable)
+        {
+            try
+            {
+                var agents = await session.AgentsAsync(cancellationToken).ConfigureAwait(false);
+                main = agents.Where(agent => agent.Kind == AgentKind.Root).Select(agent => agent.Id).DefaultIfEmpty(1).Min();
+                busy = agents.Any(agent => agent.Busy);
+                if (!waiting)
+                {
+                    foreach (var agent in agents)
+                    {
+                        if ((await session.PendingInteractionsAsync(agent.Id, cancellationToken).ConfigureAwait(false)).Count == 0) continue;
+                        waiting = true;
+                        break;
+                    }
+                }
+            }
+            catch (Exception error) when (error is DurableHostException or ObjectDisposedException or InvalidOperationException) { /* Closing. */ }
+        }
+        var record = store.Thread(session.Id);
+        var link = DeskTasks.LinkOf(this, session.Id);
+        return new DeskThread(session.Id, main, record?.ProjectId ?? link?.ProjectId, session.Name, session.Cwd, record?.Workspace ?? DeskWorkspace.InPlace,
+            record?.Branch, record?.WorktreePath, record?.BaseBranch, session.CreatedAt.ToUnixTimeMilliseconds(), busy, waiting, link?.RunId,
+            link?.AgentTaskId, session.Model is { } model ? new DeskModelRef(model.Provider, model.ModelId) : null)
+        { AccessMode = record?.AccessMode };
+    }
+
+    public async Task<DeskThread> CreateThreadAsync(NewThread request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var project = request.ProjectId is { Length: > 0 } projectId ? store.Project(projectId) ?? throw new DeskException("not_found", $"No project {projectId}.")
+            : throw new DeskException("invalid", "projectId is required.");
+        if (!Directory.Exists(project.Path)) throw new DeskException("invalid", $"The project folder {project.Path} no longer exists.");
+        var workspace = request.Workspace ?? DeskWorkspace.InPlace;
+        if (workspace is not (DeskWorkspace.InPlace or DeskWorkspace.Worktree)) throw new DeskException("invalid", "workspace must be in-place or worktree.");
+        if (request.AccessMode is { } access) ParseMode(access);
+        var model = request.Model is { } chosen ? new ModelRef(chosen.Provider, chosen.ModelId)
+            : DefaultModel() is { } fallback ? new ModelRef(fallback.Provider, fallback.ModelId)
+            : throw new DeskException("invalid", "Choose a model: no provider is connected.");
+        var thinking = request.ThinkingLevel ?? settings.Get<DefaultsSettings>().Thinking;
+        if (catalog.FindModel(model.Provider, model.ModelId) is { } listed && thinking is not null && !listed.ThinkingLevels.Contains(thinking, StringComparer.Ordinal))
+            thinking = listed.Reasoning ? listed.ThinkingLevels[^1] : "off";
+        if (thinking is null && catalog.FindModel(model.Provider, model.ModelId) is { Reasoning: false }) thinking = "off";
+
+        WorktreeInfo? worktree = null;
+        var cwd = project.Path;
+        if (workspace == DeskWorkspace.Worktree)
+        {
+            try
+            {
+                worktree = await worktrees.AddAsync(project.Path, "t-" + Guid.NewGuid().ToString("N")[..10], request.Branch, request.BaseBranch, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (WorkspaceException error)
+            {
+                throw new DeskException(error.Code switch
+                {
+                    WorkspaceException.Exists => "conflict",
+                    WorkspaceException.GitMissing => "unavailable",
+                    WorkspaceException.GitFailed or WorkspaceException.GitTimeout => "internal",
+                    _ => "invalid",
+                }, error.Message);
+            }
+            cwd = worktree.Path;
+        }
+
+        HostedSession session;
+        try
+        {
+            session = await Host.CreateSessionAsync(new SessionCreateRequest { Cwd = cwd, Name = request.Name, Model = model, ThinkingLevel = thinking },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            if (worktree is not null) await RemoveWorktreeQuietlyAsync(project.Path, worktree.Path).ConfigureAwait(false);
+            throw;
+        }
+        store.SetThread(session.Id, new ThreadRecord
+        {
+            ProjectId = project.Id,
+            Workspace = workspace,
+            Branch = worktree?.Branch,
+            BaseBranch = worktree?.BaseBranch,
+            WorktreePath = worktree?.Path,
+            AccessMode = request.AccessMode,
+        });
+        var now = bindings.Now();
+        var account = CustomProviderJson.IsBuiltin(model.Provider) ? accounts.Active(model.Provider)?.Id : null;
+        bindings.Add(new ChatBinding(session.Id, session.Name, model.Provider, model.ModelId, account, thinking ?? "low", null, 1, now, now, null, null));
+        var thread = await ThreadAsync(session, cancellationToken).ConfigureAwait(false);
+        if (request.PlanMode == true) await session.SetPlanModeAsync(thread.AgentId, true, cancellationToken).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(request.FirstMessage))
+            await session.SendAsync(thread.AgentId, new SendRequest(request.FirstMessage, "desk-first:" + session.Id), cancellationToken).ConfigureAwait(false);
+        events.Signal(DeskEventKinds.Threads, DeskEventKinds.Status);
+        return await ThreadAsync(session, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<DeskThread> RenameThreadAsync(string sessionId, string? name, CancellationToken cancellationToken)
+    {
+        var session = await Host.RenameSessionAsync(sessionId, name, cancellationToken).ConfigureAwait(false);
+        if (bindings.Get(session.Id) is not null) bindings.Update(session.Id, binding => binding with { Title = session.Name, Updated = bindings.Now() });
+        events.Signal(DeskEventKinds.Threads);
+        return await ThreadAsync(session, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task DeleteThreadAsync(string sessionId, bool removeWorktree, CancellationToken cancellationToken)
+    {
+        var session = Host.ResolveSession(sessionId);
+        var record = store.Thread(session.Id);
+        await Host.ArchiveSessionAsync(session.Id, cancellationToken).ConfigureAwait(false);
+        broker.Forget(session.Id, notify: true);
+        if (bindings.Get(session.Id) is not null) bindings.Update(session.Id, binding => binding with { Archived = bindings.Now() });
+        if (removeWorktree && record?.WorktreePath is { } path)
+        {
+            var project = record.ProjectId is { } id ? store.Project(id)?.Path : null;
+            await RemoveWorktreeQuietlyAsync(project ?? worktrees.Root, path).ConfigureAwait(false);
+        }
+        store.RemoveThread(session.Id);
+        events.Signal(DeskEventKinds.Threads, DeskEventKinds.Status);
+    }
+
+    private async Task RemoveWorktreeQuietlyAsync(string project, string path)
+    {
+        try { await worktrees.RemoveAsync(project, path, CancellationToken.None).ConfigureAwait(false); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or WorkspaceException)
+        {
+            log.LogWarning(error, "The worktree {Path} could not be removed.", path);
+        }
+    }
+
+    // ─── Approvals ──────────────────────────────────────────────────────────
+
+    public IReadOnlyList<DeskApproval> Approvals() => [.. broker.Pending().Select(ToApproval)];
+
+    private DeskApproval ToApproval(PendingApproval pending)
+    {
+        var request = pending.Request;
+        var source = DeskTasks.LinkOf(this, request.SessionId) is { } link ? new DeskApprovalSource("task-run", link.AgentTaskId, link.RunId) : DeskApprovalSource.Thread;
+        return new DeskApproval($"{request.SessionId}.{request.TaskId}", request.SessionId, request.AgentId, request.TaskId, request.CallId, request.Tool,
+            (JsonObject)request.Arguments.DeepClone(), pending.Since.ToUnixTimeMilliseconds(), source);
+    }
+
+    public async Task AnswerApprovalAsync(string id, string? choice, string? reason, CancellationToken cancellationToken)
+    {
+        var dot = id.LastIndexOf('.');
+        if (dot <= 0 || !long.TryParse(id[(dot + 1)..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var taskId))
+            throw new DeskException("not_found", $"No approval {id}.");
+        var sessionId = id[..dot];
+        var decision = choice switch
+        {
+            "allow-once" => new ApprovalDecision(ApprovalChoice.AllowOnce),
+            "always" => new ApprovalDecision(ApprovalChoice.AllowChat),
+            "deny" => new ApprovalDecision(ApprovalChoice.Deny, reason),
+            _ => throw new DeskException("invalid", "choice must be allow-once, always or deny."),
+        };
+        var outcome = await broker.DecideAsync(sessionId, taskId, decision, cancellationToken).ConfigureAwait(false);
+        switch (outcome.Status)
+        {
+            case ApprovalOutcomeStatus.NotPending: throw new DeskException("not_found", $"No approval {id} is waiting.");
+            case ApprovalOutcomeStatus.AlreadyDecided: throw new DeskException("conflict", $"Approval {id} was already decided ({outcome.Decision?.Name}).");
+        }
+        if (decision.Choice == ApprovalChoice.AllowChat && outcome.Request is { } request)
+        {
+            var rules = ToolAllowList.RulesFor(request.Tool, request.Arguments);
+            if (!DeskTasks.GrantForTask(this, sessionId, rules)) await broker.GrantAsync(sessionId, rules, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    // ─── Models, tools, accounts ────────────────────────────────────────────
+
+    public DeskModels Models()
+    {
+        var hidden = settings.Get<ModelsSettings>();
+        var providers = catalog.Providers.Select(provider => new DeskProvider(provider.Id, provider.DisplayName, provider.LogoKey, Connected(provider),
+            [.. catalog.Models(provider.Id).Where(model => !hidden.IsHidden(provider.Id, model.Id)).Select(model =>
+                new DeskModel(model.Id, model.Name, model.Reasoning, model.ContextWindow, model.Cost?.Input, model.Cost?.Output))])).ToList();
+        return new DeskModels(providers, DefaultModel());
+    }
+
+    private bool Connected(CatalogProvider provider) =>
+        provider.AuthKinds.Count == 0 || provider.AuthKinds.Contains(ProviderAuthKind.None) || accounts.Active(provider.Id) is { Status: AccountStatus.Connected };
+
+    /// <summary>Settings › Defaults' model when it is listed, else the first model of the first connected provider, else null.</summary>
+    public DeskModelRef? DefaultModel()
+    {
+        var defaults = settings.Get<DefaultsSettings>();
+        if (defaults is { Provider: { } provider, Model: { } model } && catalog.FindModel(provider, model) is not null) return new DeskModelRef(provider, model);
+        foreach (var candidate in catalog.Providers.Where(Connected))
+            if (catalog.Models(candidate.Id).FirstOrDefault() is { } first) return new DeskModelRef(candidate.Id, first.Id);
+        return null;
+    }
+
+    public IReadOnlyList<DeskAccount> Accounts() => [.. accounts.List().Select(ToAccount)];
+
+    public static DeskAccount ToAccount(AccountInfo account) => new(account.Id, account.Provider, account.Label,
+        account.Kind switch
+        {
+            AccountKind.ApiKey => "apiKey",
+            AccountKind.OAuth => "oauth",
+            AccountKind.Environment => "environment",
+            _ => "ambient",
+        },
+        account.Status switch
+        {
+            AccountStatus.Connected => "connected",
+            AccountStatus.Expired => "expired",
+            _ => "unavailable",
+        },
+        string.IsNullOrEmpty(account.Hint) ? null : account.Hint,
+        account.Details.TryGetValue("plan", out var plan) && plan.Length > 0 ? plan : null);
+
+    public async Task<DeskAccount> AddApiKeyAsync(string? provider, string? key, string? label, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(provider)) throw new DeskException("invalid", "provider is required.");
+        if (string.IsNullOrWhiteSpace(key)) throw new DeskException("invalid", "key is required.");
+        var added = await accounts.AddApiKeyAsync(new ApiKeyAccountRequest(provider.Trim(), key) { Label = label }, cancellationToken).ConfigureAwait(false);
+        return ToAccount(added.Account);
+    }
+
+    public async Task RemoveAccountAsync(string id, CancellationToken cancellationToken)
+    {
+        try { await accounts.RemoveAsync(id, cancellationToken).ConfigureAwait(false); }
+        catch (KeyNotFoundException) { throw new DeskException("not_found", $"No account {id}."); }
+    }
+
+    public async Task<DeskSignInStarted> StartSignInAsync(string? provider, string? method, CancellationToken cancellationToken)
+    {
+        var how = method switch
+        {
+            "browser" => SignInMethod.Browser,
+            "deviceCode" => SignInMethod.DeviceCode,
+            _ => throw new DeskException("invalid", "method must be browser or deviceCode."),
+        };
+        var status = await signIns.StartAsync(new SignInRequest(provider ?? "", how), cancellationToken).ConfigureAwait(false);
+        return new DeskSignInStarted(status.FlowId, status.AuthorizeUrl, status.UserCode, status.VerificationUrl);
+    }
+
+    public DeskSignInState SignInStatusOf(string flowId)
+    {
+        var status = signIns.Get(flowId) ?? throw new DeskException("not_found", $"No sign-in {flowId}.");
+        return status.State switch
+        {
+            PiSharp.WebAgent.Credentials.SignInState.Succeeded => new DeskSignInState("done", null, status.AccountId ?? status.Account?.Id),
+            PiSharp.WebAgent.Credentials.SignInState.Failed or PiSharp.WebAgent.Credentials.SignInState.Cancelled => new DeskSignInState("failed", status.Message ?? "The sign-in did not finish.", null),
+            _ => new DeskSignInState("pending", null, null),
+        };
+    }
+
+    // ─── Lifetime ───────────────────────────────────────────────────────────
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        await stop.CancelAsync().ConfigureAwait(false);
+        if (watching is { } loop)
+        {
+            try { await loop.ConfigureAwait(false); }
+            catch (OperationCanceledException) { /* Stopped. */ }
+        }
+        WebApproval.SetOverrides(broker, null);
+        if (Interlocked.Exchange(ref host, null) is { } device) await device.DisposeAsync().ConfigureAwait(false);
+        stop.Dispose();
+    }
+}

@@ -1,0 +1,85 @@
+// Decision 0019 (docs/desktop-host-api.md, section 1): the host's command line. --data <dir> (default PISHARP_DESKTOP_DATA, else
+// %LOCALAPPDATA%\PiSharpDesktop), --port <n> (default 4795; 0 picks a free port), --faux (faux models only, no provider code),
+// --no-autostart (don't write the HKCU Run entry) and --exit-when-parent-exits <pid> (tests). Anything else is refused, so a typo never
+// starts a host on the wrong folder or port.
+using System.Globalization;
+
+namespace PiSharp.Desktop.Host;
+
+/// <summary>The host's arguments.</summary>
+internal sealed record HostArguments
+{
+    /// <summary>The environment variable that moves the data folder.</summary>
+    public const string DataEnvironmentVariable = "PISHARP_DESKTOP_DATA";
+
+    /// <summary>The folder name under %LOCALAPPDATA% when nothing moves it.</summary>
+    public const string DefaultFolderName = "PiSharpDesktop";
+
+    /// <summary>The default port.</summary>
+    public const int DefaultPort = 4795;
+
+    /// <summary>The data folder, an absolute path.</summary>
+    public required string DataDirectory { get; init; }
+
+    /// <summary>The port; 0 picks a free one.</summary>
+    public int Port { get; init; } = DefaultPort;
+
+    /// <summary>Faux models only.</summary>
+    public bool Faux { get; init; }
+
+    /// <summary>Don't write the HKCU Run entry at start.</summary>
+    public bool NoAutostart { get; init; }
+
+    /// <summary>Stop when this process exits.</summary>
+    public int? ParentProcessId { get; init; }
+
+    /// <summary>The usage line.</summary>
+    public const string Usage = "Usage: PiSharp.Desktop.Host [--data <dir>] [--port <n>] [--faux] [--no-autostart] [--exit-when-parent-exits <pid>]";
+
+    /// <summary>Reads <paramref name="args"/>.</summary>
+    /// <exception cref="ArgumentException">An unknown argument or a missing or bad value.</exception>
+    public static HostArguments Parse(IReadOnlyList<string> args, Func<string, string?>? environment = null, string? localApplicationData = null)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        string? data = null;
+        var port = DefaultPort;
+        var faux = false;
+        var noAutostart = false;
+        int? parent = null;
+        for (var index = 0; index < args.Count; index++)
+        {
+            var arg = args[index];
+            string Value() => index + 1 < args.Count && !args[index + 1].StartsWith("--", StringComparison.Ordinal)
+                ? args[++index] : throw new ArgumentException($"{arg} needs a value. {Usage}");
+            switch (arg)
+            {
+                case "--data": data = Value(); break;
+                case "--port":
+                    var text = Value();
+                    port = int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number is >= 0 and <= 65535
+                        ? number : throw new ArgumentException($"--port takes 0 to 65535, not {text}.");
+                    break;
+                case "--faux": faux = true; break;
+                case "--no-autostart": noAutostart = true; break;
+                case "--exit-when-parent-exits":
+                    var pid = Value();
+                    parent = int.TryParse(pid, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
+                        ? id : throw new ArgumentException($"--exit-when-parent-exits takes a process id, not {pid}.");
+                    break;
+                default: throw new ArgumentException($"Unknown argument {arg}. {Usage}");
+            }
+        }
+        environment ??= Environment.GetEnvironmentVariable;
+        var chosen = !string.IsNullOrWhiteSpace(data) ? data.Trim()
+            : environment(DataEnvironmentVariable) is { Length: > 0 } fromEnvironment && !string.IsNullOrWhiteSpace(fromEnvironment) ? fromEnvironment.Trim()
+            : Path.Join(localApplicationData ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), DefaultFolderName);
+        return new HostArguments
+        {
+            DataDirectory = Path.GetFullPath(chosen),
+            Port = port,
+            Faux = faux,
+            NoAutostart = noAutostart,
+            ParentProcessId = parent,
+        };
+    }
+}

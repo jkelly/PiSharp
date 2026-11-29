@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Decision 0019 (PiSharp Desktop, phase P3): the per-user background host of PiSharp Desktop. One process per data folder
+       (%LOCALAPPDATA%\PiSharpDesktop by default) hosts a DurableDeviceHost (device\) with the Workbench services (accounts, routing, custom
+       providers, settings, tool approvals), and serves the durable device /v1 API and the /v1/desk routes on 127.0.0.1 with one bearer token.
+       The contract is docs/desktop-host-api.md (sections 1 and 2). It has no window; the WPF app (PiSharp.Desktop) is its client. Not packed. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <NoWarn>$(NoWarn);PISHARP_DURABLE001</NoWarn>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Kestrel, Data Protection, logging and DI come from the ASP.NET Core shared framework, as in the Web Agent and the Workbench. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Agent Tasks wiring (contract section 3, "Hosting API"): enabled when Agent Tasks merge into PiSharp.Durable.Hosting. -->
+    <Compile Remove="Tasks/TaskWiring.cs" />
+    <None Include="Tasks/TaskWiring.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../PiSharp.Durable.Hosting/PiSharp.Durable.Hosting.csproj" />
+    <ProjectReference Include="../PiSharp.Durable.Server/PiSharp.Durable.Server.csproj" />
+    <ProjectReference Include="../PiSharp.Durable.Client/PiSharp.Durable.Client.csproj" />
+    <ProjectReference Include="../PiSharp.ModelRuntime/PiSharp.ModelRuntime.csproj" />
+    <ProjectReference Include="../PiSharp.Agents.Workbench/PiSharp.Agents.Workbench.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- webagent.db, with the Workbench's (and PiSharp.Durable.Sqlite's) exact pins (decision 0005). -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="$(PiSharpSqliteVersion)" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="$(PiSharpSqlitePclRawVersion)" />
+    <PackageReference Include="SQLitePCLRaw.core" Version="$(PiSharpSqlitePclRawVersion)" />
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="$(PiSharpSqlitePclRawVersion)" />
+    <PackageReference Include="SQLitePCLRaw.provider.e_sqlite3" Version="$(PiSharpSqlitePclRawVersion)" />
+  </ItemGroup>
+</Project>
