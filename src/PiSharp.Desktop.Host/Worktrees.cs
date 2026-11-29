@@ -1,7 +1,8 @@
 // Decision 0019: a thread (or a task run) in "worktree" mode works in its own git worktree under <data>\worktrees\<name>, on a new branch made
 // from its base branch (default the project's current HEAD). Git runs through the Workbench's GitCommand, so no shell interprets a path, the
 // user's GIT_DIR family is cleared, prompts are off, and none of the repository's hooks or fsmonitor commands run. A failed add leaves no
-// folder behind. Removing a worktree (DELETE ...?removeWorktree=true) runs `git worktree remove --force`; the branch is kept.
+// folder behind. Removing a worktree (DELETE ...?removeWorktree=true) runs `git worktree remove --force`; the branch is kept. A task run's
+// changes (its files and diff) are read with `git diff <start>` and `git ls-files --others` (nothing is staged or written).
 using System.Text.RegularExpressions;
 using PiSharp.WebAgent.AgentCompare.Workspaces;
 
@@ -97,6 +98,67 @@ internal sealed partial class Worktrees(string root)
         {
             Directory.Delete(path, recursive: true);
             await git.RunAsync(where, ["worktree", "prune"], cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The commit <paramref name="reference"/> (default HEAD) names in <paramref name="folder"/>, or null when it is not a git work tree
+    /// or has no such commit.</summary>
+    public async Task<string?> CommitAsync(string folder, string reference = "HEAD", CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var head = await git.RunAsync(folder, ["rev-parse", "--verify", "--quiet", reference + "^{commit}"], cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            return head.Ok && head.Line.Length > 0 ? head.Line : null;
+        }
+        catch (WorkspaceException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>What <paramref name="folder"/> changed since commit <paramref name="start"/>: the paths that differ (committed or not, deleted
+    /// ones too) and untracked files, and the diff (git's diff of the tracked files, then each untracked text file as a new file), cut to
+    /// <paramref name="maxDiff"/> characters. Null when the folder is not a git work tree.</summary>
+    public async Task<(IReadOnlyList<string> Files, string Diff)?> ChangesAsync(string folder, string start, int maxDiff = 100_000,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var names = await git.RunAsync(folder, ["diff", "--name-only", "--no-renames", "-z", start, "--"], cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            if (!names.Ok) return null;
+            var untracked = await git.RunAsync(folder, ["ls-files", "--others", "--exclude-standard", "-z"], cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            var added = untracked.Ok ? untracked.Text.Split('\0', StringSplitOptions.RemoveEmptyEntries) : [];
+            var files = names.Text.Split('\0', StringSplitOptions.RemoveEmptyEntries).Concat(added).Distinct(StringComparer.Ordinal).ToList();
+            var diff = await git.RunAsync(folder, ["diff", "--no-color", "--no-ext-diff", "--no-renames", start, "--"], cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            var text = new System.Text.StringBuilder(diff.Ok ? diff.Text : "");
+            foreach (var file in added)
+            {
+                if (text.Length >= maxDiff) break;
+                var path = Path.Join(folder, file);
+                string content;
+                try
+                {
+                    if (new FileInfo(path).Length > maxDiff) continue;
+                    content = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { continue; }
+                if (content.Contains('\0', StringComparison.Ordinal)) continue;
+                var lines = content.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+                if (lines.Length > 0 && lines[^1].Length == 0) lines = lines[..^1];
+                text.Append("diff --git a/").Append(file).Append(" b/").Append(file).Append("\nnew file mode 100644\n--- /dev/null\n+++ b/").Append(file)
+                    .Append("\n@@ -0,0 +1,").Append(lines.Length).Append(" @@\n");
+                foreach (var line in lines) text.Append('+').Append(line).Append('\n');
+            }
+            var all = text.ToString();
+            return (files, all.Length > maxDiff ? all[..maxDiff] : all);
+        }
+        catch (WorkspaceException)
+        {
+            return null;
         }
     }
 

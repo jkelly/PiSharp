@@ -275,7 +275,7 @@ public sealed record AgentTaskDefinition
     public string Missed { get; init; } = "run-once";
     /// <summary>A run is aborted and failed after this many minutes; null is no limit.</summary>
     public int? TimeoutMinutes { get; init; } = 60;
-    /// <summary>A cost cap per run in US dollars, or null. Stored; the host's spend guard enforces it.</summary>
+    /// <summary>A cost cap per run in US dollars, or null. Stored; the host enforces it (for example through <see cref="DurableDeviceOptions.TaskRunStop"/>).</summary>
     public double? BudgetUsd { get; init; }
     /// <summary>The next time its schedule fires (Unix milliseconds), or null.</summary>
     public long? NextAt { get; init; }

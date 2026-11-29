@@ -86,7 +86,12 @@ internal static class DeskRoutes
         group.MapPatch("/threads/{sessionId}", async (HttpContext http, string sessionId) =>
         {
             var body = await BodyAsync(http).ConfigureAwait(false);
-            if (String(body, "name") is { } name) return Json(await desk.RenameThreadAsync(sessionId, name, http.RequestAborted).ConfigureAwait(false));
+            var name = String(body, "name");
+            // accessMode: "ask" | "allowList" | "auto", or null for Settings › Tools; checked before anything changes.
+            var access = body.ContainsKey("accessMode") ? (true, String(body, "accessMode")) : (false, null);
+            if (access.Item2 is { } mode) Desk.ParseMode(mode);
+            if (name is not null) await desk.RenameThreadAsync(sessionId, name, http.RequestAborted).ConfigureAwait(false);
+            if (access.Item1) return Json(await desk.SetAccessModeAsync(sessionId, access.Item2, http.RequestAborted).ConfigureAwait(false));
             return Json(await desk.ThreadAsync(desk.Host.ResolveSession(sessionId), http.RequestAborted).ConfigureAwait(false));
         });
         group.MapDelete("/threads/{sessionId}", async (HttpContext http, string sessionId) =>

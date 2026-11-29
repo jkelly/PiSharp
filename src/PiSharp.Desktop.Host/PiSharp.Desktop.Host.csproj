@@ -13,11 +13,6 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Agent Tasks wiring (contract section 3, "Hosting API"): enabled when Agent Tasks merge into PiSharp.Durable.Hosting. -->
-    <Compile Remove="Tasks/TaskWiring.cs" />
-    <None Include="Tasks/TaskWiring.cs" />
-  </ItemGroup>
-  <ItemGroup>
     <ProjectReference Include="../PiSharp.Durable.Hosting/PiSharp.Durable.Hosting.csproj" />
     <ProjectReference Include="../PiSharp.Durable.Server/PiSharp.Durable.Server.csproj" />
     <ProjectReference Include="../PiSharp.Durable.Client/PiSharp.Durable.Client.csproj" />

@@ -275,6 +275,38 @@ internal static partial class Program
             await WaitUntilAsync(async () => !(await session.AgentsAsync()).Single(agent => agent.Id == 1).Busy, "the run's agent is stopped");
         });
 
+        yield return Case("tasks.host-stop-and-cost", async () =>
+        {
+            var time = new TaskClock();
+            var gate = new TestGate();
+            var stop = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+            var setup = new DeviceSetup
+            {
+                Time = time,
+                Registry = RegistryWith(gate),
+                Configure = options => options with
+                {
+                    TaskRunStop = run => stop.TryGetValue(run.Id, out var why) ? why : null,
+                    TaskRunCost = run => run.Reason.Kind == "manual" ? 0.25 : null,
+                },
+            };
+            await using var device = await TestDevice.OpenAsync("task-host-stop", setup);
+            var task = await device.Host.CreateTaskAsync(PromptTask(device, "Stopped", "tool: hang {}"));
+            var run = await device.Host.RunTaskNowAsync(task.Id);
+            await device.Host.TickTasksAsync();
+            await gate.Started.Task.WaitAsync(Answer);
+            await device.Host.TickTasksAsync();
+            Equal(AgentTaskRunStatus.Running, device.Host.TaskRun(run.Id)!.Status, "running while the host lets it");
+            stop[run.Id] = "budget reached";
+            await device.Host.TickTasksAsync();
+            var ended = device.Host.TaskRun(run.Id)!;
+            Equal(AgentTaskRunStatus.Failed, ended.Status, "the host stops the run");
+            Equal("budget reached", ended.Error, "with its reason");
+            Equal(0.25, ended.CostUsd, "the host's cost is recorded");
+            var session = device.Host.ResolveSession(ended.SessionId!);
+            await WaitUntilAsync(async () => !(await session.AgentsAsync()).Single(agent => agent.Id == 1).Busy, "the run's agent is stopped");
+        });
+
         yield return Case("tasks.file-change-debounces-and-catches-up-after-restart", async () =>
         {
             var time = new TaskClock();

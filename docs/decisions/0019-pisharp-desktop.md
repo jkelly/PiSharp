@@ -57,6 +57,15 @@ The owner chose (2026-11-28):
        it saw, so a change made while the device was off fires on start. Git-commit triggers read loose refs and packed-refs, with
        `git rev-parse` as the fallback.
      - The host enforces the approval policy and the budget cap; Hosting stores and exposes them.
+   - Wired into the desktop host (`PiSharp.Desktop.Host/Tasks/TaskWiring.cs`):
+     - The host runs tasks. It makes worktree-per-run and reuse-worktree workspaces, reads each run's files and diff from git, and reports
+       a run whose approval waits in its broker as `waiting`.
+     - The task's approval policy becomes the run session's `WebApproval` override while the run is active. Its approvals have source
+       `task-run`, and "always" adds the approved call to the task's allow list.
+     - The budget cap is a small decorator over the host's models, not the Workbench Spend Guard, whose ledger and approvals the host
+       doesn't register. It counts each run's usage cost (in memory, from the host's start), refuses further requests at the cap, and
+       stops the run through the new `DurableDeviceOptions.TaskRunStop` hook with error `budget reached`. The new `TaskRunCost` hook
+       records each run's `costUsd`.
 
 4. **Packaging, CI and docs (P9).**
    - `tools/desktop/publish-desktop.ps1` publishes the app and the host self-contained for `win-x64` into one folder, because the app
@@ -80,4 +89,7 @@ The owner chose (2026-11-28):
 - A signed installer (MSIX or MSI), a Windows ARM64 build and auto-update. The zip is unsigned and released nowhere.
 - Proof that the CI job's UI and smoke steps pass on a hosted runner. Locally, on Windows 11 with WebView2 present, the published app
   and host ran together.
+- Agent Tasks in the host: a run's spend and its start commit are kept in memory only. After a host restart a resumed run's budget
+  counts from zero, and its diff is taken against the base branch (worktree-per-run) or HEAD. Task-run budgets don't go through the Spend
+  Guard's ledger, so they don't show on the Web Agent's spend pages.
 - Renaming the moved namespaces to `PiSharp.Agents.Workbench.*`.
