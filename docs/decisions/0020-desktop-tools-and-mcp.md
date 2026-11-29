@@ -1,6 +1,6 @@
 # PiSharp Desktop tools: the app itself, MCP servers, skills and script tools
 
-Status: asked for by the project owner on 2026-11-29 ("I want the desktop app aware of itself and the ability to add MCP Servers and other tools"), built on branch `feature/desktop`. Local commits only, not pushed or merged. The contract is [docs/desktop-host-api.md](../desktop-host-api.md), section 5.
+Status: asked for by the project owner on 2026-11-29 ("I want the desktop app aware of itself and the ability to add MCP Servers and other tools"), built on branch `feature/desktop` on 2026-11-29 (local commits only, not pushed or merged). Every suite passes. A real model (Claude Haiku through the host API) used an MCP tool, a skill, a script tool, the docs search and `desk_create_task`, and each change waited for approval in auto mode. The contract is [docs/desktop-host-api.md](../desktop-host-api.md), section 5.
 
 ## Context
 
