@@ -61,7 +61,8 @@ internal static partial class Program
     private static Task<int> StartTui(IOpenDurable durable, VirtualTerminal terminal, string agentDir)
     {
         Themes.Environment = _ => null;
-        return Task.Run(() => DurableTui.RunAsync(durable, new DurableTuiOptions(loop => new ProcessTerminal(loop, terminal, _ => null), agentDir),
+        return Task.Run(() => DurableTui.RunAsync(durable, new DurableTuiOptions(loop => new ProcessTerminal(loop, terminal, _ => null), agentDir,
+            (_, _) => Task.FromResult<string?>(null)),
             CancellationToken.None));
     }
 
