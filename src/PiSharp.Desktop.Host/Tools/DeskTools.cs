@@ -5,6 +5,7 @@
 // Order: Open runs before the device opens; Install runs for every session's registry as the session opens (after the default registry
 // and web-approval); Attach runs once the device is open; Map maps the area's routes under /v1/desk; Close runs as the desk closes, before
 // the device closes. Policy answers a tool call's approval policy (WebApproval.SetPolicy): AlwaysAsk from any area wins over Allow.
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Routing;
 using PiSharp.Durable;
 using PiSharp.Durable.Hosting;
@@ -38,6 +39,35 @@ internal static partial class DeskTools
     static partial void PolicySkills(Desk desk, string sessionId, string tool, ref ToolCallPolicy? policy);
     static partial void MapSkills(Desk desk, RouteGroupBuilder group);
     static partial void CloseSkills(Desk desk, ref Task? closing);
+
+    // ─── Bridges between areas ──────────────────────────────────────────────
+    // Tools/Mcp implements McpOperation for Tools/Self's desk_*_mcp_server tools and desk-context:
+    //   "list"     { projectId? }                              → [McpServer]
+    //   "add"      { name, scope, projectId?, config }         → McpServer
+    //   "update"   { name, projectId?, enabled?, config? }     → McpServer
+    //   "remove"   { name, projectId? }                        → { removed: true }
+    //   "session"  { sessionId }                               → [string] (the names of the servers that session uses)
+    // Tools/Skills implements SkillsOperation for desk-context:
+    //   "session"  { sessionId }                               → { skills: [string], scriptTools: [string] }
+    // Failures throw DeskException (code and message as the routes answer).
+    static partial void McpOperation(Desk desk, string operation, JsonObject arguments, CancellationToken token, ref Task<JsonNode?>? result);
+    static partial void SkillsOperation(Desk desk, string operation, JsonObject arguments, CancellationToken token, ref Task<JsonNode?>? result);
+
+    /// <summary>An operation of Tools/Mcp; <c>unavailable</c> without it.</summary>
+    public static Task<JsonNode?> McpAsync(Desk desk, string operation, JsonObject arguments, CancellationToken token)
+    {
+        Task<JsonNode?>? result = null;
+        McpOperation(desk, operation, arguments, token, ref result);
+        return result ?? Task.FromException<JsonNode?>(new DeskException("unavailable", "MCP servers are not part of this host."));
+    }
+
+    /// <summary>An operation of Tools/Skills; <c>unavailable</c> without it.</summary>
+    public static Task<JsonNode?> SkillsAsync(Desk desk, string operation, JsonObject arguments, CancellationToken token)
+    {
+        Task<JsonNode?>? result = null;
+        SkillsOperation(desk, operation, arguments, token, ref result);
+        return result ?? Task.FromException<JsonNode?>(new DeskException("unavailable", "Skills and script tools are not part of this host."));
+    }
 
     public static void Open(Desk desk)
     {
