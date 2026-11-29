@@ -11,8 +11,11 @@ internal static partial class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        // --skip-ui (or PISHARP_PANELS_SKIP_UI=1) leaves out the "ui." cases, which need a desktop session and the WebView2 runtime.
+        var skipUi = args.Contains("--skip-ui") || Environment.GetEnvironmentVariable("PISHARP_PANELS_SKIP_UI") == "1";
+        args = [.. args.Where(arg => arg != "--skip-ui")];
         if (args.Length != 0 && (args.Length != 2 || args[0] is not ("--report" or "--only")))
-            throw new ArgumentException("Use [--report <fresh path>] or [--only <case prefix>].");
+            throw new ArgumentException("Use [--skip-ui] and [--report <fresh path>] or [--only <case prefix>].");
         PanelGit.Default = Git;
         var cases = new List<(string Id, Func<Task> Run)>();
         foreach (var method in typeof(Program).GetMethods(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
@@ -22,6 +25,7 @@ internal static partial class Program
         if (cases.GroupBy(test => test.Id, StringComparer.Ordinal).Where(group => group.Count() > 1).Select(group => group.Key).ToList() is { Count: > 0 } duplicates)
             throw new InvalidOperationException("Duplicate case ids: " + string.Join(", ", duplicates));
         if (args is ["--only", var prefix]) cases = [.. cases.Where(test => test.Id.StartsWith(prefix, StringComparison.Ordinal))];
+        if (skipUi) cases = [.. cases.Where(test => !test.Id.StartsWith("ui.", StringComparison.Ordinal))];
         var results = new List<object>();
         var failures = 0;
         foreach (var test in cases)

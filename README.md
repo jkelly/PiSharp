@@ -28,6 +28,24 @@ Documentation is at [pisharp.ai](https://pisharp.ai/docs/). The full-parity work
 
 Explore [62 runnable agent samples](samples/agents/README.md): practical workflows, fixture demos, live model integration, and automated model/pricing and NuGet vulnerability maintainers. Each sample includes inputs, documentation, and focused verification.
 
+## PiSharp Desktop (experimental, Windows)
+
+PiSharp Desktop is a Windows agent workbench on Pi Durable ([decision 0019](docs/decisions/0019-pisharp-desktop.md)). Nothing is packed or released, and it may change in any commit. It has two parts:
+- **The app** (`PiSharp.Desktop.exe`, WPF) shows projects and their agent threads. A thread can work in the project folder or in its own git worktree. The app also has the live transcript with approvals, questions and plan review, and Diff, Terminal and Git panels.
+- **The host** (`PiSharp.Desktop.Host.exe`) is a per-user background process that runs the threads and **Agent Tasks**, so they keep running while the window is closed. It listens on `127.0.0.1:4795` with a bearer token, and adds itself to your HKCU Run key so it starts at sign-in. Turn that off in Settings › Host, or with `--no-autostart`.
+
+The app finds the running host through `host.json` in the data folder, or starts the host from its own folder. Data lives in `%LOCALAPPDATA%\PiSharpDesktop`, or in `PISHARP_DESKTOP_DATA`.
+
+Agent Tasks are agent work that runs on a schedule (cron with a time zone, one-off, interval), on a trigger (file change, git commit, webhook) or after another task (chains). Each task sets an approval policy for unattended runs (auto-allow list, ask, deny), overlap and missed-run policies, a timeout and a budget cap. Every run is a durable session you can open as a thread.
+
+```powershell
+dotnet build src/PiSharp.Desktop/PiSharp.Desktop.csproj -c Release           # the app (net10.0-windows)
+dotnet run --project src/PiSharp.Desktop.Host -c Release -- --faux --no-autostart   # a host with faux models only
+./tools/desktop/publish-desktop.ps1     # self-contained app + host, artifacts/desktop/PiSharp.Desktop-win-x64-<version>.zip
+```
+
+The terminal panel needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes. `pisharp durable tasks list|create|show|run|pause|resume|runs|cancel|delete|preview --device http://127.0.0.1:4795` manages tasks from the command line, with the host's `token` file in `PISHARP_DEVICE_TOKEN`. See the [user guide](docs/desktop.md) and the [host API](docs/desktop-host-api.md).
+
 ## Native validation tooling
 
 Use the .NET SDK version pinned in `global.json`. The retained [native test runner](tools/test-native.ps1) consumes separately prepared, exactly pinned source and build receipts through `SourceManifest`, `SourceManifestSha256`, `PermittedBuildReceipt`, and `PermittedBuildReceiptSha256`. It validates and runs those existing products; it does not restore, rebuild, or publish them. The [preparation tool](tools/prepare-native-products.ps1) separately requires an explicit source manifest, runtime allocation, and finite execution budget.
