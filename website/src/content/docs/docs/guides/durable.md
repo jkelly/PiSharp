@@ -17,7 +17,7 @@ PiSharp 1.6.0 targets Pi Durable 1.6.0: signals, tools that park, gates, hooks t
 
 Pi includes `pi-durable`, an experimental agent harness that saves every step of a conversation before it shows it. PiSharp ports it as a set of .NET libraries and as an interactive mode, `pisharp durable`.
 
-The **1.7.0 source candidate** updates the experimental harness to Pi Durable 1.7.0. The interactive command remains `pisharp durable`. Hosts and extensions that call the transactional submission API or handle tool parks, hooks or signals should follow the [SDK migration guide](/docs/embed/durable/#migrating-to-the-170-api).
+PiSharp **1.7.0** updates the experimental harness to Pi Durable 1.7.0. The interactive command remains `pisharp durable`. Hosts and extensions that call the transactional submission API or handle tool parks, hooks or signals should follow the [SDK migration guide](/docs/embed/durable/#migrating-to-the-170-api).
 
 ## What durable means
 

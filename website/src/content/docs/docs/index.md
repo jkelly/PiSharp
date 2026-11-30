@@ -5,7 +5,7 @@ description: What PiSharp is, what it targets, and where to start.
 
 PiSharp is an independent native .NET implementation of the [Pi coding agent](https://pi.dev). It targets .NET 10. The agent itself runs without Node; Node is only needed for TypeScript extensions.
 
-Published **PiSharp {{PISHARP_VERSION}}** targets Pi and Pi Durable **1.6.0**. The latest patch fixes interactive startup on Apple Silicon. The **1.7.0 source candidate** adds terminal session resume, profile selection, updated model catalogs and a revised Durable API. See [Quickstart](/docs/quickstart/) for installation and [How versions work](/docs/versioning/) for the release history.
+Published **PiSharp {{PISHARP_VERSION}}** targets Pi and Pi Durable **1.7.0**. The latest patch adds autocomplete to the `pisharp durable` editor. Version **1.7.0** added terminal session resume, profile selection, updated model catalogs and a revised Durable API. See [Quickstart](/docs/quickstart/) for installation and [How versions work](/docs/versioning/) for the release history.
 
 ## What's included
 
