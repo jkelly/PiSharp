@@ -1007,7 +1007,7 @@
       "originalSha256": "61fc46b52a04f5941302c9dd327c6dc3e83e451e1a050e9d1949e15d7b31b77b"
     },
     {
-      "currentSha256": "ec6a52c3c13c603d5bb30392c79896054e5cf1397df96abc6a2f9523c5afabf9",
+      "currentSha256": "ede0f96bf05b55b9e85fbb5ed05e8d7fa26ab9c7e0062a6d5672aed460c3610d",
       "currentBytes": 3683,
       "originalBytes": 1648,
       "path": "CONTRIBUTING.md",
@@ -1042,7 +1042,7 @@
       "originalSha256": "95932e0d9b7d1f8448b2af884adc83db7b5c1e88615cc6cc1da76e6506b696ab"
     },
     {
-      "currentSha256": "9928a1057662611f0708f449d14fbb2aaa5a584d67afe3abb0e29390551fc4c1",
+      "currentSha256": "0d4ad4bfeb1de99fd174df3c3128264c59a863e501fa75b109d9e86b650ee070",
       "currentBytes": 5932,
       "originalBytes": 48032,
       "path": "docs/architecture.md",
@@ -5872,8 +5872,8 @@
       "originalSha256": "0f5f73cc466a7aa3c8939d483b171da02d34d7fff0518ab80964f1311c92e6a9"
     },
     {
-      "currentSha256": "65145887c0c26d5aa0adf620e4a5ec3ccb93a407c00a617fab071450373f2fa4",
-      "currentBytes": 13228,
+      "currentSha256": "c4ba931090acb291a304fa9c15d3639fa3e13bb1d47573c3f81633cedef1ca3c",
+      "currentBytes": 13423,
       "originalBytes": 3622,
       "path": "README.md",
       "originalSha256": "1b053b228b07ff43b8ba7d37d19e4ea3a1d6214731dfa4a1f2ef6f3240f292df"

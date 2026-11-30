@@ -72,3 +72,9 @@ export const versions = {
 };
 
 export const hasSourceCandidate = versions.target !== versions.baseline;
+
+/** The PiSharp Desktop zip attached to the published GitHub release (from 1.7.0.2 on). */
+export const desktopZip = {
+	name: `PiSharp.Desktop-win-x64-${versions.pisharp}.zip`,
+	url: `${links.releases}/download/v${versions.pisharp}/PiSharp.Desktop-win-x64-${versions.pisharp}.zip`,
+};

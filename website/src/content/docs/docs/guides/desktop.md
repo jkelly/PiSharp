@@ -27,7 +27,7 @@ The app is a client of the host. The contract between them is [desktop-host-api.
 
 ## Install
 
-Download `PiSharp.Desktop-win-x64-<version>.zip` from the assets of a [GitHub release](https://github.com/jkelly/PiSharp/releases) (from the release after 1.7.0.1 on), or build it yourself (see [Publish](#publish)). Unzip it anywhere and run `PiSharp.Desktop.exe`. The zip is self-contained: it doesn't need a .NET runtime. Nothing is signed yet, so SmartScreen may warn the first time.
+[Download `PiSharp.Desktop-win-x64-{{PISHARP_VERSION}}.zip`](https://github.com/jkelly/PiSharp/releases/download/v{{PISHARP_VERSION}}/PiSharp.Desktop-win-x64-{{PISHARP_VERSION}}.zip) from the [PiSharp {{PISHARP_VERSION}} release](https://github.com/jkelly/PiSharp/releases/tag/v{{PISHARP_VERSION}}). Each release from 1.7.0.2 on carries the zip. You can also build it yourself (see [Publish](#publish)). Unzip it anywhere and run `PiSharp.Desktop.exe`. The zip is self-contained: it doesn't need a .NET runtime. Nothing is signed yet, so SmartScreen may warn the first time.
 
 To remove it, turn off **Settings › Host › Start at sign-in** (or delete the `PiSharp Desktop Host` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`), stop the host, and delete the folder. Your data stays in the data folder until you delete it.
 
