@@ -116,6 +116,8 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
         }
         OnHostState(services.Host.State);
         await LoadAllAsync().ConfigureAwait(true);
+        // A reattach (Retry, or a host that restarted elsewhere) replaced the clients the open thread was following.
+        CurrentThread?.Reconnect();
         events = new CancellationTokenSource();
         var token = events.Token;
         _ = Task.Run(() => FollowEventsAsync(token), token);
@@ -260,7 +262,15 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
                 if (evt.Type == "disconnected")
                 {
                     var healthy = await services.Host.CheckHealthAsync(cancellationToken).ConfigureAwait(false);
-                    if (!healthy) services.Ui.Post(() => services.Host.MarkUnreachable("The host stopped answering. " + Transcript.Describe(evt.Data)));
+                    if (healthy) continue;
+                    // The host may have restarted on another port: host.json then names it, and this stream (bound to the old address) never
+                    // would. Reattach; StartAsync ends this loop. Each failed retry of the stream checks again (1 s doubling to 15 s).
+                    if (await services.Host.MovedAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        services.Ui.Post(() => _ = StartAsync(startIfMissing: false));
+                        return;
+                    }
+                    services.Ui.Post(() => services.Host.MarkUnreachable("The host stopped answering. " + Transcript.Describe(evt.Data)));
                     continue;
                 }
                 services.Ui.Post(() => Handle(evt));

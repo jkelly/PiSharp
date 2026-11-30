@@ -80,6 +80,16 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
         _ = Tools.LoadAsync();
     }
 
+    /// <summary>Follows the stream again on the host's current client: after the app reattached to a host (it may have restarted on another
+    /// port, and the old client is disposed).</summary>
+    public void Reconnect()
+    {
+        follow?.Cancel();
+        follow?.Dispose();
+        follow = null;
+        Start();
+    }
+
     private async Task FollowAsync(CancellationToken cancellationToken)
     {
         try

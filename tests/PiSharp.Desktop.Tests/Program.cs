@@ -58,6 +58,17 @@ internal static partial class Program
     internal static void Equal<T>(T expected, T actual, string what)
     { if (!EqualityComparer<T>.Default.Equals(expected, actual)) throw new InvalidOperationException($"{what}: expected <{expected}>, actual <{actual}>."); }
 
+    internal static async Task WaitUntilAsync(Func<Task<bool>> condition, string what, TimeSpan timeout)
+    {
+        var until = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < until)
+        {
+            if (await condition()) return;
+            await Task.Delay(100);
+        }
+        throw new InvalidOperationException($"timed out: {what}.");
+    }
+
     internal static string Temp(string name)
     {
         var path = Path.Combine(Path.GetFullPath(Path.GetTempPath()), "pisharp-desktop-app", name + "-" + Guid.NewGuid().ToString("N")[..8]);

@@ -48,12 +48,14 @@ internal sealed class FakeHost : IAsyncDisposable
         return host;
     }
 
-    public void WriteDiscovery()
+    /// <summary>Writes host.json and token naming this host, into its own data folder or <paramref name="folder"/>.</summary>
+    public void WriteDiscovery(string? folder = null)
     {
-        File.WriteAllText(Path.Combine(DataDirectory, "host.json"),
-            new JsonObject { ["url"] = Url.ToString().TrimEnd('/'), ["pid"] = Environment.ProcessId, ["version"] = "1.7.0", ["startedAt"] = 0, ["dataDirectory"] = DataDirectory }
+        folder ??= DataDirectory;
+        File.WriteAllText(Path.Combine(folder, "host.json"),
+            new JsonObject { ["url"] = Url.ToString().TrimEnd('/'), ["pid"] = Environment.ProcessId, ["version"] = "1.7.0", ["startedAt"] = 0, ["dataDirectory"] = folder }
                 .ToJsonString());
-        File.WriteAllText(Path.Combine(DataDirectory, "token"), Token + "\n");
+        File.WriteAllText(Path.Combine(folder, "token"), Token + "\n");
     }
 
     /// <summary>A connected <see cref="AppServices"/> for this host.</summary>

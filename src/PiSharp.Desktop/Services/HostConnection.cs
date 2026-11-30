@@ -117,6 +117,15 @@ public sealed class HostConnection : IDisposable
     public Task<bool> CheckHealthAsync(CancellationToken cancellationToken = default) =>
         Info is { } info && device is not null ? HealthyAsync(info.Url, token ?? "", cancellationToken) : Task.FromResult(false);
 
+    /// <summary>Whether host.json now names a healthy host other than the connected one: the host restarted on another port (or with a new
+    /// token), and the app should reattach.</summary>
+    public async Task<bool> MovedAsync(CancellationToken cancellationToken = default)
+    {
+        if (HostDiscovery.TryRead(DataDirectory) is not { } found) return false;
+        if (Info is { } info && found.Info.Url == info.Url && string.Equals(found.Token, token, StringComparison.Ordinal)) return false;
+        return await HealthyAsync(found.Info.Url, found.Token, cancellationToken).ConfigureAwait(false);
+    }
+
     private string? token;
 
     /// <summary><paramref name="text"/> with the host's token, and any <c>Bearer …</c> value, shown as dots (the connect snippets).</summary>

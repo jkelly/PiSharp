@@ -128,6 +128,34 @@ internal static partial class Program
             Check(activity > 0, "activity is reported per line");
         }),
 
+        Case("host.main-window-follows-a-host-that-restarted-elsewhere", async () =>
+        {
+            // The host restarts on another port (an update, a crash, a manual restart): host.json names the new one, and the app reattaches by
+            // itself instead of staying "Host not reachable" until Retry.
+            var folder = Temp("moved");
+            var first = await FakeHost.StartAsync(writeDiscovery: false);
+            await using var second = await FakeHost.StartAsync(writeDiscovery: false);
+            static (int, string) Desk(SeenRequest request) =>
+                request.Path is "/v1/desk/projects" or "/v1/desk/threads" or "/v1/desk/approvals" ? (200, "[]") : (200, "{}");
+            first.Respond = Desk;
+            second.Respond = Desk;
+            first.WriteDiscovery(folder);
+            var services = new AppServices { Host = new HostConnection(new HostConnectionOptions { DataDirectory = folder }), Ui = new InlineDispatcher() };
+            var main = new MainViewModel(services);
+            await main.StartAsync(startIfMissing: false);
+            Check(main.IsConnected, "connected to the first host");
+            Equal(first.Url, services.Host.Info?.Url, "the first host's URL");
+
+            Check(!await services.Host.MovedAsync(), "not moved while host.json names the connected host");
+            second.WriteDiscovery(folder);
+            await first.DisposeAsync();
+            await WaitUntilAsync(() => Task.FromResult(services.Host.Info?.Url == second.Url && main.IsConnected), "reattached to the second host",
+                TimeSpan.FromSeconds(30));
+            await WaitUntilAsync(() => Task.FromResult(second.Calls.Any(call => call.Path == "/v1/desk/events")), "follows the second host's events",
+                TimeSpan.FromSeconds(30));
+            Check(!main.IsOffline, "not offline");
+        }),
+
         Case("host.main-window-shows-an-unreachable-host", async () =>
         {
             var empty = Temp("main-offline");
