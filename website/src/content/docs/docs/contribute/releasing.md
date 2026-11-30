@@ -160,10 +160,10 @@ The build job runs on Ubuntu with the SDK from `global.json` and Node.js 22. It 
 The publish job runs in the `nuget` environment and uses NuGet trusted publishing. `NuGet/login` exchanges the run's OIDC token for a short-lived API key for the account in the `NUGET_USER` repository variable, so no long-lived key is stored. It then pushes every package:
 
 ```sh
-dotnet nuget push "artifacts/packages/*.nupkg" --api-key <short-lived key> --source https://api.nuget.org/v3/index.json --skip-duplicate
+dotnet nuget push "artifacts/packages/*.nupkg" --api-key <short-lived key> --source https://api.nuget.org/v3/index.json --skip-duplicate --timeout 1200
 ```
 
-`--skip-duplicate` lets a rerun skip the packages that already went up.
+`--skip-duplicate` lets a rerun skip the packages that already went up. The workflow also passes `--timeout 1200`, because the CLI package is large enough to exceed the 300-second default.
 
 ### GitHub release
 
