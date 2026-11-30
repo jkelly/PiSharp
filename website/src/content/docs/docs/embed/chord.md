@@ -13,7 +13,7 @@ PiSharp 1.6.0 follows Chord 1.6.0: events, named queries, lists, column sets, sh
 
 Chord is the reactive host and store used by the [Durable.Store adapter](/docs/embed/durable-store/). PiSharp’s second-generation host includes host roots and resources, facet loading/reload, jobs, links, remote routes, registries, state watches and a SQLite store. See [host source](https://github.com/jkelly/PiSharp/tree/main/src/PiSharp.Chord/Host) and the [current mapping](https://github.com/jkelly/PiSharp/blob/main/compatibility/gap-status-2026-11-08.json) for implementation and test boundaries.
 
-The **1.7.0 source candidate** updates the storage and watch operations used by Durable. Its peer connections still use Chord protocol v1. Upstream Chord v2 peers require a separate protocol migration.
+PiSharp **1.7.0** updates the storage and watch operations used by Durable. Its peer connections still use Chord protocol v1. Upstream Chord v2 peers require a separate protocol migration.
 
 ## Native plugin generations
 

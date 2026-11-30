@@ -35,7 +35,8 @@ const assessedOn = new Date(`${parity.assessedOn}T00:00:00Z`).toLocaleDateString
 
 	<section class="ps-section released">
 		<h2 class="ps-h2">Published PiSharp {versions.pisharp}</h2>
-		<p class="ps-muted">This release fixes interactive startup on Apple Silicon. All 31 NuGet packages use the Pi and Pi Durable {versions.baseline} baseline. <a href={`${links.releases}/tag/v${versions.pisharp}`}>Release and package downloads</a>.</p>
+		<p class="ps-muted">This patch adds autocomplete to the <code>pisharp durable</code> editor. All 31 NuGet packages use the Pi and Pi Durable {versions.baseline} baseline. <a href={`${links.releases}/tag/v${versions.pisharp}`}>Release and package downloads</a>.</p>
+		<p class="ps-muted">Before the 1.7.0 release, on Apple Silicon, the Release build and interactive startup passed. The Durable suite passed 4,866 cases with two skips, and the extension suite passed all 181 cases. PiSharp keeps its existing Chord peer protocol. Some historical qualification tests still fail, and live provider accounts and physical Windows console handling remain unverified.</p>
 		<p class="ps-muted">For the underlying Pi {versions.baseline} sync, see the <a href={parity.previousSourceAssessment.applicability}>upstream change inventory</a>, <a href={parity.previousSourceAssessment.acceptance}>source validation</a> and <a href={parity.previousSourceAssessment.publication}>publication evidence</a>.</p>
 	</section>
 

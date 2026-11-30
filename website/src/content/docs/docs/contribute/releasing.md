@@ -40,7 +40,15 @@ Releases are prepared on a `release/<version>` branch, such as `release/1.5.0`, 
 
 A separate commit then re-seals the derivative integrity table, because `Directory.Build.props`, `README.md`, `THIRD-PARTY-NOTICES.md` and other files above are pinned there. See [Derivative integrity pins](/docs/contribute/porting/#derivative-integrity-pins).
 
-### Published release 1.6.0.2
+### Published release 1.7.0.1
+
+The 1.7.0.1 patch adds autocomplete to the `pisharp durable` editor and uses the same Pi and Pi Durable 1.7.0 baseline as 1.7.0. The tagged workflow published the 31 packages from commit `045c5375581be512e32af2e625472631e1d6cc1f`. For this tag only, the workflow skipped its test suites and validation gates; commit `fa386105` restored them. [Release and assets](https://github.com/jkelly/PiSharp/releases/tag/v1.7.0.1) · [Tagged workflow](https://github.com/jkelly/PiSharp/actions/runs/46205607764)
+
+### Earlier release: 1.7.0
+
+Release **1.7.0** syncs to Pi and Pi Durable 1.7.0, including the upstream 1.6.1 changes, and publishes 31 packages. Tag [`v1.7.0`](https://github.com/jkelly/PiSharp/releases/tag/v1.7.0) identifies source `276c8d7f0bb9e0c6f44f73f85bf589efeed91567`. The tagged workflow passed its release gates ([run 46115000769](https://github.com/jkelly/PiSharp/actions/runs/46115000769)). No separate post-publication consumer verification was run. [Release notes](https://github.com/jkelly/PiSharp/blob/main/docs/release-notes/1.7.0.md)
+
+### Earlier release: 1.6.0.2
 
 The 1.6.0.2 patch fixes interactive startup on Apple Silicon and uses the same Pi and Pi Durable 1.6.0 baseline as 1.6.0.1. The tagged workflow published the 31 packages from commit `fce4394aa5ea58d2bf933930d0ff1149fe5519aa`. [Release and assets](https://github.com/jkelly/PiSharp/releases/tag/v1.6.0.2) · [Tagged workflow](https://github.com/jkelly/PiSharp/actions/runs/46075103812)
 

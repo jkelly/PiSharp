@@ -3,7 +3,7 @@ title: Providers and models
 description: Sign in, choose a model, and add your own endpoints.
 ---
 
-The published {{PISHARP_VERSION}} CLI uses the Pi 1.6.0 model catalog. The 1.7.0 source candidate embeds 43 provider catalogs containing 1,701 chat models, 74 image models and 83 classifiers. Provider credentials and account entitlements determine which models you can use. In the candidate, Ant Ling defaults to `Ling-3.1-flash`, Mistral to `mistral-medium-latest`, and Cloudflare Workers AI to `@cf/zai-org/glm-5.3`. Radius can discover image and decision models from its configured endpoint. See [Model operations](/docs/embed/model-operations/).
+The published {{PISHARP_VERSION}} CLI uses the Pi 1.7.0 model catalog: 43 provider catalogs containing 1,701 chat models, 74 image models and 83 classifiers. Provider credentials and account entitlements determine which models you can use. Ant Ling defaults to `Ling-3.1-flash`, Mistral to `mistral-medium-latest`, and Cloudflare Workers AI to `@cf/zai-org/glm-5.3`. Radius can discover image and decision models from its configured endpoint. See [Model operations](/docs/embed/model-operations/).
 
 ## Sign in
 
