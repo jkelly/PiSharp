@@ -48,7 +48,7 @@ const groups = {
   catalog: group(['I06', 'F09-catalog'], ['catalog-maintained/models.overlay.json', 'src/PiSharp.AI/Catalogs/ReviewedModelCatalog.cs', 'src/PiSharp.AI/Catalogs/reviewed-2026-11-08.json', 'src/PiSharp.AI/Catalogs/BuiltinProviders.cs'], ['tests/PiSharp.Models.Tests/CatalogCorrectionCases.cs', 'tests/PiSharp.Models.Tests/CatalogExpansionCases.cs', 'tests/PiSharp.Durable.Tests/ReviewedCatalogCases.cs'], 'Frozen catalog shards and their pins remain unchanged; new reviewed rows and corrections are a separate overlay.'),
   files: group(['I07'], ['src/PiSharp.Tools/Files/EditPlan.cs', 'src/PiSharp.Tools/Files/PiGrepTool.cs', 'src/PiSharp.Tools/Files/ReadWriteTools.cs', 'src/PiSharp.Tools/Files/PiFindTool.cs', 'src/PiSharp.Tools/Files/LsTool.cs'], ['tests/PiSharp.Tools.Tests/GapFileToolsTests.cs']),
   session: group(['I08'], ['src/PiSharp.CodingAgent/Resources/PromptTemplateExpander.cs', 'src/PiSharp.CodingAgent/PersistentAgentSession.ThinkingPersistence.cs', 'src/PiSharp.Contracts/UnicodeText.cs'], ['tests/PiSharp.CodingAgent.Tests/PromptTemplateTests.cs', 'tests/PiSharp.CodingAgent.Tests/SessionTreeNavigationTests.cs']),
-  mcp: group(['I09'], ['src/PiSharp.Extensions.Runtime/Mcp/Transport/McpStreamableHttpTransport.cs', 'src/PiSharp.Cli/Mcp/Authentication/McpSignIn.cs'], ['tests/PiSharp.Extensions.ContractTests/McpSseFramingTests.cs', 'tests/PiSharp.McpSync.Tests/OccupiedCallbackRefreshTests.cs']),
+  mcp: group(['I09'], ['src/PiSharp.Extensions.Runtime/Mcp/Transport/McpStreamableHttpTransport.cs', 'src/PiSharp.ModelRuntime/Mcp/Authentication/McpSignIn.cs'], ['tests/PiSharp.Extensions.ContractTests/McpSseFramingTests.cs', 'tests/PiSharp.McpSync.Tests/OccupiedCallbackRefreshTests.cs']),
   lifecycle: group(['I10'], ['src/PiSharp.Cli/Commands/RpcSessionCommand.cs', 'src/PiSharp.Rpc/Protocol/RpcSessionDispatcher.IdleShutdown.cs', 'src/PiSharp.Cli/ShutdownSignals.cs'], ['tests/PiSharp.CliParity.Tests/LifecycleGapCases.cs', 'tests/PiSharp.Rpc.Tests/RpcIdleShutdownTests.cs']),
   settings: group(['I11'], ['src/PiSharp.Durable.Hosting/SessionCompaction.cs', 'src/PiSharp.CustomAgents/Teams/AgentTeam.cs'], ['tests/PiSharp.Durable.Hosting.Tests/SettingsForwardingCases.cs', 'tests/PiSharp.CustomAgents.Tests/SettingsForwardingCases.cs']),
   sqlite: group(['I12'], ['src/PiSharp.Durable.Sqlite/Storage.cs', 'src/PiSharp.Durable.Sqlite/ConnectionDatabase.cs'], ['tests/PiSharp.Durable.Tests/Storage/SqliteStorageCases.cs', 'tests/PiSharp.Durable.Tests/Storage/SqliteFacadeCases.cs']),
@@ -202,6 +202,11 @@ export function validateStatus(status) {
   assert.equal(status.packaging.published,false);
 }
 
+const movedSources={
+  'src/PiSharp.Cli/Mcp/Authentication/':'src/PiSharp.ModelRuntime/Mcp/Authentication/',
+  'src/PiSharp.WebAgent/Chat/DeviceHostService.cs':'src/PiSharp.Agents.Workbench/Chat/DeviceHostService.cs',
+};
+
 export function attachCurrentMappings(status) {
   const table=read(applicabilityPath), map=read(portMapPath);
   const explanation='Release-baseline status/notes and immutable upstream pins are retained; currentImplementation points to the current source mapping. Source implementation is not runtime acceptance.';
@@ -211,6 +216,17 @@ export function attachCurrentMappings(status) {
     row.historicalPisharp??=row.pisharp;
     row.pisharp=entry.sourcePaths;
     row.currentImplementation={mapping:statusPath,id:entry.id,sourceStatus:entry.sourceStatus,runtimeStatus:entry.runtimeStatus,note:entry.disposition||'Source and authored tests are present; final integrated validation is pending.',...(entry.testReplacements?{testReplacements:entry.testReplacements}:{})};
+  }
+  // Files moved after the baseline (decision 0019 Workbench split, decision 0020 MCP channels and OAuth into ModelRuntime).
+  // Rows outside the current mapping keep their old paths in historicalPisharp; pisharp names where the same code lives now.
+  for(const row of table.rows) {
+    const paths=row.historicalPisharp??row.pisharp;
+    if(!Array.isArray(paths)) continue;
+    const current=paths.map(path=>Object.entries(movedSources).reduce((value,[from,to])=>value.replace(from,to),path));
+    if(row.currentImplementation||current.every((path,index)=>path===paths[index])) continue;
+    row.historicalPisharp=paths;
+    row.pisharp=current;
+    row.currentImplementation={mapping:statusPath,note:'The same source moved without changes; pisharp names its current location.'};
   }
   map.currentImplementation={...map.currentImplementation,mapping:statusPath,statusScope:explanation};
   for(const entry of status.durableFiles) {

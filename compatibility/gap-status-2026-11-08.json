@@ -221,7 +221,7 @@
       ],
       "sourcePaths": [
         "src/PiSharp.Extensions.Runtime/Mcp/Transport/McpStreamableHttpTransport.cs",
-        "src/PiSharp.Cli/Mcp/Authentication/McpSignIn.cs"
+        "src/PiSharp.ModelRuntime/Mcp/Authentication/McpSignIn.cs"
       ],
       "testPaths": [
         "tests/PiSharp.Extensions.ContractTests/McpSseFramingTests.cs",
@@ -238,7 +238,7 @@
       ],
       "sourcePaths": [
         "src/PiSharp.Extensions.Runtime/Mcp/Transport/McpStreamableHttpTransport.cs",
-        "src/PiSharp.Cli/Mcp/Authentication/McpSignIn.cs"
+        "src/PiSharp.ModelRuntime/Mcp/Authentication/McpSignIn.cs"
       ],
       "testPaths": [
         "tests/PiSharp.Extensions.ContractTests/McpSseFramingTests.cs",

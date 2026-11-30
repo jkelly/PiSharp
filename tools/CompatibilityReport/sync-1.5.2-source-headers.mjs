@@ -46,7 +46,7 @@ native('src/PiSharp.Tools/Files/PrefixReadStream.cs', 'Stream adapter replaying 
 add('src/PiSharp.CodingAgent/PersistentAgentSession.InputNormalization.cs', 'packages/coding-agent/src/core/agent-session.ts', 'Native session-delivery integration for queued image normalization.');
 add('src/PiSharp.Telemetry/TelemetryClock.cs', 'packages/telemetry/src/index.ts', 'telemetryNow clock with native TimeProvider integration.');
 for (const [file, source] of Object.entries({
-  'src/PiSharp.Cli/Mcp/Authentication/McpSignIn.Client.cs': 'oauth/sign-in',
+  'src/PiSharp.ModelRuntime/Mcp/Authentication/McpSignIn.Client.cs': 'oauth/sign-in',
   'src/PiSharp.Extensions.Abstractions/Mcp/Authentication/McpSignInContracts.cs': 'oauth/types',
   'src/PiSharp.Extensions.Abstractions/Mcp/Transport/McpPipeContracts.cs': 'transports/pipe',
   'src/PiSharp.Extensions.Runtime/Mcp/Authentication/McpOAuthAuthProvider.cs': 'oauth/auth-provider',

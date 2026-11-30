@@ -141,9 +141,22 @@ internal static partial class Program
         return (settings, new ChatBindings(db));
     }
 
-    /// <summary>Lines of a file, or none when it does not exist.</summary>
-    internal static string[] Lines(string path) =>
-        File.Exists(path) ? [.. File.ReadAllLines(path).Select(line => line.Trim()).Where(line => line.Length > 0)] : [];
+    /// <summary>Lines of a file, or none when it does not exist. A shell the agent ran may still hold the file open on
+    /// Windows while the test polls it, so a sharing violation is retried for up to five seconds.</summary>
+    internal static string[] Lines(string path)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return File.Exists(path) ? [.. File.ReadAllLines(path).Select(line => line.Trim()).Where(line => line.Length > 0)] : [];
+            }
+            catch (IOException) when (attempt < 100)
+            {
+                Thread.Sleep(50);
+            }
+        }
+    }
 
     internal static IEnumerable<(string, Func<Task>)> ChatUnitCases() =>
     [
