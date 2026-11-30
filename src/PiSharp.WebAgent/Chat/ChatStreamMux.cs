@@ -181,7 +181,7 @@ public sealed partial class ChatStreamMux(AgentViewHub hub, ChatBindings binding
     }
 
     /// <summary>One tab's stream: a queue of frames that one writer drains, and the tab's subscriptions.</summary>
-    private sealed class TabStream(CancellationToken aborted) : IDisposable
+    internal sealed class TabStream(CancellationToken aborted) : IDisposable
     {
         private const long MaxBacklog = 4_000_000;
         private readonly Channel<string> queue = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
@@ -196,7 +196,11 @@ public sealed partial class ChatStreamMux(AgentViewHub hub, ChatBindings binding
         {
             if (closed.IsCancellationRequested) return;
             var text = "data: " + new JsonObject { ["sub"] = sub, ["frame"] = frame }.ToJsonString(DurableWire.Options) + "\n\n";
-            if (Interlocked.Add(ref backlog, Encoding.UTF8.GetByteCount(text)) > MaxBacklog)
+            // One frame larger than the limit (a snapshot full of screenshots) still goes out when nothing else is waiting: cutting it off
+            // would only reconnect the tab to the same frame forever. The limit is for a tab falling behind.
+            var size = Encoding.UTF8.GetByteCount(text);
+            var total = Interlocked.Add(ref backlog, size);
+            if (total > MaxBacklog && total != size)
             {
                 Close();
                 return;
@@ -228,6 +232,14 @@ public sealed partial class ChatStreamMux(AgentViewHub hub, ChatBindings binding
             }
         }
 
+        // A ping counts toward the backlog like a frame: the pump takes every write's bytes off it.
+        private void Ping()
+        {
+            const string text = ": ping\n\n";
+            Interlocked.Add(ref backlog, text.Length);
+            if (!queue.Writer.TryWrite(text)) Interlocked.Add(ref backlog, -text.Length);
+        }
+
         public async Task PumpAsync(HttpResponse response)
         {
             using var ping = new PeriodicTimer(TimeSpan.FromSeconds(15));
@@ -235,7 +247,7 @@ public sealed partial class ChatStreamMux(AgentViewHub hub, ChatBindings binding
             {
                 try
                 {
-                    while (await ping.WaitForNextTickAsync(closed.Token).ConfigureAwait(false)) queue.Writer.TryWrite(": ping\n\n");
+                    while (await ping.WaitForNextTickAsync(closed.Token).ConfigureAwait(false)) Ping();
                 }
                 catch (OperationCanceledException) { /* Closed. */ }
             });
