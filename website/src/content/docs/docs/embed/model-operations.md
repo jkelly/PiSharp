@@ -43,7 +43,7 @@ Every `OperationModel` has `Id`, `Name`, `Api`, `Provider`, `BaseUrl`, `Input` (
 
 ## Image and decision models in the 1.7.0 candidate
 
-The source candidate adds `pi-image` and `pi-decision` for compatible endpoints. Radius can discover these models from its configured endpoint. When calling an image model, `ImagesOptions.AspectRatio` and `ImagesOptions.Size` request dimensions supported by the provider. Codemode accepts the same options as a third argument to `models.generateImages`.
+Since 1.7.0, the catalog includes `pi-image` and `pi-decision` for compatible endpoints. Radius can discover these models from its configured endpoint. When calling an image model, `ImagesOptions.AspectRatio` and `ImagesOptions.Size` request dimensions supported by the provider. Codemode accepts the same options as a third argument to `models.generateImages`.
 
 Image and classifier usage can include reasoning tokens. Image output tokens, when reported, are a subset of output tokens. Count them once when calculating totals.
 

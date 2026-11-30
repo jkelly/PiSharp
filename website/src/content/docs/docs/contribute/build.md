@@ -24,7 +24,7 @@ git clone https://github.com/jkelly/PiSharp.git
 cd PiSharp
 ```
 
-`main` holds the latest work, including unreleased features. Check out `v1.6.0.2` to reproduce the published release. For the 1.7.0 source candidate, run the commands below from the checkout containing the 1.7.0 source update.
+`main` holds the latest work, including unreleased features. Check out `v1.7.0.1` to reproduce the published release.
 
 ## Repository layout
 

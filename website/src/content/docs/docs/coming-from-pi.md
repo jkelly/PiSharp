@@ -5,7 +5,7 @@ description: What carries over from Pi, and what's different.
 
 The published {{PISHARP_VERSION}} CLI follows Pi and Pi Durable 1.6.0. Run `pisharp` in a project where you use `pi`. Both use the same default profile and session directories.
 
-The 1.7.0 source candidate also accepts `--agent-dir <directory>` to select a separate profile for a run. See [Quickstart](/docs/quickstart/) and [Parity](/parity/).
+Since 1.7.0, PiSharp also accepts `--agent-dir <directory>` to select a separate profile for a run. See [Quickstart](/docs/quickstart/) and [Parity](/parity/).
 
 ## What carries over
 

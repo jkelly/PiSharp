@@ -54,7 +54,7 @@ PiSharp 1.5.0 follows `pi-durable` v1.5.0, which changed the API and the stored 
 
 ## Migrating to the 1.7.0 API
 
-When moving an extension or host to the 1.7.0 source candidate, update transaction-scoped submissions. Replace `conversation.SubmitAsync(tx, draft)` with `conversation.AdmitAsync(tx, draft)`. It returns the submission ID. Outside a transaction, continue to use `conversation.SubmitAsync(draft, context)` to get an `ISubmission` that you can wait on.
+When moving an extension or host to 1.7.0, update transaction-scoped submissions. Replace `conversation.SubmitAsync(tx, draft)` with `conversation.AdmitAsync(tx, draft)`. It returns the submission ID. Outside a transaction, continue to use `conversation.SubmitAsync(draft, context)` to get an `ISubmission` that you can wait on.
 
 Read the public result’s `Kind` to decide which fields to consume. For example, a signal with kind `value` can carry JSON null. An expired signal has kind `expired`.
 
