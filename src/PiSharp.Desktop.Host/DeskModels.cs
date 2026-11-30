@@ -58,7 +58,11 @@ internal sealed record DeskApprovalSource(string Kind, string? AgentTaskId = nul
 
 /// <summary>A pending tool approval.</summary>
 internal sealed record DeskApproval(string Id, string SessionId, long AgentId, long ToolTaskId, string CallId, string Tool, JsonObject Arguments,
-    long CreatedAt, DeskApprovalSource Source);
+    long CreatedAt, DeskApprovalSource Source)
+{
+    /// <summary>Decision 0021: what the call asks for, when an area names it (computer use: <c>screen</c> or an app), else null.</summary>
+    public string? Subject { get; init; }
+}
 
 /// <summary>A model of GET /v1/desk/models.</summary>
 internal sealed record DeskModel(string Id, string Name, bool Reasoning, int ContextWindow, double? InputPrice, double? OutputPrice);

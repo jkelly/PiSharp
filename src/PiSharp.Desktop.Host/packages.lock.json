@@ -149,6 +149,9 @@
       "pisharp.contracts": {
         "type": "Project"
       },
+      "pisharp.desktop.computer": {
+        "type": "Project"
+      },
       "pisharp.durable": {
         "type": "Project",
         "dependencies": {

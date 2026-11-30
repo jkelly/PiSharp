@@ -19,6 +19,8 @@ internal static class DeskEventKinds
     public const string Mcp = "mcp";
     /// <summary>Decision 0020: skills or script tools changed (data <c>{}</c>).</summary>
     public const string Tools = "tools";
+    /// <summary>Decision 0021: computer use started, ended or changed (data <c>{}</c>); the app reads <c>/v1/desk/computer/status</c>.</summary>
+    public const string Computer = "computer";
 }
 
 /// <summary>One signal: a kind, and for <c>tasks</c> its data.</summary>

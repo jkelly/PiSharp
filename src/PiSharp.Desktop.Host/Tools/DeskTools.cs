@@ -1,6 +1,7 @@
-// Decision 0020 (docs/desktop-host-api.md, section 5): the seams of the desk's tools. Three areas implement them, each in its own folder:
-// Tools/Mcp (MCP servers the person adds), Tools/Self (the app's own context, desk_* tools, app docs and the host's own MCP endpoint) and
-// Tools/Skills (skills and script tools). Without an area's files every one of its seams is a no-op.
+// Decision 0020 (docs/desktop-host-api.md, section 5): the seams of the desk's tools. Four areas implement them, each in its own folder:
+// Tools/Mcp (MCP servers the person adds), Tools/Self (the app's own context, desk_* tools, app docs and the host's own MCP endpoint),
+// Tools/Skills (skills and script tools) and Tools/Computer (decision 0021, section 6: computer use). Without an area's files every one of
+// its seams is a no-op.
 //
 // Order: Open runs before the device opens; Install runs for every session's registry as the session opens (after the default registry
 // and web-approval); Attach runs once the device is open; Map maps the area's routes under /v1/desk; Close runs as the desk closes, before
@@ -40,6 +41,34 @@ internal static partial class DeskTools
     static partial void MapSkills(Desk desk, RouteGroupBuilder group);
     static partial void CloseSkills(Desk desk, ref Task? closing);
 
+    // ─── Computer use (Tools/Computer, decision 0021) ───────────────────────
+    static partial void OpenComputer(Desk desk);
+    static partial void InstallComputer(Desk desk, HostedSessionContext context, IRegistry registry);
+    static partial void AttachComputer(Desk desk, DurableDeviceHost host);
+    static partial void PolicyComputer(Desk desk, string sessionId, string tool, ref ToolCallPolicy? policy);
+    static partial void MapComputer(Desk desk, RouteGroupBuilder group);
+    static partial void CloseComputer(Desk desk, ref Task? closing);
+    // The approval card's subject (what the call asks for: "screen" or an app), and a change to a person's answer before the broker gets it
+    // (Tools/Computer turns "always" into a grant of the app instead of the whole tool); afterDecided runs once the decision was accepted.
+    static partial void SubjectComputer(Desk desk, ApprovalRequest request, ref string? subject);
+    static partial void AnswerComputer(Desk desk, ApprovalRequest request, ref ApprovalDecision decision, ref Action? afterDecided);
+
+    /// <summary>The subject of an approval card, or null.</summary>
+    public static string? Subject(Desk desk, ApprovalRequest request)
+    {
+        string? subject = null;
+        SubjectComputer(desk, request, ref subject);
+        return subject;
+    }
+
+    /// <summary>The decision the broker gets for a person's <paramref name="decision"/>, and what runs once it was accepted.</summary>
+    public static (ApprovalDecision Decision, Action? AfterDecided) Answer(Desk desk, ApprovalRequest request, ApprovalDecision decision)
+    {
+        Action? after = null;
+        AnswerComputer(desk, request, ref decision, ref after);
+        return (decision, after);
+    }
+
     // ─── Bridges between areas ──────────────────────────────────────────────
     // Tools/Mcp implements McpOperation for Tools/Self's desk_*_mcp_server tools and desk-context:
     //   "list"     { projectId? }                              → [McpServer]
@@ -74,6 +103,7 @@ internal static partial class DeskTools
         OpenMcp(desk);
         OpenSelf(desk);
         OpenSkills(desk);
+        OpenComputer(desk);
     }
 
     public static void Install(Desk desk, HostedSessionContext context, IRegistry registry)
@@ -81,6 +111,7 @@ internal static partial class DeskTools
         InstallMcp(desk, context, registry);
         InstallSelf(desk, context, registry);
         InstallSkills(desk, context, registry);
+        InstallComputer(desk, context, registry);
     }
 
     public static void Attach(Desk desk, DurableDeviceHost host)
@@ -88,15 +119,17 @@ internal static partial class DeskTools
         AttachMcp(desk, host);
         AttachSelf(desk, host);
         AttachSkills(desk, host);
+        AttachComputer(desk, host);
     }
 
     public static ToolCallPolicy? Policy(Desk desk, string sessionId, string tool)
     {
-        ToolCallPolicy? mcp = null, self = null, skills = null;
+        ToolCallPolicy? mcp = null, self = null, skills = null, computer = null;
         PolicyMcp(desk, sessionId, tool, ref mcp);
         PolicySelf(desk, sessionId, tool, ref self);
         PolicySkills(desk, sessionId, tool, ref skills);
-        ToolCallPolicy?[] answers = [mcp, self, skills];
+        PolicyComputer(desk, sessionId, tool, ref computer);
+        ToolCallPolicy?[] answers = [mcp, self, skills, computer];
         if (answers.Contains(ToolCallPolicy.AlwaysAsk)) return ToolCallPolicy.AlwaysAsk;
         return answers.Contains(ToolCallPolicy.Allow) ? ToolCallPolicy.Allow : null;
     }
@@ -106,15 +139,17 @@ internal static partial class DeskTools
         MapMcp(desk, group);
         MapSelf(desk, group);
         MapSkills(desk, group);
+        MapComputer(desk, group);
     }
 
     public static async Task CloseAsync(Desk desk)
     {
-        Task? mcp = null, self = null, skills = null;
+        Task? mcp = null, self = null, skills = null, computer = null;
+        CloseComputer(desk, ref computer);
         CloseSkills(desk, ref skills);
         CloseSelf(desk, ref self);
         CloseMcp(desk, ref mcp);
-        foreach (var closing in new[] { skills, self, mcp })
+        foreach (var closing in new[] { computer, skills, self, mcp })
         {
             if (closing is null) continue;
             try { await closing.ConfigureAwait(false); }

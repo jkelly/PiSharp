@@ -18,6 +18,8 @@
     <ProjectReference Include="../PiSharp.Durable.Client/PiSharp.Durable.Client.csproj" />
     <ProjectReference Include="../PiSharp.ModelRuntime/PiSharp.ModelRuntime.csproj" />
     <ProjectReference Include="../PiSharp.Agents.Workbench/PiSharp.Agents.Workbench.csproj" />
+    <!-- Decision 0021: computer use's target (the person's desktop through Win32). -->
+    <ProjectReference Include="../PiSharp.Desktop.Computer/PiSharp.Desktop.Computer.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Decision 0020 (section 5.2): the app's docs, which search_app_docs (Tools/Self/AppDocs.cs) searches. -->

@@ -375,7 +375,7 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
         var request = pending.Request;
         var source = DeskTasks.ActiveLinkOf(this, request.SessionId) is { } link ? new DeskApprovalSource("task-run", link.AgentTaskId, link.RunId) : DeskApprovalSource.Thread;
         return new DeskApproval($"{request.SessionId}.{request.TaskId}", request.SessionId, request.AgentId, request.TaskId, request.CallId, request.Tool,
-            (JsonObject)request.Arguments.DeepClone(), pending.Since.ToUnixTimeMilliseconds(), source);
+            (JsonObject)request.Arguments.DeepClone(), pending.Since.ToUnixTimeMilliseconds(), source) { Subject = DeskTools.Subject(this, request) };
     }
 
     public async Task AnswerApprovalAsync(string id, string? choice, string? reason, CancellationToken cancellationToken)
@@ -391,7 +391,11 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
             "deny" => new ApprovalDecision(ApprovalChoice.Deny, reason),
             _ => throw new DeskException("invalid", "choice must be allow-once, always or deny."),
         };
+        // Decision 0021: an area may change the answer (computer use grants an app, not the whole tool).
+        Action? afterDecided = null;
+        if (broker.Find(sessionId, taskId) is { } waiting) (decision, afterDecided) = DeskTools.Answer(this, waiting.Request, decision);
         var outcome = await broker.DecideAsync(sessionId, taskId, decision, cancellationToken).ConfigureAwait(false);
+        if (outcome.Status == ApprovalOutcomeStatus.Decided) afterDecided?.Invoke();
         switch (outcome.Status)
         {
             case ApprovalOutcomeStatus.NotPending: throw new DeskException("not_found", $"No approval {id} is waiting.");

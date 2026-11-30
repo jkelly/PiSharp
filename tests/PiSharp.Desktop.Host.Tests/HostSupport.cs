@@ -98,9 +98,11 @@ internal static partial class Program
             return info;
         }
 
-        /// <summary>The built host: <c>src/PiSharp.Desktop.Host/bin/&lt;configuration&gt;/net10.0/PiSharp.Desktop.Host.dll</c>.</summary>
+        /// <summary>The built host: <c>src/PiSharp.Desktop.Host/bin/&lt;configuration&gt;/net10.0/PiSharp.Desktop.Host.dll</c>, or
+        /// <c>PISHARP_DESKTOP_HOST_TESTS_HOST</c> when set (a host built elsewhere while a running host holds the bin folder).</summary>
         public static string HostDll()
         {
+            if (Environment.GetEnvironmentVariable("PISHARP_DESKTOP_HOST_TESTS_HOST") is { Length: > 0 } overridden) return Path.GetFullPath(overridden);
             var metadata = typeof(Program).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().ToDictionary(a => a.Key, a => a.Value);
             return Path.GetFullPath(Path.Join(metadata["HostProject"]!, "bin", metadata["Configuration"]!, "net10.0", "PiSharp.Desktop.Host.dll"));
         }
