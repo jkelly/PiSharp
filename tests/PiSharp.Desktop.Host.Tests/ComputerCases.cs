@@ -82,6 +82,12 @@ internal static partial class Program
             await WaitTranscriptAsync(app, sessionId, "denied");
             Equal(before, screen.Actions().Count(action => (string?)action["action"] == "click"), "no click after the denial");
 
+            // A blocked app in front is refused without asking: a grant for it could never be used.
+            screen.Foreground("pisharp.desktop");
+            await SendAsync(app, sessionId, "tool: computer_key {\"keys\":\"ctrl+s\"}", "blocked-1");
+            Check((await TranscriptAsync(app, sessionId)).Contains("pisharp.desktop is blocked in Settings", StringComparison.Ordinal), "a blocked app refuses");
+            Equal(0, (await app.Expect(200, HttpMethod.Get, "/v1/desk/approvals")).AsArray().Count, "a blocked app doesn't ask");
+
             // A point outside the last screenshot is refused.
             screen.Foreground("notepad");
             await SendAsync(app, sessionId, "tool: computer_click {\"x\":5000,\"y\":10}", "click-3");

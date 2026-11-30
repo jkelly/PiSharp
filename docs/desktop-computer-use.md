@@ -34,7 +34,7 @@ These hold in every mode, "Don't ask" included:
 - **It waits while you're using the PC.** If you've used the mouse or keyboard in the last 5 seconds, the agent is told you're busy and waits. Change the time in Settings.
 - **It leaves full-screen apps alone**, such as games and videos, unless you add the app to **Full-screen apps allowed**.
 - **It can't control administrator windows.**
-- **It does one thing at a time.** Two threads never move the mouse at once.
+- **It does one thing at a time.** Two threads never move the mouse at once, and an agent's steps happen in the order it asked for them.
 
 The agent is also told never to type passwords or payment details.
 

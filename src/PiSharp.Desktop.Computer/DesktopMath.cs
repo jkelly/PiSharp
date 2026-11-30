@@ -86,7 +86,8 @@ internal static class InputPlan
         for (var start = 0; start < text.Length;)
         {
             var length = Math.Min(size, text.Length - start);
-            if (length > 1 && start + length < text.Length && char.IsHighSurrogate(text[start + length - 1])) length--;
+            // Don't end a piece on the first half of a pair: shorten it, or (a piece of one unit) take the second half too.
+            if (start + length < text.Length && char.IsHighSurrogate(text[start + length - 1])) length += length > 1 ? -1 : 1;
             batches.Add(text.Substring(start, length));
             start += length;
         }

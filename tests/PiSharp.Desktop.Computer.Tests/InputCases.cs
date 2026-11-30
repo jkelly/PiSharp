@@ -42,6 +42,10 @@ internal static partial class Program
             var pairBatches = InputPlan.Batches(pairs);
             Check(pairBatches.All(batch => !char.IsHighSurrogate(batch[^1])), "no batch ends in a high surrogate");
             Equal(pairs, string.Concat(pairBatches), "pairs rejoin");
+            // TypeAsync types one key at a time: a pair is one key.
+            var keys = InputPlan.Batches("a\U0001F600b", 1);
+            Sequence([1, 2, 1], keys.Select(key => key.Length).ToList(), "one unit per key, a pair as one key");
+            Equal("a\U0001F600b", string.Concat(keys), "keys rejoin");
         });
         yield return Case("input.chord-order", () => Sequence(
             [new KeyEvent(KeyChord.Control, 0, 0), new KeyEvent(KeyChord.Shift, 0, 0), new KeyEvent('S', 0, 0), new KeyEvent('S', 0, Up),

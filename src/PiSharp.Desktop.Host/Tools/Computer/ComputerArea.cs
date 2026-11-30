@@ -177,6 +177,8 @@ internal sealed class ComputerState(Desk desk)
         var mode = ModeOf(sessionId);
         if (mode == ComputerModes.Auto) return ToolCallPolicy.Allow;
         var subject = Subject(tool);
+        // A blocked app is refused by the tool itself; asking first would offer a grant that can never be used.
+        if (Store.Settings().BlockedApps.Contains(subject, StringComparer.Ordinal)) return ToolCallPolicy.Allow;
         asked[(sessionId, tool)] = subject;
         if (mode == ComputerModes.EveryAction) return ToolCallPolicy.AlwaysAsk;
         return Granted(sessionId, subject) ? ToolCallPolicy.Allow : ToolCallPolicy.AlwaysAsk;

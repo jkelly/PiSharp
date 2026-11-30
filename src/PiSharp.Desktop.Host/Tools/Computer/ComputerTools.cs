@@ -71,6 +71,8 @@ internal static class ComputerTools
             Parameters = (Chord.JsonObjectValue)Chord.JsonValue.Parse(spec.Schema),
             // An action must not happen twice after a restart; looking can.
             Replay = spec.Acts ? ToolReplay.Unsafe : ToolReplay.Safe,
+            // The screen is one shared thing: a round's calls (ctrl+a, type, enter) must happen in the order the model gave them.
+            ExecutionMode = ToolExecutionMode.Sequential,
             Execute = async (arguments, api, context) =>
             {
                 var input = JsonNode.Parse(arguments.ToJson()) as JsonObject ?? [];

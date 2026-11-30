@@ -18,7 +18,7 @@ public sealed class LocalDesktopTarget : IComputerTarget
 
     private const uint MouseMove = 0x0001, LeftDown = 0x0002, LeftUp = 0x0004, RightDown = 0x0008, RightUp = 0x0010, MiddleDown = 0x0020,
         MiddleUp = 0x0040, Wheel = 0x0800, HWheel = 0x1000, VirtualDesk = 0x4000, Absolute = 0x8000;
-    private const int WheelDelta = 120, ClickGapMs = 60, DragSteps = 10, DragMs = 300, TypeBatch = 50, TypeGapMs = 10;
+    private const int WheelDelta = 120, ClickGapMs = 60, DragSteps = 10, DragMs = 300, TypeGapMs = 5;
 
     private const string ElevatedMessage =
         "Windows blocked the input: the window in front belongs to an administrator app, which a normal app can't control.";
@@ -168,17 +168,23 @@ public sealed class LocalDesktopTarget : IComputerTarget
         return Task.CompletedTask;
     }
 
-    public async Task TypeAsync(string text, CancellationToken cancellationToken)
+    // One character per SendInput call, a few milliseconds apart. Windows 11 Notepad turns a burst of KEYEVENTF_UNICODE events into dots
+    // after the first word ("PiSharp ..................."), in one call or in back-to-back calls; a 2 ms gap was enough on the C6 run, so
+    // TypeGapMs leaves room. A surrogate pair stays in one call. Thread.Sleep, not Task.Delay, because Task.Delay waits a timer tick (~15 ms).
+    public Task TypeAsync(string text, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var batches = InputPlan.Batches(text, TypeBatch);
-        for (var i = 0; i < batches.Count; i++)
+        return Task.Run(() =>
         {
-            if (i > 0) await Task.Delay(TypeGapMs, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            var events = InputPlan.Text(batches[i]);
-            if (events.Count > 0) Send([.. events.Select(Keyboard)]);
-        }
+            foreach (var key in InputPlan.Batches(text, 1))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var events = InputPlan.Text(key);
+                if (events.Count == 0) continue;
+                Send([.. events.Select(Keyboard)]);
+                Thread.Sleep(TypeGapMs);
+            }
+        }, cancellationToken);
     }
 
     public Task KeyAsync(KeyChord chord, CancellationToken cancellationToken)
