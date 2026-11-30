@@ -82,12 +82,16 @@ internal sealed class SseStream : IAsyncDisposable
     private void EnqueueText(string text)
     {
         if (closed.IsCancellationRequested) return;
-        if (Interlocked.Add(ref backlog, Encoding.UTF8.GetByteCount(text)) > options.MaxStreamBacklogBytes)
+        // One frame larger than the limit (a snapshot of a thread full of screenshots) still goes out when nothing else is waiting:
+        // cutting it off would only reconnect to the same snapshot forever. The limit is for a viewer falling behind.
+        var size = Encoding.UTF8.GetByteCount(text);
+        var total = Interlocked.Add(ref backlog, size);
+        if (total > options.MaxStreamBacklogBytes && total != size)
         {
             Close();
             return;
         }
-        if (!queue.Writer.TryWrite(text)) Interlocked.Add(ref backlog, -Encoding.UTF8.GetByteCount(text));
+        if (!queue.Writer.TryWrite(text)) Interlocked.Add(ref backlog, -size);
     }
 
     private async Task PumpAsync()
