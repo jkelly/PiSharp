@@ -158,9 +158,13 @@
         "dependencies": {
           "CommunityToolkit.Mvvm": "[8.4.2, 8.4.2]",
           "Markdig": "[0.41.3, 0.41.3]",
+          "PiSharp.Desktop.Computer": "[1.5.0.1, )",
           "PiSharp.Desktop.Panels": "[1.5.0.1, )",
           "PiSharp.Durable.Client": "[1.5.0.1, )"
         }
+      },
+      "pisharp.desktop.computer": {
+        "type": "Project"
       },
       "pisharp.desktop.panels": {
         "type": "Project",

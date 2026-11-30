@@ -2,7 +2,8 @@
 // status from /v1/desk, then follows /v1/desk/events (one snapshot of each on connect, then changes) and keeps the sidebar, the open thread,
 // the Inbox and the title bar's host pill current. A new approval raises a notification. Pages are view models (Welcome, Thread, Tasks, Runs,
 // Inbox, Settings) shown through DataTemplates; dialogs and the command palette are overlays. mcp and 	ools events (decision 0020)
-// refresh Settings › Tools & MCP and the open thread's Tools chip.
+// refresh Settings › Tools & MCP and the open thread's Tools chip. computer events (decision 0021) show or hide the "agent is using your
+// computer" banner, keep the stop hotkey registered, and refresh the Tools chip and Settings › Computer use.
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text.Json.Nodes;
@@ -144,8 +145,97 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
             OnPropertyChanged(nameof(HasProjects));
             if (CurrentPage is WelcomeViewModel && Threads.Count > 0) OpenThread(Threads[0].SessionId);
             _ = LoadTaskCountAsync();
+            _ = LoadComputerAsync();
         }
         catch (DurableApiException failure) { Error = failure.Message; }
+    }
+
+    // ---- Decision 0021: computer use's banner and stop hotkey ----
+
+    private string? stopHotkey;
+    private int computerVersion;
+
+    /// <summary>The last computer-use status.</summary>
+    [ObservableProperty] private ComputerStatusInfo? computerStatus;
+
+    /// <summary>Why the stop hotkey could not be registered, or null.</summary>
+    [ObservableProperty] private string? hotkeyError;
+
+    /// <summary>Reads the settings (registering the stop hotkey when it changed) and the status (showing or hiding the banner).</summary>
+    public async Task LoadComputerAsync()
+    {
+        if (!services.Host.IsConnected) return;
+        var version = ++computerVersion;
+        try
+        {
+            var settings = await services.Host.Desk.ComputerSettingsAsync().ConfigureAwait(true);
+            if (settings.StopHotkey != stopHotkey)
+            {
+                stopHotkey = settings.StopHotkey;
+                HotkeyError = services.Computer.SetStopHotkey(settings.StopHotkey, () => services.Ui.Post(() => _ = StopComputerAsync()));
+                if (HotkeyError is not null) Error = "Computer use: " + HotkeyError;
+            }
+            ComputerStatus = await services.Host.Desk.ComputerStatusAsync().ConfigureAwait(true);
+            services.Computer.ShowBanner(BannerText(ComputerStatus, Threads, stopHotkey));
+            // The host lists a thread for a minute after its last action and sends no event when that minute ends: look again then.
+            if (ComputerStatus.Active.Count > 0) _ = RecheckComputerAsync(version);
+        }
+        catch (DurableApiException failure) when (failure.Code == "not_found") { /* A host without computer use. */ }
+        catch (DurableApiException failure) { Error = failure.Message; }
+        catch (HttpRequestException) { /* The event stream's health check reports a lost host. */ }
+    }
+
+    private async Task RecheckComputerAsync(int version)
+    {
+        await Task.Delay(ComputerRecheck).ConfigureAwait(true);
+        if (version == computerVersion) await LoadComputerAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>How long after a status with active threads the app reads it again (tests shorten it).</summary>
+    internal static TimeSpan ComputerRecheck { get; set; } = TimeSpan.FromSeconds(62);
+
+    /// <summary>"PiSharp agent is using your computer · Fix the build · Ctrl+Alt+Escape to stop", or null when no thread is.</summary>
+    public static string? BannerText(ComputerStatusInfo? status, IReadOnlyList<DeskThread> threads, string? hotkey)
+    {
+        ArgumentNullException.ThrowIfNull(threads);
+        if (status is not { Active.Count: > 0 }) return null;
+        var names = status.Active
+            .Select(use => threads.FirstOrDefault(thread => thread.SessionId == use.SessionId)?.Name is { Length: > 0 } name ? name : "a thread")
+            .Distinct(StringComparer.Ordinal).ToList();
+        var who = names.Count == 1 ? names[0] : $"{names.Count.ToString(CultureInfo.InvariantCulture)} threads";
+        var stop = string.IsNullOrWhiteSpace(hotkey) ? "" : $" · {PrettyChord(hotkey)} to stop";
+        return $"PiSharp agent is using your computer · {who}{stop}";
+    }
+
+    /// <summary>"ctrl+alt+escape" → "Ctrl+Alt+Escape".</summary>
+    public static string PrettyChord(string chord) =>
+        string.Join('+', chord.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(part => part.Length <= 1 ? part.ToUpperInvariant() : char.ToUpperInvariant(part[0]) + part[1..].ToLowerInvariant()));
+
+    /// <summary>A <c>computer</c> event: the banner, the open thread's Tools chip and Settings › Computer use.</summary>
+    public async Task OnComputerChangedAsync()
+    {
+        await LoadComputerAsync().ConfigureAwait(true);
+        if (CurrentThread is { } thread) await thread.Tools.OnComputerChangedAsync().ConfigureAwait(true);
+        if (CurrentPage is SettingsViewModel settings) await settings.ToolsPage.Computer.OnComputerChangedAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>The stop hotkey (and the tray's Stop): aborts every computer-using run and turns computer use off.</summary>
+    [RelayCommand]
+    public async Task StopComputerAsync()
+    {
+        try
+        {
+            var stopped = await services.Host.Desk.StopComputerAsync().ConfigureAwait(true);
+            services.Computer.ShowBanner(null);
+            if (stopped.Count > 0)
+                services.Notifier.Notify("Computer use stopped", stopped.Count == 1
+                    ? "The agent was stopped and computer use is off in its thread."
+                    : $"{stopped.Count.ToString(CultureInfo.InvariantCulture)} agents were stopped and computer use is off in their threads.");
+            await LoadComputerAsync().ConfigureAwait(true);
+        }
+        catch (DurableApiException failure) { Error = "Stopping computer use failed: " + failure.Message; }
+        catch (HttpRequestException failure) { Error = "Stopping computer use failed: " + failure.Message; }
     }
 
     private async Task LoadTaskCountAsync()
@@ -212,6 +302,9 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
                     break;
                 case "tools":
                     if (CurrentPage is SettingsViewModel page) _ = page.ToolsPage.OnToolsChangedAsync();
+                    break;
+                case "computer":
+                    _ = OnComputerChangedAsync();
                     break;
             }
         }

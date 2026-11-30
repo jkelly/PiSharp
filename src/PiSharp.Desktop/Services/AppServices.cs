@@ -79,6 +79,36 @@ public sealed class NullShell : IShell
     public string? PasteText() => Clipboard;
 }
 
+/// <summary>Decision 0021: the banner shown while an agent uses the computer, and the global stop hotkey.</summary>
+public interface IComputerOverlay
+{
+    /// <summary>Shows the banner with <paramref name="text"/>, or hides it when null.</summary>
+    void ShowBanner(string? text);
+
+    /// <summary>Registers <paramref name="chord"/> (<c>ctrl+alt+escape</c>) as the system-wide stop hotkey, replacing the last one; null
+    /// unregisters. Answers null, or why it could not be registered (another app holds it, or it can't be parsed).</summary>
+    string? SetStopHotkey(string? chord, Action onStop);
+}
+
+/// <summary>An overlay that records what it was asked (tests).</summary>
+public sealed class RecordingComputerOverlay : IComputerOverlay
+{
+    public string? Banner { get; private set; }
+    public string? Hotkey { get; private set; }
+    public Action? OnStop { get; private set; }
+    /// <summary>What <see cref="SetStopHotkey"/> answers.</summary>
+    public string? HotkeyError { get; set; }
+
+    public void ShowBanner(string? text) => Banner = text;
+
+    public string? SetStopHotkey(string? chord, Action onStop)
+    {
+        Hotkey = chord;
+        OnStop = onStop;
+        return HotkeyError;
+    }
+}
+
 /// <summary>The app's own settings, in <c>desktop-app.json</c> in the data folder.</summary>
 public sealed class AppPreferences
 {
@@ -121,6 +151,7 @@ public sealed class AppServices
     public required IUiDispatcher Ui { get; init; }
     public INotifier Notifier { get; set; } = new RecordingNotifier();
     public IShell Shell { get; init; } = new NullShell();
+    public IComputerOverlay Computer { get; init; } = new RecordingComputerOverlay();
     public AppPreferences Preferences { get; init; } = new();
     /// <summary>Where <see cref="Preferences"/> is saved; null keeps them in memory.</summary>
     public string? PreferencesPath { get; init; }

@@ -2,6 +2,8 @@
 // /v1/desk/mcp/servers?projectId=<the thread's project>) with a checkbox each, bound to the thread's choice (GET and PUT
 // /v1/desk/threads/{sessionId}/mcp-servers). With no choice of its own (servers: null) the thread uses the default set, every enabled,
 // trusted server, and the boxes show that set; checking or unchecking one saves an explicit list; "Use defaults" sends null again.
+// Decision 0021: the popup also has the thread's Computer use switch, its approval mode and its grants (GET and PUT
+// /v1/desk/computer/threads/{sessionId}, DELETE …/grants/{subject}).
 using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -76,10 +78,109 @@ public sealed partial class ThreadToolsViewModel : ObservableObject
     [ObservableProperty] private bool loaded;
     [ObservableProperty] private string? error;
 
-    /// <summary>"Tools", or "Tools · 2" with the number of servers this thread uses.</summary>
-    public string Label => Loaded && Servers.Count(server => server.IsChecked) is var count and > 0
+    /// <summary>"Tools", or "Tools · 2" with the number of servers this thread uses, and " · computer" when computer use is on.</summary>
+    public string Label => (Loaded && Servers.Count(server => server.IsChecked) is var count and > 0
         ? "Tools · " + count.ToString(CultureInfo.InvariantCulture)
-        : "Tools";
+        : "Tools") + (ComputerEnabled ? " · computer" : "");
+
+    // ---- Decision 0021: computer use ----
+
+    private bool quietComputer;
+
+    /// <summary>The mode picker: "Use the default (…)" and the three modes.</summary>
+    public ObservableCollection<ComputerModeOption> ComputerModeOptions { get; } = [];
+
+    /// <summary>The thread's grants (<c>screen</c> and apps), each with a revoke button.</summary>
+    public ObservableCollection<string> ComputerGrants { get; } = [];
+
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Label))] private bool computerEnabled;
+    [ObservableProperty] private ComputerModeOption? computerMode;
+    [ObservableProperty] private bool computerAvailable = true;
+
+    public bool HasComputerGrants => ComputerGrants.Count > 0;
+
+    partial void OnComputerEnabledChanged(bool value)
+    {
+        if (!quietComputer) _ = SaveComputerAsync();
+    }
+
+    partial void OnComputerModeChanged(ComputerModeOption? value)
+    {
+        if (!quietComputer) _ = SaveComputerAsync();
+    }
+
+    /// <summary>Reads the thread's computer use, and the default mode for the picker's first entry.</summary>
+    public async Task LoadComputerAsync()
+    {
+        if (!services.Host.IsConnected) return;
+        try
+        {
+            var settings = await services.Host.Desk.ComputerSettingsAsync().ConfigureAwait(true);
+            var choice = await services.Host.Desk.ThreadComputerAsync(SessionId).ConfigureAwait(true);
+            ShowComputer(settings, choice);
+        }
+        catch (DurableApiException failure) when (failure.Code is "not_found") { ComputerAvailable = false; }
+        catch (DurableApiException failure) { Error = failure.Message; }
+    }
+
+    /// <summary>Shows <paramref name="choice"/> without saving it.</summary>
+    public void ShowComputer(ComputerSettingsInfo settings, ComputerChoiceInfo choice)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(choice);
+        quietComputer = true;
+        try
+        {
+            ComputerModeOptions.Clear();
+            ComputerModeOptions.Add(new ComputerModeOption(null, $"Use the default ({ComputerModes.Label(settings.Mode)})", "Settings › Tools & MCP › Computer use."));
+            foreach (var option in ComputerModes.Options) ComputerModeOptions.Add(option);
+            ComputerEnabled = choice.Enabled;
+            ComputerMode = ComputerModeOptions.FirstOrDefault(option => option.Mode == choice.Mode) ?? ComputerModeOptions[0];
+            ComputerGrants.Clear();
+            foreach (var grant in choice.Grants) ComputerGrants.Add(grant);
+            OnPropertyChanged(nameof(HasComputerGrants));
+        }
+        finally { quietComputer = false; }
+    }
+
+    private async Task SaveComputerAsync()
+    {
+        Error = null;
+        try
+        {
+            var choice = await services.Host.Desk.SetThreadComputerAsync(SessionId, ComputerEnabled, ComputerMode?.Mode).ConfigureAwait(true);
+            quietComputer = true;
+            try
+            {
+                ComputerGrants.Clear();
+                foreach (var grant in choice.Grants) ComputerGrants.Add(grant);
+                OnPropertyChanged(nameof(HasComputerGrants));
+            }
+            finally { quietComputer = false; }
+        }
+        catch (DurableApiException failure)
+        {
+            Error = failure.Message;
+            await LoadComputerAsync().ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>Takes back one grant: the next screenshot or action in that app asks again.</summary>
+    [RelayCommand]
+    public async Task RevokeGrant(string subject)
+    {
+        Error = null;
+        try
+        {
+            await services.Host.Desk.RevokeComputerGrantAsync(SessionId, subject).ConfigureAwait(true);
+            ComputerGrants.Remove(subject);
+            OnPropertyChanged(nameof(HasComputerGrants));
+        }
+        catch (DurableApiException failure) { Error = failure.Message; }
+    }
+
+    /// <summary>A <c>computer</c> event (a switch changed, or stop turned it off): re-reads once loaded.</summary>
+    public Task OnComputerChangedAsync() => Loaded ? LoadComputerAsync() : Task.CompletedTask;
 
     public string Hint => UsesDefaults ? "Default servers: every enabled, trusted server." : "This thread's own choice of servers.";
 
@@ -108,6 +209,7 @@ public sealed partial class ThreadToolsViewModel : ObservableObject
             Show(servers, choice);
         }
         catch (DurableApiException failure) { Error = failure.Message; }
+        await LoadComputerAsync().ConfigureAwait(true);
     }
 
     /// <summary>Fills the list: the thread's own names checked, or the default set when <paramref name="choice"/> is null.</summary>

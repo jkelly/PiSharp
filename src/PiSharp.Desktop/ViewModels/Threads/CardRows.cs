@@ -31,7 +31,7 @@ public sealed partial class ApprovalRow : TranscriptRow
         Approval = approval;
         this.actions = actions;
         Key = "approval-" + approval.Id;
-        Title = approval.Tool is "bash" or "powershell" or "shell" ? "Allow this command?" : $"Allow {approval.Tool}?";
+        Title = TitleOf(approval);
         Detail = Describe(approval);
         AlwaysLabel = AlwaysText(approval);
         IsAlwaysAsk = DeskToolCatalog.AlwaysAsks(approval.Tool);
@@ -75,10 +75,43 @@ public sealed partial class ApprovalRow : TranscriptRow
         finally { Busy = false; }
     }
 
+    /// <summary>"Allow this command?", "Let the agent control notepad?" (decision 0021) or "Allow &lt;tool&gt;?".</summary>
+    public static string TitleOf(DeskApproval approval)
+    {
+        ArgumentNullException.ThrowIfNull(approval);
+        if (approval.Tool is "bash" or "powershell" or "shell") return "Allow this command?";
+        if (ComputerToolCatalog.IsComputerTool(approval.Tool))
+            return approval.Subject is null or "screen" ? "Let the agent see your screen?" : $"Let the agent control {approval.Subject}?";
+        return $"Allow {approval.Tool}?";
+    }
+
+    /// <summary>What a computer action does, in words: "click at 784, 441", "type “hello”", "press ctrl+s".</summary>
+    public static string? DescribeComputer(string tool, JsonObject args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        string? Text(string name) => args[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+        string Number(string name) => args[name]?.ToJsonString() ?? "?";
+        return tool switch
+        {
+            "computer_screenshot" => args["window"] is { } window ? $"take a screenshot of window {window.ToJsonString()}" : "take a screenshot",
+            "computer_windows" => "list the open windows",
+            "computer_focus" => $"bring window {args["window"]?.ToJsonString() ?? "?"} to the front",
+            "computer_click" => $"{Text("button") ?? "left"} click{(args["count"] is { } count && count.ToJsonString() != "1" ? " ×" + count.ToJsonString() : "")} at {Number("x")}, {Number("y")}",
+            "computer_move" => $"move the mouse to {Number("x")}, {Number("y")}",
+            "computer_drag" => $"drag from {Number("fromX")}, {Number("fromY")} to {Number("toX")}, {Number("toY")}",
+            "computer_scroll" => $"scroll at {Number("x")}, {Number("y")}",
+            "computer_type" => $"type “{Text("text")}”",
+            "computer_key" => $"press {Text("keys")}",
+            _ => null,
+        };
+    }
+
     /// <summary>The command, path or arguments of an approval.</summary>
     public static string Describe(DeskApproval approval)
     {
         ArgumentNullException.ThrowIfNull(approval);
+        if (approval.Arguments is JsonObject computer && ComputerToolCatalog.IsComputerTool(approval.Tool) && DescribeComputer(approval.Tool, computer) is { } action)
+            return action;
         if (approval.Arguments is JsonObject args)
         {
             foreach (var name in new[] { "command", "path", "file_path", "url" })
@@ -93,6 +126,8 @@ public sealed partial class ApprovalRow : TranscriptRow
     {
         ArgumentNullException.ThrowIfNull(approval);
         var where = approval.Source?.Kind == "task-run" ? "for this task" : "here";
+        if (ComputerToolCatalog.IsComputerTool(approval.Tool))
+            return approval.Subject is null or "screen" ? $"Always let it see the screen {where}" : $"Always allow {approval.Subject} {where}";
         if (approval.Tool is "bash" or "powershell" && approval.Arguments?["command"] is JsonValue value && value.TryGetValue<string>(out var command))
         {
             var words = command.Split(' ', StringSplitOptions.RemoveEmptyEntries);

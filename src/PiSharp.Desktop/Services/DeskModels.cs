@@ -111,6 +111,8 @@ public sealed record DeskApproval
     public JsonNode? Arguments { get; init; }
     public double CreatedAt { get; init; }
     public ApprovalSource? Source { get; init; }
+    /// <summary>Decision 0021: what a computer-use call asks for, <c>screen</c> or an app's process name (<c>notepad</c>); null otherwise.</summary>
+    public string? Subject { get; init; }
 }
 
 /// <summary>The three answers to an approval.</summary>

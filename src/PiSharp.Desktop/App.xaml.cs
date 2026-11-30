@@ -17,6 +17,7 @@ public partial class App : Application
     private TrayIcon? tray;
     private MainViewModel? main;
     private HostConnection? host;
+    private ComputerOverlay? overlay;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -39,6 +40,7 @@ public partial class App : Application
             Host = host,
             Ui = new WpfDispatcher(Dispatcher),
             Shell = new WpfShell(),
+            Computer = overlay = new ComputerOverlay(),
             Preferences = AppPreferences.Load(preferences),
             PreferencesPath = preferences,
         };
@@ -73,6 +75,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         tray?.Dispose();
+        overlay?.Dispose();
         main?.Dispose();
         host?.Dispose();
         showSignal?.Dispose();

@@ -503,7 +503,7 @@ Events: `tools` after skills or script tools change.
 
 ### 5.5 App (`PiSharp.Desktop`)
 
-- **Settings › Tools & MCP** has four tabs:
+- **Settings › Tools & MCP** has four tabs (and a fifth, Computer use, from section 6):
   - **MCP servers:**
     - each server's state dot and its tools, with a policy menu per tool;
     - an Add/Edit dialog: command, args and env for stdio, or URL and headers for HTTP, with a secret toggle per value;
@@ -514,3 +514,101 @@ Events: `tools` after skills or script tools change.
   - **App tools:** the `desk_*` tools, the "outside clients may change the app" switch, and the connect snippets with copy buttons.
 - **Tools chip in the thread header:** a popup with a checkbox per server for that thread, and "Use defaults".
 - Approvals for always-ask tools carry an "Always asks" label in the Inbox and in the thread.
+
+## 6. Computer use (decision 0021)
+
+Computer use lets a thread's agent see the screen and use the mouse and keyboard. The code is in two places:
+- `src/PiSharp.Desktop.Computer`: what the tools act on. `IComputerTarget` is the seam, and `LocalDesktopTarget` (Win32) is the person's desktop.
+- `src/PiSharp.Desktop.Host/Tools/Computer`: the fourth tool area. It plugs into the seams of `Tools/DeskTools.cs` like the others, plus two of its own: `Subject`, which names what an approval asks for, and `Answer`, which records a grant.
+
+The person's guide is [desktop-computer-use.md](desktop-computer-use.md).
+
+### 6.1 Tools (extension `desk.computer`)
+
+The extension is installed only in threads, and in task runs, that have computer use on. A change takes effect while the thread runs (it is checked every 3 s, the way MCP servers are).
+
+| Tool | Arguments | What it does |
+| --- | --- | --- |
+| `computer_screenshot` | `display?`, `window?` (a handle from `computer_windows`) | A PNG of the display or window. By default it is the display holding the window in front. |
+| `computer_windows` | – | The open windows: handle, app (process name), title, place, and the minimized, full-screen and administrator flags. |
+| `computer_focus` | `window` | Brings a window to the front. |
+| `computer_click` | `x`, `y`, `button?` (`left`, `right` or `middle`), `count?` (1–3) | Clicks. |
+| `computer_move` | `x`, `y` | Moves the mouse. |
+| `computer_drag` | `fromX`, `fromY`, `toX`, `toY` | Drags with the left button. |
+| `computer_scroll` | `x`, `y`, `dx?`, `dy?` (notches, −50 to 50) | Scrolls. |
+| `computer_type` | `text` | Types Unicode text. |
+| `computer_key` | `keys` (`ctrl+s`, `enter`, `alt+f4`) | Presses one chord. |
+| `computer_wait` | `ms?` (up to 10 000) | Waits, then takes a screenshot. |
+
+- **Coordinates** are in the last screenshot's pixels. A screenshot is scaled so its long edge is at most `screenshotLongEdge` pixels. The host keeps each thread's last scale and maps points back to the screen. A point outside the last screenshot is refused, and acting before any screenshot is refused with "Take a screenshot first".
+- **Results:**
+  - a screenshot returns a caption ("Screenshot of display 0, 1568x882 pixels … in front: notepad (notes.txt - Notepad)") and an image block `{type:"image", data, mimeType:"image/png"}`;
+  - an action returns what it did and, while `screenshotAfterActions` is on, a new screenshot taken after a short settle;
+  - a refusal comes back as a text tool error.
+- **Replay:** actions are `ToolReplay.Unsafe`; `computer_screenshot`, `computer_windows` and `computer_wait` are safe.
+- **The `computer` prompt section** lists the displays and the screenshot size. It tells the model to look before and after each step, never to type passwords or approve its own requests, and to wait when the person is using the PC.
+- **One action at a time:** actions from every thread share a single lock on the mouse and keyboard.
+
+### 6.2 Approval modes and grants
+
+The settings' `mode` is the default; a thread's or task's own `mode` overrides it. The thread's access mode does not apply to computer tools.
+
+| Mode | What it does |
+| --- | --- |
+| `perApp` (default) | `computer_screenshot`, `computer_windows` and `computer_focus` ask once per thread for the screen (subject `screen`). Every other action asks once per thread for the app in front (subject: its process name, such as `notepad`; `desktop` when nothing is in front). "Always" on the card grants that subject to the thread; "allow once" doesn't. |
+| `everyAction` | Every call asks (`AlwaysAsk`); "always" counts as once and grants nothing. |
+| `auto` | Nothing asks. |
+
+`computer_wait` never asks.
+- **The subject on the card:** the approval has `subject` (`DeskApproval.Subject`, `GET /v1/desk/approvals`). The app titles the card "Let the agent see your screen?" or "Let the agent control notepad?".
+- **Where grants live:** in host memory only. They end when the host stops, when computer use is turned off for the thread, and on stop.
+
+### 6.3 Guards (every mode)
+
+The tools check these, in order, before each action:
+
+| Code in the message | When |
+| --- | --- |
+| busy: "The person is using the computer" | The person used the mouse or keyboard in the last `idleSeconds`. The target's own input is not counted. |
+| blocked: "… is blocked in Settings" | The app in front is in `blockedApps`. |
+| elevated: "… runs as administrator" | The window in front is elevated (the host is not). |
+| full_screen: "… is full-screen" | The window in front covers its display and the app is not in `fullScreenApps`. |
+| not_allowed | In `perApp`, the app in front changed between the approval and the action, so the grant doesn't cover it. |
+
+`computer_focus` applies the same checks to the window it brings forward.
+
+### 6.4 Routes (`/v1/desk/computer`)
+
+| Route | Body and answer |
+| --- | --- |
+| `GET /settings` | `{ mode, blockedApps[], fullScreenApps[], idleSeconds, stopHotkey, screenshotLongEdge, screenshotAfterActions }` |
+| `PUT /settings` | Any of those fields. The host checks them: `mode` must be a known mode, `idleSeconds` 0–600, `screenshotLongEdge` 320–4096, and `stopHotkey` must parse as a chord. App names are normalised (lower case, no `.exe`). Answers the saved settings, or `400`. |
+| `GET /status` | `{ available, target ("local" or "fake"), error?, active: [{ sessionId, app?, acting, since, last }], threads: [sessionId] }`. `active` lists threads acting now or in the last minute. |
+| `POST /stop` | Aborts every run in `active`, turns computer use off in those threads and tasks and in every other enabled thread, and drops every grant. Answers `{ stopped: [sessionId] }`. |
+| `GET /threads/{sessionId}` | `{ enabled, mode (null: the default), effectiveMode, grants: [] }`; `404` for an unknown thread. |
+| `PUT /threads/{sessionId}` | `{ enabled?, mode? }`; a `mode` of null goes back to the default. Turning it off drops the thread's grants. |
+| `DELETE /threads/{sessionId}/grants/{subject}` | `204`. The next call for that subject asks again. |
+| `GET` and `PUT /tasks/{taskId}` | The same as a thread, without `grants`. A task's runs use the task's choice. |
+
+The settings live in `<data>\computer.json`. Every change raises a `computer` desk event (data `{}`): computer use was switched, a grant was given or dropped, an action started or ended, or stop ran. The app then reads `/status` again.
+
+### 6.5 App (`PiSharp.Desktop`)
+
+- **Thread Tools chip:** a Computer use switch, a mode picker ("Use the default (…)" or one of the three modes), and the thread's grants, each with "Ask again". The chip's label ends in "· computer" while computer use is on.
+- **Task editor (Guardrails):** the same switch and mode picker for the task's runs.
+- **Settings › Tools & MCP › Computer use:**
+  - the status and "Stop all now";
+  - the default mode; choosing "Don't ask" asks the person to confirm first;
+  - the blocked apps, with Reset, and the full-screen apps allowed, one per line;
+  - the stop hotkey, the idle seconds, the screenshot size, and "Screenshot after each action";
+  - the list of `computer_*` tools.
+- **Banner:** while `/status` lists any active thread, a topmost, click-through window at the top of the screen says "PiSharp agent is using your computer · <thread> · Ctrl+Alt+Escape to stop". It is excluded from screen capture (`WDA_EXCLUDEFROMCAPTURE`), so it never appears in an agent's screenshot.
+- **Stop:** the app registers `stopHotkey` system-wide (`RegisterHotKey`). The hotkey, the tray menu's "Stop computer use now" and Settings' "Stop all now" all call `POST /stop`. If another app already holds the hotkey, the app shows an error and the other two still work.
+- **Approval cards** use the subject: "Let the agent control notepad?", with the action spelled out ("left click at 784, 441", "type “hello”") and "Always allow notepad here".
+
+### 6.6 Tests
+
+- **No test touches the real screen.** `PISHARP_DESKTOP_COMPUTER_FAKE=<file.json>` makes the host use `FakeComputerTarget`, which reads the displays, windows and the person's last input from that file on every call. It logs each action as a JSON line to `<file>.log` and answers screenshots with a grey PNG.
+- **Host tests** (`ComputerCases.cs`): the switch and live install, the image and scale, each mode and grant, every guard, stop, and the settings' checks.
+- **Library tests** (`PiSharp.Desktop.Computer.Tests`): the key parser, the scale and coordinate math, the input plans and the PNG encoder.
+- **App tests:** the routes, the chip, Settings, the cards, the banner and hotkey, the task editor and the views' XAML.

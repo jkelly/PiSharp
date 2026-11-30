@@ -14,6 +14,8 @@
     <RootNamespace>PiSharp.Desktop</RootNamespace>
     <AssemblyName>PiSharp.Desktop</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Decision 0021: [LibraryImport] for the computer-use banner and stop hotkey (Services/ComputerOverlay.cs). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Lets the solution restore off Windows. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- WPF0001: ThemeMode (the Fluent theme) is experimental in .NET 10. -->
@@ -38,6 +40,8 @@
   <ItemGroup>
     <ProjectReference Include="../PiSharp.Durable.Client/PiSharp.Durable.Client.csproj" />
     <ProjectReference Include="../PiSharp.Desktop.Panels/PiSharp.Desktop.Panels.csproj" />
+    <!-- Decision 0021: the stop hotkey is parsed with the same KeyChord the host checks it with. -->
+    <ProjectReference Include="../PiSharp.Desktop.Computer/PiSharp.Desktop.Computer.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Provider logos (Lobe Icons, MIT; see src/PiSharp.Web.Common/wwwroot/img/providers/README.md), drawn as WPF geometry. -->

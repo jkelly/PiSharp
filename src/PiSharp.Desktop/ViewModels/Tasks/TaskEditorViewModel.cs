@@ -65,6 +65,8 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         PropertyChanged += OnAnyChange;
         Globs.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasGlobs));
         SchedulePreview();
+        computerMode = ComputerModeOptions[0];
+        _ = LoadComputerAsync();
     }
 
     // ---- what ----
@@ -209,7 +211,35 @@ public sealed partial class TaskEditorViewModel : ObservableObject
     }
 
     /// <summary>Whether the form differs from what was loaded or last saved.</summary>
-    public bool IsDirty => Json().ToJsonString() != baseline;
+    public bool IsDirty => Json().ToJsonString() != baseline || ComputerKey() != computerBaseline;
+
+    // ---- decision 0021: computer use in the task's runs ----
+
+    private string computerBaseline = "False|";
+
+    /// <summary>The mode picker: "Use the default" and the three modes.</summary>
+    public IReadOnlyList<ComputerModeOption> ComputerModeOptions { get; } =
+        [new ComputerModeOption(null, "Use the default", "Settings › Tools & MCP › Computer use."), .. ComputerModes.Options];
+
+    [ObservableProperty] private bool computerUse;
+    [ObservableProperty] private ComputerModeOption? computerMode;
+
+    private string ComputerKey() => ComputerUse + "|" + ComputerMode?.Mode;
+
+    /// <summary>Reads the task's computer use (<c>GET /v1/desk/computer/tasks/{id}</c>).</summary>
+    public async Task LoadComputerAsync()
+    {
+        ComputerMode ??= ComputerModeOptions[0];
+        if (TaskId is not { } id || !services.Host.IsConnected) return;
+        try
+        {
+            var choice = await services.Host.Desk.TaskComputerAsync(id).ConfigureAwait(true);
+            ComputerUse = choice.Enabled;
+            ComputerMode = ComputerModeOptions.FirstOrDefault(option => option.Mode == choice.Mode) ?? ComputerModeOptions[0];
+            computerBaseline = ComputerKey();
+        }
+        catch (DurableApiException) { /* A host without computer use: the switch stays off. */ }
+    }
 
     private void OnAnyChange(object? sender, PropertyChangedEventArgs e)
     {
@@ -630,6 +660,11 @@ public sealed partial class TaskEditorViewModel : ObservableObject
                 : await services.Host.Tasks.CreateAsync(json).ConfigureAwait(true);
             baseline = json.ToJsonString();
             TaskId = saved.Id;
+            if (ComputerKey() != computerBaseline && saved.Id is { } savedId)
+            {
+                await services.Host.Desk.SetTaskComputerAsync(savedId, ComputerUse, ComputerMode?.Mode).ConfigureAwait(true);
+                computerBaseline = ComputerKey();
+            }
             UpdatedAt = saved.UpdatedAt;
             NextAt = saved.NextAt;
             Notice = "Saved.";

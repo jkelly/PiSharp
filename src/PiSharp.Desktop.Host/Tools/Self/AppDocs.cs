@@ -1,5 +1,5 @@
-// Decision 0020 (docs/desktop-host-api.md, section 5.2): the app's docs for search_app_docs. docs/desktop.md, docs/desktop-host-api.md and
-// docs/desktop-tools.md are embedded in the host (linked from the docs folder in the csproj, logical names PiSharp.Desktop.Host.Docs.<file>).
+// Decision 0020 (docs/desktop-host-api.md, section 5.2): the app's docs for search_app_docs. docs/desktop.md, docs/desktop-host-api.md,
+// docs/desktop-tools.md and (decision 0021) docs/desktop-computer-use.md are embedded in the host (linked from the docs folder in the csproj, logical names PiSharp.Desktop.Host.Docs.<file>).
 // Each is split at its ## and ### headings (headings inside fenced code don't count; the text before the first one is a section under the
 // title); a query ranks the sections by its words (runs of letters, digits and _; one-letter words don't count), case-insensitively: each
 // time a word occurs as a whole word in a section's text counts 1, and in its heading 2. Sections that match no word are left out; ties keep
@@ -15,7 +15,7 @@ internal sealed record AppDocSection(string Doc, string Heading, string Text);
 internal static partial class AppDocs
 {
     /// <summary>The embedded docs, in search order.</summary>
-    public static IReadOnlyList<string> Names { get; } = ["desktop.md", "desktop-host-api.md", "desktop-tools.md"];
+    public static IReadOnlyList<string> Names { get; } = ["desktop.md", "desktop-host-api.md", "desktop-tools.md", "desktop-computer-use.md"];
 
     private const string ResourcePrefix = "PiSharp.Desktop.Host.Docs.";
 

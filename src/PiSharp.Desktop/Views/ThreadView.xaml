@@ -272,6 +272,33 @@
                   <Separator Background="{DynamicResource Border}" Margin="0,4" />
                   <Button x:Name="Defaults" Style="{StaticResource MenuItem}" c:Ui.Glyph="&#xE72C;" Content="Use defaults" Command="{Binding UseDefaultsCommand}" HorizontalContentAlignment="Left" />
                   <TextBlock Text="{Binding Hint}" Style="{StaticResource FaintText}" TextWrapping="Wrap" Margin="10,2,10,4" />
+                  <!-- Decision 0021: computer use for this thread -->
+                  <StackPanel Visibility="{Binding ComputerAvailable, Converter={StaticResource Vis}}">
+                    <Separator Background="{DynamicResource Border}" Margin="0,4" />
+                    <DockPanel Margin="10,4,10,2">
+                      <ToggleButton DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding ComputerEnabled}" VerticalAlignment="Center"
+                                    ToolTip="Let this thread's agent see the screen and use the mouse and keyboard" />
+                      <TextBlock Text="Computer use" FontWeight="Medium" FontSize="13" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource FaintText}" TextWrapping="Wrap" Margin="10,0,10,6"
+                               Text="Screenshots, clicks and typing on this PC. Ctrl+Alt+Esc stops it at any time." />
+                    <ComboBox ItemsSource="{Binding ComputerModeOptions}" SelectedItem="{Binding ComputerMode}" DisplayMemberPath="Label" Margin="10,0,10,6"
+                              IsEnabled="{Binding ComputerEnabled}" ToolTip="{Binding ComputerMode.Description}" />
+                    <StackPanel Visibility="{Binding HasComputerGrants, Converter={StaticResource Vis}}" Margin="10,0,10,4">
+                      <TextBlock Text="Allowed in this thread" Style="{StaticResource FaintText}" Margin="0,0,0,2" />
+                      <ItemsControl ItemsSource="{Binding ComputerGrants}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <DockPanel Margin="0,1">
+                              <Button DockPanel.Dock="Right" Style="{StaticResource IconBtnSm}" Content="&#xE711;" ToolTip="Ask again"
+                                      Command="{Binding DataContext.RevokeGrantCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" />
+                              <TextBlock Text="{Binding}" FontSize="12.5" VerticalAlignment="Center" />
+                            </DockPanel>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </StackPanel>
                   <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12" TextWrapping="Wrap" Margin="10,2,10,4"
                              Visibility="{Binding Error, Converter={StaticResource Present}}" />
                 </StackPanel>

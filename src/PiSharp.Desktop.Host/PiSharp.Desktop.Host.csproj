@@ -26,6 +26,7 @@
     <EmbeddedResource Include="../../docs/desktop.md" Link="Docs/desktop.md" LogicalName="PiSharp.Desktop.Host.Docs.desktop.md" />
     <EmbeddedResource Include="../../docs/desktop-host-api.md" Link="Docs/desktop-host-api.md" LogicalName="PiSharp.Desktop.Host.Docs.desktop-host-api.md" />
     <EmbeddedResource Include="../../docs/desktop-tools.md" Link="Docs/desktop-tools.md" LogicalName="PiSharp.Desktop.Host.Docs.desktop-tools.md" />
+    <EmbeddedResource Include="../../docs/desktop-computer-use.md" Link="Docs/desktop-computer-use.md" LogicalName="PiSharp.Desktop.Host.Docs.desktop-computer-use.md" />
   </ItemGroup>
   <ItemGroup>
     <!-- webagent.db, with the Workbench's (and PiSharp.Durable.Sqlite's) exact pins (decision 0005). -->

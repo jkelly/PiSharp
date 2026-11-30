@@ -1,5 +1,6 @@
 <!-- Decision 0020 (PiSharp Desktop tools): Settings › Tools & MCP, in the Settings page's look (cards of rows, pill buttons, status dots and
-     chips). Four tabs: MCP servers (scope picker, state dot, Enable switch, Trust for project servers, a "…" menu with Restart, Logs, Edit and
+     chips). Five tabs: Computer use (decision 0021: the default approval mode, blocked and full-screen apps, the stop hotkey and the rest of
+     Settings › Computer use, and stop all), MCP servers (scope picker, state dot, Enable switch, Trust for project servers, a "…" menu with Restart, Logs, Edit and
      Remove, and each tool's policy menu), Skills (open folder on click), Script tools (Trust for project tools, Reload) and App tools (the
      desk_* tools, the outside-clients switch, the connect snippets with copy buttons, masked until "Show token"). -->
 <UserControl x:Class="PiSharp.Desktop.Views.Tools.ToolsSettingsView"
@@ -56,6 +57,8 @@
                      IsChecked="{Binding Tab, Mode=OneWay, Converter={StaticResource Eq}, ConverterParameter=scripts}" />
         <RadioButton Style="{StaticResource Tab}" GroupName="ToolsTab" c:Ui.Glyph="&#xE770;" Content="App tools" Command="{Binding ShowTabCommand}" CommandParameter="app"
                      IsChecked="{Binding Tab, Mode=OneWay, Converter={StaticResource Eq}, ConverterParameter=app}" />
+        <RadioButton Style="{StaticResource Tab}" GroupName="ToolsTab" c:Ui.Glyph="&#xE7F4;" Content="Computer use" Command="{Binding ShowTabCommand}" CommandParameter="computer"
+                     IsChecked="{Binding Tab, Mode=OneWay, Converter={StaticResource Eq}, ConverterParameter=computer}" />
       </StackPanel>
     </Border>
 
@@ -334,5 +337,123 @@
         </StackPanel>
       </Border>
     </StackPanel>
+
+    <!-- Computer use (decision 0021) -->
+    <ContentControl Visibility="{Binding Tab, Converter={StaticResource Eq}, ConverterParameter=computer}" Focusable="False" IsTabStop="False">
+    <StackPanel DataContext="{Binding Computer}">
+      <TextBlock Style="{StaticResource MutedText}" Margin="0,0,0,12" TextWrapping="Wrap"
+                 Text="A thread with Computer use on (its Tools chip) can take screenshots of this PC and use the mouse and keyboard. It is off for every thread and task until you turn it on. The stop hotkey stops every agent at once and turns computer use off." />
+      <Border Style="{StaticResource CalloutDanger}" Padding="12,8" Margin="0,0,0,12" Visibility="{Binding Error, Converter={StaticResource Present}}">
+        <TextBlock Text="{Binding Error}" TextWrapping="Wrap" />
+      </Border>
+      <Border Style="{StaticResource Card}" Padding="16,12" Margin="0,0,0,14">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmDanger}" c:Ui.Glyph="&#xE71A;" Content="Stop all now" Command="{Binding StopAllCommand}" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding StatusText}" Style="{StaticResource MutedText}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
+        </DockPanel>
+      </Border>
+
+      <TextBlock Text="Approvals" Style="{StaticResource H3}" Margin="0,0,0,10" />
+      <Border Style="{StaticResource Card}" Padding="16,14">
+        <StackPanel>
+          <TextBlock Text="Default mode" Style="{StaticResource Label}" Margin="0,0,0,6" />
+          <ComboBox ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode}" DisplayMemberPath="Label" Width="280" HorizontalAlignment="Left" />
+          <TextBlock Text="{Binding Mode.Description}" Style="{StaticResource FaintText}" TextWrapping="Wrap" Margin="0,6,0,0" />
+          <Border Style="{StaticResource CalloutWarn}" Padding="12,8" Margin="0,10,0,0" Visibility="{Binding IsAuto, Converter={StaticResource Vis}}">
+            <TextBlock TextWrapping="Wrap" Text="Agents act without asking. Keep the blocked apps list current, and use the stop hotkey if anything goes wrong." />
+          </Border>
+          <TextBlock Style="{StaticResource FaintText}" TextWrapping="Wrap" Margin="0,10,0,0"
+                     Text="A thread can choose its own mode in its Tools chip. The access mode (ask, auto…) doesn't change computer use: these modes do." />
+        </StackPanel>
+      </Border>
+
+      <TextBlock Text="Apps" Style="{StaticResource H3}" Margin="0,22,0,10" />
+      <Border Style="{StaticResource Card}" Padding="16,14">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="20" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <StackPanel>
+            <DockPanel Margin="0,0,0,6">
+              <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" Content="Reset" Command="{Binding ResetBlockedCommand}" ToolTip="The default list" />
+              <TextBlock Text="Blocked apps" Style="{StaticResource Label}" VerticalAlignment="Center" />
+            </DockPanel>
+            <TextBox Style="{StaticResource Area}" FontFamily="{StaticResource FontMono}" MinHeight="150" MaxHeight="220" AcceptsReturn="True"
+                     VerticalScrollBarVisibility="Auto" Text="{Binding BlockedApps, UpdateSourceTrigger=PropertyChanged}" />
+            <TextBlock Style="{StaticResource FaintText}" TextWrapping="Wrap" Margin="0,6,0,0"
+                       Text="Process names, one per line. Agents can't act in these in any mode. PiSharp Desktop itself is on the list so an agent can't answer its own approvals." />
+          </StackPanel>
+          <StackPanel Grid.Column="2">
+            <TextBlock Text="Full-screen apps allowed" Style="{StaticResource Label}" Margin="0,0,0,6" />
+            <TextBox Style="{StaticResource Area}" FontFamily="{StaticResource FontMono}" MinHeight="150" MaxHeight="220" AcceptsReturn="True"
+                     VerticalScrollBarVisibility="Auto" Text="{Binding FullScreenApps, UpdateSourceTrigger=PropertyChanged}" />
+            <TextBlock Style="{StaticResource FaintText}" TextWrapping="Wrap" Margin="0,6,0,0"
+                       Text="Agents leave full-screen apps (games, videos) alone unless they are listed here." />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <TextBlock Text="Behaviour" Style="{StaticResource H3}" Margin="0,22,0,10" />
+      <Border Style="{StaticResource Card}" Padding="16,14">
+        <StackPanel>
+          <DockPanel Margin="0,0,0,12">
+            <TextBox DockPanel.Dock="Right" Style="{StaticResource InputMono}" Width="200" Text="{Binding StopHotkey, UpdateSourceTrigger=PropertyChanged}" />
+            <StackPanel Margin="0,0,16,0">
+              <TextBlock Text="Stop hotkey" FontWeight="Medium" FontSize="13" />
+              <TextBlock Style="{StaticResource MutedText}" FontSize="12" TextWrapping="Wrap" Text="Works anywhere while the app runs, such as ctrl+alt+escape." />
+            </StackPanel>
+          </DockPanel>
+          <DockPanel Margin="0,0,0,12">
+            <TextBox DockPanel.Dock="Right" Style="{StaticResource Input}" Width="80" Text="{Binding IdleSeconds, UpdateSourceTrigger=PropertyChanged}" />
+            <StackPanel Margin="0,0,16,0">
+              <TextBlock Text="Hands off after your input (seconds)" FontWeight="Medium" FontSize="13" />
+              <TextBlock Style="{StaticResource MutedText}" FontSize="12" TextWrapping="Wrap" Text="An action waits until you haven't used the mouse or keyboard for this long; it's refused otherwise." />
+            </StackPanel>
+          </DockPanel>
+          <DockPanel Margin="0,0,0,12">
+            <TextBox DockPanel.Dock="Right" Style="{StaticResource Input}" Width="80" Text="{Binding ScreenshotLongEdge, UpdateSourceTrigger=PropertyChanged}" />
+            <StackPanel Margin="0,0,16,0">
+              <TextBlock Text="Screenshot size (pixels, long edge)" FontWeight="Medium" FontSize="13" />
+              <TextBlock Style="{StaticResource MutedText}" FontSize="12" TextWrapping="Wrap" Text="Smaller is cheaper; larger lets the model read small text. 1568 by default." />
+            </StackPanel>
+          </DockPanel>
+          <DockPanel>
+            <ToggleButton DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding ScreenshotAfterActions}" VerticalAlignment="Top" />
+            <StackPanel Margin="0,0,16,0">
+              <TextBlock Text="Screenshot after each action" FontWeight="Medium" FontSize="13" />
+              <TextBlock Style="{StaticResource MutedText}" FontSize="12" TextWrapping="Wrap" Text="The model sees what its click or typing did. Off saves tokens; the model then asks for screenshots itself." />
+            </StackPanel>
+          </DockPanel>
+        </StackPanel>
+      </Border>
+
+      <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+        <Button Style="{StaticResource BtnPrimary}" Content="Save" Command="{Binding SaveCommand}" IsEnabled="{Binding Dirty}" Margin="0,0,8,0" />
+        <Button Style="{StaticResource Btn}" Content="Revert" Command="{Binding RevertCommand}" IsEnabled="{Binding Dirty}" Margin="0,0,12,0" />
+        <TextBlock Text="{Binding Notice}" Style="{StaticResource FaintText}" VerticalAlignment="Center" />
+      </StackPanel>
+
+      <TextBlock Text="Tools" Style="{StaticResource H3}" Margin="0,22,0,10" />
+      <Border Style="{StaticResource Card}">
+        <ItemsControl ItemsSource="{Binding Tools}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type s:AppToolInfo}">
+              <Border Style="{StaticResource Row}" Padding="16,9">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource Chip}" Height="20">
+                    <TextBlock Text="{Binding Effect}" FontSize="11.5" VerticalAlignment="Center" />
+                  </Border>
+                  <TextBlock Text="{Binding Name}" FontFamily="{StaticResource FontMono}" FontSize="12.5" Width="210" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Description}" Style="{StaticResource MutedText}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,12,0" />
+                </DockPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Border>
+    </StackPanel>
+    </ContentControl>
   </StackPanel>
 </UserControl>

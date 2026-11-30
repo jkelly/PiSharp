@@ -155,6 +155,9 @@
       "pisharp.contracts": {
         "type": "Project"
       },
+      "pisharp.desktop.computer": {
+        "type": "Project"
+      },
       "pisharp.desktop.panels": {
         "type": "Project",
         "dependencies": {

@@ -225,6 +225,7 @@ public sealed partial class ToolsPageViewModel : ObservableObject
         this.projects = projects ?? [];
         Scopes = [new ToolScope(null, "User only"), .. this.projects.Select(project => new ToolScope(project.Id, "User and " + project.Name))];
         selectedScope = Scopes.Count > 1 ? Scopes[1] : Scopes[0];
+        Computer = new ComputerSettingsViewModel(services);
     }
 
     /// <summary>Shows a dialog (the main window's overlay). Tests replace it.</summary>
@@ -236,7 +237,10 @@ public sealed partial class ToolsPageViewModel : ObservableObject
     public ObservableCollection<ScriptToolRow> ScriptTools { get; } = [];
     public IReadOnlyList<AppToolInfo> AppTools => DeskToolCatalog.Tools;
 
-    /// <summary><c>mcp</c>, <c>skills</c>, <c>scripts</c> or <c>app</c>.</summary>
+    /// <summary>Decision 0021: the Computer use tab.</summary>
+    public ComputerSettingsViewModel Computer { get; }
+
+    /// <summary><c>mcp</c>, <c>skills</c>, <c>scripts</c>, <c>app</c> or <c>computer</c>.</summary>
     [ObservableProperty] private string tab = "mcp";
     [ObservableProperty] private ToolScope selectedScope;
     [ObservableProperty] private string? error;
@@ -301,6 +305,7 @@ public sealed partial class ToolsPageViewModel : ObservableObject
             Quietly(() => AllowOutsideChanges = allow);
         }).ConfigureAwait(true);
         await Guard(async () => Connect = await services.Host.Desk.McpConnectAsync().ConfigureAwait(true)).ConfigureAwait(true);
+        await Computer.LoadAsync().ConfigureAwait(true);
         Loaded = true;
     }
 

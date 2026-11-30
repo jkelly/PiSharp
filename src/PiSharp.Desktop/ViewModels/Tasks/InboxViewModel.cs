@@ -34,7 +34,7 @@ public sealed partial class InboxApprovalViewModel : ObservableObject
         ProjectName = navigation.Projects.FirstOrDefault(project => project.Id == projectId)?.Name ?? "";
         Worktree = thread?.Workspace == "worktree" || task?.Workspace?.Mode is "worktree-per-run" or "reuse-worktree";
         ModelName = IsTaskRun && task is not null ? TaskApi.ModelName(navigation.Catalog, task.Model) : "";
-        Title = approval.Tool is "bash" or "powershell" or "shell" ? "Allow this command?" : $"Allow {approval.Tool}?";
+        Title = ApprovalRow.TitleOf(approval);
         Detail = ApprovalRow.Describe(approval);
         AlwaysLabel = ApprovalRow.AlwaysText(approval);
         IsAlwaysAsk = DeskToolCatalog.AlwaysAsks(approval.Tool);

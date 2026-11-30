@@ -160,6 +160,8 @@ public sealed class TrayIcon : INotifier, IDisposable
         menu.Items.Add(Item("New thread…", "", () => { show(); main.NewThreadCommand.Execute(null); }));
         menu.Items.Add(Item(main.InboxCount > 0 ? $"Inbox ({main.InboxCount})" : "Inbox", "", () => { show(); main.Navigate("inbox"); }));
         menu.Items.Add(new Separator());
+        if (main.ComputerStatus is { Active.Count: > 0 })
+            menu.Items.Add(Item("Stop computer use now", "", () => _ = main.StopComputerAsync()));
         menu.Items.Add(Item(main.Status?.TasksPaused == true ? "Resume all tasks" : "Pause all tasks", "", () => _ = main.PauseAllTasksAsync()));
         menu.Items.Add(Item("Settings", "", () => { show(); main.Navigate("settings"); }));
         menu.Items.Add(new Separator());

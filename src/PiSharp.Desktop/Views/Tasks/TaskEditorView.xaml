@@ -517,6 +517,22 @@
               </DockPanel>
             </Border>
 
+            <!-- Decision 0021: computer use in this task's runs -->
+            <Border CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource Border}" Padding="12,10" Margin="0,0,0,16">
+              <StackPanel>
+                <DockPanel>
+                  <ToggleButton DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding ComputerUse}" VerticalAlignment="Top" />
+                  <StackPanel Margin="0,0,16,0">
+                    <TextBlock Text="Computer use" FontWeight="Medium" FontSize="13" />
+                    <TextBlock Style="{StaticResource MutedText}" FontSize="12" TextWrapping="Wrap"
+                               Text="Runs may take screenshots of this PC and use the mouse and keyboard. They wait while you use the PC, and the stop hotkey stops them." />
+                  </StackPanel>
+                </DockPanel>
+                <ComboBox ItemsSource="{Binding ComputerModeOptions}" SelectedItem="{Binding ComputerMode}" DisplayMemberPath="Label" Width="260"
+                          HorizontalAlignment="Left" Margin="0,8,0,0" IsEnabled="{Binding ComputerUse}" ToolTip="{Binding ComputerMode.Description}" />
+              </StackPanel>
+            </Border>
+
             <Grid Margin="0,0,0,14">
               <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="14" /><ColumnDefinition /></Grid.ColumnDefinitions>
               <StackPanel>

@@ -92,6 +92,10 @@ When a thread needs approval, the transcript shows a card with the tool and its 
 
 Questions from the agent (`ask_user_question`) and plan reviews show as cards too. The **Inbox** collects every open approval and question, and recent failed runs, across threads and tasks. With **Notify me when an approval is needed** on, the tray icon shows a Windows notification.
 
+## Computer use
+
+An agent can see your screen and use the mouse and keyboard when you turn on **Computer use** for its thread (the thread's **Tools** chip) or its task (the task's **Guardrails**). It is off by default. By default it asks once to see the screen and once for each app it controls. It never acts in PiSharp Desktop itself, password managers or sign-in prompts, and it waits while you're using the PC. **Ctrl+Alt+Esc** stops it anywhere. See [desktop-computer-use.md](desktop-computer-use.md).
+
 ## Panels
 
 The right panel has three tabs for the open thread's folder (its worktree, if it has one):
