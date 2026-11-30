@@ -1,27 +1,27 @@
 {
   "schemaVersion": 1,
   "product": "PiSharp",
-  "version": "1.7.0.1",
-  "proposedReleaseTag": "v1.7.0.1",
+  "version": "1.7.0.2",
+  "proposedReleaseTag": "v1.7.0.2",
   "upstream": {
     "repository": "https://github.com/earendil-works/pi",
     "tag": "v1.7.0",
     "commit": "fb0fe823539f6d04850f6e34748c01f01f212e1f"
   },
   "versionMeaning": "Upstream porting baseline, not a claim of complete behavioral parity.",
-  "productAndPackageVersion": "1.7.0.1",
+  "productAndPackageVersion": "1.7.0.2",
   "assemblyIdentityPolicy": {
-    "defaultSdkDerivedVersion": "1.7.0.1",
+    "defaultSdkDerivedVersion": "1.7.0.2",
     "fixedSupervisorAssembly": "PiSharp.ExtensionHost",
     "fixedSupervisorAssemblyVersion": "1.0.0.0",
     "fixedSupervisorReason": "Retain the exact existing approved system-import identity; no loader guard is relaxed."
   },
   "qualification": {
-    "versionSpecificProductsQualified": false,
+    "versionSpecificProductsQualified": true,
     "versionSpecificPackageConsumptionQualified": false,
     "fullProviderParity": false,
-    "completeNativeGateReady": false,
-    "status": "Released 2026-11-29 (UTC) from source 045c5375581be512e32af2e625472631e1d6cc1f. This patch adds the durable editor autocomplete from PR #78 to 1.7.0. The release workflow ran with its test suites and validation gates skipped for this tag (run 46205607764: 3 jobs succeeded, 5 skipped); fa386105 restored the gates afterwards. GitHub published 31 package assets and all 31 packages are on NuGet. No post-publication consumer verification was run. Explicit platform and provider limitations remain; no complete upstream, provider or all-platform parity is claimed."
+    "completeNativeGateReady": true,
+    "status": "Released 2026-11-30 from source d5f83427c6907e61d959d7a8138400bd8a951ac7 (PRs #79 and #81). The tagged release workflow passed with all gates (run 46492217669, attempt 3: 39 jobs succeeded, 3 skipped). Attempt 1 stopped before publication on a macOS Chord timing test (terminal.160.scope-variant-follows-rebind) that passes on rerun; attempt 2 pushed 18 packages before the PiSharp.Cli upload hit the 300-second push timeout; attempt 3 pushed the remaining 13 with --skip-duplicate and created the GitHub release. GitHub published 31 package assets and the experimental PiSharp.Desktop-win-x64-1.7.0.2.zip; all 31 packages are on NuGet. No separate post-publication consumer verification was run. Explicit platform and provider limitations remain; no complete upstream, provider or all-platform parity is claimed."
   },
   "releaseCandidate": {
     "branch": "main",
@@ -55,20 +55,20 @@
       "PiSharp.Env.Daemon (separate NativeAOT artifact)",
       "PiSharp.Evals (repository tool)"
     ],
-    "notes": "docs/release-notes/1.7.0.1.md",
-    "changelog": "website/src/content/changelog/1.7.0.1.md",
+    "notes": "docs/release-notes/1.7.0.2.md",
+    "changelog": "website/src/content/changelog/1.7.0.2.md",
     "reviewedUpstreamThrough": "fb0fe823539f6d04850f6e34748c01f01f212e1f"
   },
   "publication": {
     "tagCreated": true,
     "binaryReleasePublished": true,
     "nugetPackagesPublished": true,
-    "publishedOn": "2026-11-29",
-    "publishedAt": "2026-11-29T00:21:12Z",
-    "tagCommit": "045c5375581be512e32af2e625472631e1d6cc1f",
-    "releaseRun": "46205607764",
-    "gatesSkipped": true,
-    "evidence": "docs/release-notes/1.7.0.1.md"
+    "publishedOn": "2026-11-30",
+    "publishedAt": "2026-11-30T20:01:28Z",
+    "tagCommit": "d5f83427c6907e61d959d7a8138400bd8a951ac7",
+    "releaseRun": "46492217669",
+    "desktopAsset": "PiSharp.Desktop-win-x64-1.7.0.2.zip",
+    "evidence": "docs/release-notes/1.7.0.2.md"
   },
   "previousReleases": [
     {
@@ -775,6 +775,89 @@
       "publishedOn": "2026-11-28",
       "tagCommit": "276c8d7f0bb9e0c6f44f73f85bf589efeed91567",
       "releaseRun": "46115000769"
+    },
+    {
+      "schemaVersion": 1,
+      "product": "PiSharp",
+      "version": "1.7.0.1",
+      "proposedReleaseTag": "v1.7.0.1",
+      "upstream": {
+        "repository": "https://github.com/earendil-works/pi",
+        "tag": "v1.7.0",
+        "commit": "fb0fe823539f6d04850f6e34748c01f01f212e1f"
+      },
+      "versionMeaning": "Upstream porting baseline, not a claim of complete behavioral parity.",
+      "productAndPackageVersion": "1.7.0.1",
+      "assemblyIdentityPolicy": {
+        "defaultSdkDerivedVersion": "1.7.0.1",
+        "fixedSupervisorAssembly": "PiSharp.ExtensionHost",
+        "fixedSupervisorAssemblyVersion": "1.0.0.0",
+        "fixedSupervisorReason": "Retain the exact existing approved system-import identity; no loader guard is relaxed."
+      },
+      "qualification": {
+        "versionSpecificProductsQualified": false,
+        "versionSpecificPackageConsumptionQualified": false,
+        "fullProviderParity": false,
+        "completeNativeGateReady": false,
+        "status": "Released 2026-11-29 (UTC) from source 045c5375581be512e32af2e625472631e1d6cc1f. This patch adds the durable editor autocomplete from PR #78 to 1.7.0. The release workflow ran with its test suites and validation gates skipped for this tag (run 46205607764: 3 jobs succeeded, 5 skipped); fa386105 restored the gates afterwards. GitHub published 31 package assets and all 31 packages are on NuGet. No post-publication consumer verification was run. Explicit platform and provider limitations remain; no complete upstream, provider or all-platform parity is claimed."
+      },
+      "releaseCandidate": {
+        "branch": "main",
+        "decisions": [
+          "docs/decisions/0018-pi-1.7.0-sync.md"
+        ],
+        "applicability": "compatibility/sync-1.7.0-applicability.json",
+        "acceptance": "compatibility/sync-1.7.0-acceptance.json",
+        "experimental": [
+          "PiSharp.Telemetry (PISHARP_TELEMETRY001)",
+          "PiSharp.AI.Media (PISHARP_MEDIA001)",
+          "PiSharp.CustomAgents, PiSharp.CustomAgents.JavaScript and PiSharp.CustomAgents.Scripting (PISHARP_AGENTS001)",
+          "MaintainedCatalogOverlay (PISHARP_CATALOG001)",
+          "extension UI additions (PISHARP_EXTUI001)",
+          "code mode worker admission (PISHARP_CODEMODE001)",
+          "TUI additions (PISHARP_TUI001)",
+          "PiSharp.Durable, PiSharp.Durable.Tools and PiSharp.Durable.Sqlite on pi-durable v1.7.0 (PISHARP_DURABLE001)",
+          "PiSharp.Chord and PiSharp.Chord.Hosting (PISHARP_CHORD001)",
+          "PiSharp.Durable.Store (PISHARP_DURABLE001 and PISHARP_CHORD001)",
+          "PiSharp.Env.Protocol and PiSharp.Env (PISHARP_ENV001; Env also uses PISHARP_DURABLE001)"
+        ],
+        "sourceOnly": [
+          "PiSharp.WebAgent",
+          "PiSharp.Durable.Web",
+          "PiSharp.Durable.MSSQL",
+          "PiSharp.Durable.Hosting",
+          "PiSharp.Durable.Server",
+          "PiSharp.Durable.Client",
+          "PiSharp.ModelRuntime",
+          "PiSharp.Web.Common",
+          "PiSharp.Env.Daemon (separate NativeAOT artifact)",
+          "PiSharp.Evals (repository tool)"
+        ],
+        "notes": "docs/release-notes/1.7.0.1.md",
+        "changelog": "website/src/content/changelog/1.7.0.1.md",
+        "reviewedUpstreamThrough": "fb0fe823539f6d04850f6e34748c01f01f212e1f"
+      },
+      "publication": {
+        "tagCreated": true,
+        "binaryReleasePublished": true,
+        "nugetPackagesPublished": true,
+        "publishedOn": "2026-11-29",
+        "publishedAt": "2026-11-29T00:21:12Z",
+        "tagCommit": "045c5375581be512e32af2e625472631e1d6cc1f",
+        "releaseRun": "46205607764",
+        "gatesSkipped": true,
+        "evidence": "docs/release-notes/1.7.0.1.md"
+      },
+      "historicalArtifacts": "Earlier private versions and their qualification receipts retain their original identities; no artifact is renamed or relabeled.",
+      "tag": "v1.7.0.1",
+      "upstreamTag": "v1.7.0",
+      "upstreamCommit": "fb0fe823539f6d04850f6e34748c01f01f212e1f",
+      "tagCreated": true,
+      "githubReleasePublished": true,
+      "nugetPackagesPublished": true,
+      "publishedOn": "2026-11-29",
+      "tagCommit": "045c5375581be512e32af2e625472631e1d6cc1f",
+      "releaseRun": "46205607764"
     }
   ],
   "historicalArtifacts": "Earlier private versions and their qualification receipts retain their original identities; no artifact is renamed or relabeled."

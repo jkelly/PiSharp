@@ -24,6 +24,7 @@ C#-only fixes that don't change the Pi baseline add a fourth number.
 | `1.6.0.2` | Published patch fixing interactive startup on Apple Silicon |
 | `1.7.0` | Synced to Pi and Pi Durable 1.7.0, including 1.6.1 |
 | `1.7.0.1` | C#-only patch adding autocomplete to the `pisharp durable` editor |
+| `1.7.0.2` | C#-only patch adding PiSharp Desktop (a zip on the GitHub release) and `pisharp durable tasks` |
 
 Bumping the third number instead (`0.99.2`) would claim to match a Pi release that PiSharp doesn't match. NuGet and .NET both order four-part versions correctly, so `0.99.1.2` sorts after `0.99.1` and before `1.1.0`.
 

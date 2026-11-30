@@ -40,7 +40,11 @@ Releases are prepared on a `release/<version>` branch, such as `release/1.5.0`, 
 
 A separate commit then re-seals the derivative integrity table, because `Directory.Build.props`, `README.md`, `THIRD-PARTY-NOTICES.md` and other files above are pinned there. See [Derivative integrity pins](/docs/contribute/porting/#derivative-integrity-pins).
 
-### Published release 1.7.0.1
+### Published release 1.7.0.2
+
+The 1.7.0.2 patch adds the experimental PiSharp Desktop app and `pisharp durable tasks`, on the same Pi and Pi Durable 1.7.0 baseline. It is the first release whose GitHub release carries `PiSharp.Desktop-win-x64-1.7.0.2.zip` next to the 31 packages. The tagged workflow published from commit `d5f83427c6907e61d959d7a8138400bd8a951ac7` with all gates. It took three attempts: a macOS Chord timing test failed once and passed on rerun, then the `PiSharp.Cli` upload hit the 300-second `dotnet nuget push` timeout after 18 packages, and the third attempt pushed the remaining 13 with `--skip-duplicate`. [Release and assets](https://github.com/jkelly/PiSharp/releases/tag/v1.7.0.2) · [Tagged workflow](https://github.com/jkelly/PiSharp/actions/runs/46492217669)
+
+### Earlier release: 1.7.0.1
 
 The 1.7.0.1 patch adds autocomplete to the `pisharp durable` editor and uses the same Pi and Pi Durable 1.7.0 baseline as 1.7.0. The tagged workflow published the 31 packages from commit `045c5375581be512e32af2e625472631e1d6cc1f`. For this tag only, the workflow skipped its test suites and validation gates; commit `fa386105` restored them. [Release and assets](https://github.com/jkelly/PiSharp/releases/tag/v1.7.0.1) · [Tagged workflow](https://github.com/jkelly/PiSharp/actions/runs/46205607764)
 
