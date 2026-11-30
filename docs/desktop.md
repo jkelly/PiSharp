@@ -7,7 +7,7 @@ PiSharp Desktop is an experimental Windows agent workbench ([decision 0019](deci
 
 The app is a client of the host. The contract between them is [desktop-host-api.md](desktop-host-api.md).
 
-It is experimental: nothing is packed or released, and the data format, the API and the app may change in any commit.
+It is experimental: it is not on NuGet, and its zip ships as an extra asset of each GitHub release. The data format, the API and the app may change in any commit.
 
 ## Requirements
 
@@ -18,7 +18,7 @@ It is experimental: nothing is packed or released, and the data format, the API 
 
 ## Install
 
-Download or build `PiSharp.Desktop-win-x64-<version>.zip` (see [Publish](#publish)), unzip it anywhere, and run `PiSharp.Desktop.exe`. The zip is self-contained: it doesn't need a .NET runtime. Nothing is signed yet, so SmartScreen may warn the first time.
+Download `PiSharp.Desktop-win-x64-<version>.zip` from the assets of a [GitHub release](https://github.com/jkelly/PiSharp/releases) (from the release after 1.7.0.1 on), or build it yourself (see [Publish](#publish)). Unzip it anywhere and run `PiSharp.Desktop.exe`. The zip is self-contained: it doesn't need a .NET runtime. Nothing is signed yet, so SmartScreen may warn the first time.
 
 To remove it, turn off **Settings › Host › Start at sign-in** (or delete the `PiSharp Desktop Host` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`), stop the host, and delete the folder. Your data stays in the data folder until you delete it.
 
@@ -46,7 +46,7 @@ The script publishes the app and the host self-contained for `win-x64` and merge
 
 A runtime-specific restore rewrites every `packages.lock.json` in the build. The script puts them back afterwards, so a local publish leaves the tree clean.
 
-`smoke-desktop.ps1` starts the published host on a temporary data folder (`--faux --port 0 --no-autostart`). It checks `/healthz` and `/v1/desk/status`, then starts the app on the same folder and checks that both stay up. It stops both and deletes the folder afterwards. CI runs both scripts ([`desktop.yml`](../.github/workflows/desktop.yml)) and uploads the zip as the `pisharp-desktop-win-x64` artifact.
+`smoke-desktop.ps1` starts the published host on a temporary data folder (`--faux --port 0 --no-autostart`). It checks `/healthz` and `/v1/desk/status`, then starts the app on the same folder and checks that both stay up. It stops both and deletes the folder afterwards. CI runs both scripts ([`desktop.yml`](../.github/workflows/desktop.yml)) and uploads the zip as the `pisharp-desktop-win-x64` artifact. A tag release runs the same workflow with the release version and attaches the zip to the GitHub release.
 
 ## The host
 

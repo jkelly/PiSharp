@@ -86,7 +86,7 @@ The owner chose (2026-11-28):
 ## Not done yet
 
 - The rest of the desktop app (the full task editor; see the phases in the plan).
-- A signed installer (MSIX or MSI), a Windows ARM64 build and auto-update. The zip is unsigned and released nowhere.
+- A signed installer (MSIX or MSI), a Windows ARM64 build and auto-update. The zip is unsigned. Since 2026-11-30 the tag release builds it with the release version and attaches it to the GitHub release (`release.yml` calls `desktop.yml`); the first release to carry it is the one after 1.7.0.1.
 - Proof that the CI job's UI and smoke steps pass on a hosted runner. Locally, on Windows 11 with WebView2 present, the published app
   and host ran together.
 - Agent Tasks in the host: a run's spend and its start commit are kept in memory only. After a host restart a resumed run's budget

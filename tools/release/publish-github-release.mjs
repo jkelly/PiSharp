@@ -30,6 +30,30 @@ async function regularFile(path) {
   } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
 
+// PiSharp Desktop zips (decision 0019) built by the release's desktop job: PiSharp.Desktop-<rid>-<version>.zip, nothing else.
+// The directory is optional unless required; when it exists, every file in it must be one of these zips.
+export async function desktopAssets(directory, version, required = false) {
+  let stat;
+  try { stat = await lstat(directory); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  if (!stat) {
+    if (required) throw new Error('The PiSharp Desktop zip is required but no desktop directory was supplied');
+    return [];
+  }
+  if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Desktop zips must be in a regular directory');
+  const pattern = new RegExp(`^PiSharp\\.Desktop-win-(?:x64|arm64)-${version.replace(/[.]/g, '\\.')}\\.zip$`);
+  const found = [];
+  for (const name of (await readdir(directory)).sort()) {
+    if (!pattern.test(name)) throw new Error(`Unexpected file in the desktop directory: ${name}`);
+    const path = join(directory, name);
+    if (!(await regularFile(path))?.size) throw new Error('Desktop zips must be nonempty regular files');
+    found.push(path);
+  }
+  if (!found.some(path => path.endsWith(`-win-x64-${version}.zip`)) && required)
+    throw new Error(`PiSharp.Desktop-win-x64-${version}.zip is required but was not supplied`);
+  return found;
+}
+
 export async function publishGitHubRelease(options, { gh = runGh } = {}) {
   const { repo, version, tag, expectedSourceSha, eventName, refType } = options;
   if (eventName !== 'push' || refType !== 'tag') throw new Error('Release publication requires a tag push');
@@ -51,6 +75,7 @@ export async function publishGitHubRelease(options, { gh = runGh } = {}) {
     assets.push(path);
   }
   if (!assets.length) throw new Error('No validated release packages were supplied');
+  assets.push(...await desktopAssets(resolve(cwd, options.desktopDirectory ?? 'artifacts/desktop'), version, options.requireDesktop));
   const notes = resolve(cwd, options.notesDirectory ?? 'docs/release-notes', `${version}.md`);
   const hasNotes = Boolean(await regularFile(notes));
   const prerelease = version.includes('-');
@@ -154,6 +179,6 @@ export async function publishGitHubRelease(options, { gh = runGh } = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const result = await publishGitHubRelease({ repo: process.env.GITHUB_REPOSITORY, version: process.env.VERSION,
     tag: process.env.GITHUB_REF_NAME, expectedSourceSha: process.env.GITHUB_SHA,
-    eventName: process.env.GITHUB_EVENT_NAME, refType: process.env.GITHUB_REF_TYPE });
+    eventName: process.env.GITHUB_EVENT_NAME, refType: process.env.GITHUB_REF_TYPE, requireDesktop: true });
   console.log(JSON.stringify(result));
 }

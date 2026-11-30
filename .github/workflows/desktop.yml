@@ -8,6 +8,9 @@ name: Desktop
 # the self-contained zip (tools/desktop/publish-desktop.ps1), the smoke step starts it on a temporary data folder, and the zip is uploaded.
 # Linux and macOS jobs never build these projects; the net10.0-windows ones set EnableWindowsTargeting so the weekly audit's restore of
 # PiSharp.slnx on Linux still works.
+#
+# The tag release calls this workflow (workflow_call) with the release version. The zip is then stamped with that version and must exist,
+# and the release job attaches it to the GitHub release as PiSharp.Desktop-win-x64-<version>.zip.
 on:
   push:
     branches: [main, feature/desktop]
@@ -22,12 +25,22 @@ on:
       - 'docs/**'
       - 'AI_DOCS/**'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      source_sha:
+        type: string
+        required: true
+      version:
+        description: Version stamped on the zip (the release version)
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.ref }}
+  # A called run takes the caller's workflow name, so a release never cancels (or is cancelled by) branch CI.
+  group: desktop-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -37,6 +50,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
 
       - uses: actions/setup-dotnet@v6
         with:
@@ -88,7 +103,11 @@ jobs:
       - name: Publish the PiSharp Desktop zip
         if: ${{ !cancelled() }}
         shell: pwsh
-        run: ./tools/desktop/publish-desktop.ps1 -PackageSource https://api.nuget.org/v3/index.json
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ($env:VERSION) { ./tools/desktop/publish-desktop.ps1 -PackageSource https://api.nuget.org/v3/index.json -Version $env:VERSION }
+          else { ./tools/desktop/publish-desktop.ps1 -PackageSource https://api.nuget.org/v3/index.json }
 
       - name: Smoke-run the published app and host
         if: ${{ !cancelled() }}
@@ -103,7 +122,8 @@ jobs:
         with:
           name: pisharp-desktop-win-x64
           path: artifacts/desktop/*.zip
-          if-no-files-found: warn
+          # A release run must produce the zip; branch CI only warns.
+          if-no-files-found: ${{ inputs.version && 'error' || 'warn' }}
 
       - uses: actions/upload-artifact@v7
         if: always()

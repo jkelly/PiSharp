@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { publishGitHubRelease } from './publish-github-release.mjs';
+import { desktopAssets, publishGitHubRelease } from './publish-github-release.mjs';
 
 const sha = 'a'.repeat(40);
 const tagObjectSha = 'b'.repeat(40);
@@ -11,7 +11,7 @@ const response = (status, body, code = status === 200 ? 0 : 1) => ({ code, stder
   stdout: `HTTP/2.0 ${status} status\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(body)}\n` });
 const absent = () => response(404, { message: 'Not Found' });
 
-async function fixture(run, { version = '1.5.0.1', notes = true } = {}) {
+async function fixture(run, { version = '1.5.0.1', notes = true, desktop } = {}) {
   const cwd = await mkdtemp(join(tmpdir(), 'pisharp release '));
   try {
     await mkdir(join(cwd, 'packages'));
@@ -19,8 +19,12 @@ async function fixture(run, { version = '1.5.0.1', notes = true } = {}) {
     await writeFile(join(cwd, 'packages', `PiSharp.AI.${version}.nupkg`), 'validated package fixture A');
     await writeFile(join(cwd, 'packages', `PiSharp.Cli.${version}.nupkg`), 'validated package fixture B');
     if (notes) await writeFile(join(cwd, 'notes', `${version}.md`), 'Prepared release notes');
+    if (desktop) {
+      await mkdir(join(cwd, 'desktop'));
+      for (const [name, content] of Object.entries(desktop)) await writeFile(join(cwd, 'desktop', name), content);
+    }
     await run({ cwd, version, tag: `v${version}`, repo: 'jkelly/PiSharp', expectedSourceSha: sha,
-      eventName: 'push', refType: 'tag', packageDirectory: 'packages', notesDirectory: 'notes' });
+      eventName: 'push', refType: 'tag', packageDirectory: 'packages', notesDirectory: 'notes', desktopDirectory: 'desktop' });
   } finally { await rm(cwd, { recursive: true, force: true }); }
 }
 
@@ -284,4 +288,43 @@ test('by-ID recheck failures or changed tag refuse promotion after upload', asyn
       assert.deepEqual(fake.writes().map(args => args[1]), ['upload']);
     }
   });
+});
+
+test('the PiSharp Desktop zip is attached after the packages when the release is created', async () => fixture(async options => {
+  const fake = fakeGh(options);
+  const result = await publishGitHubRelease({ ...options, requireDesktop: true }, fake);
+  assert.equal(result.assets, 3);
+  assert.deepEqual(fake.writes()[0].slice(-3), [join(options.cwd, 'packages', 'PiSharp.AI.1.5.0.1.nupkg'),
+    join(options.cwd, 'packages', 'PiSharp.Cli.1.5.0.1.nupkg'), join(options.cwd, 'desktop', 'PiSharp.Desktop-win-x64-1.5.0.1.zip')]);
+}, { desktop: { 'PiSharp.Desktop-win-x64-1.5.0.1.zip': 'desktop zip fixture' } }));
+
+test('the PiSharp Desktop zip is uploaded to a matching draft', async () => fixture(async options => {
+  const fake = fakeGh(options, { release: { id: 23, tag_name: options.tag, draft: true } });
+  await publishGitHubRelease({ ...options, requireDesktop: true }, fake);
+  assert.equal(fake.writes()[0].at(-1), join(options.cwd, 'desktop', 'PiSharp.Desktop-win-x64-1.5.0.1.zip'));
+}, { desktop: { 'PiSharp.Desktop-win-x64-1.5.0.1.zip': 'desktop zip fixture' } }));
+
+test('a required desktop zip that is missing stops publication before any GitHub call', async () => fixture(async options => {
+  const fake = fakeGh(options);
+  await assert.rejects(publishGitHubRelease({ ...options, requireDesktop: true }, fake), /PiSharp Desktop zip is required/);
+  assert.equal(fake.commands.length, 0);
+}));
+
+test('desktop zips for another version, stray files and empty zips are refused', async () => {
+  for (const [desktop, message] of [
+    [{ 'PiSharp.Desktop-win-x64-1.5.0.zip': 'zip' }, /Unexpected file in the desktop directory/],
+    [{ 'PiSharp.Desktop-win-x64-1.5.0.1.zip': 'zip', 'notes.txt': 'stray' }, /Unexpected file in the desktop directory: notes\.txt/],
+    [{ 'PiSharp.Desktop-win-x64-1.5.0.1.zip': '' }, /nonempty regular files/],
+    [{ 'PiSharp.Desktop-win-arm64-1.5.0.1.zip': 'zip' }, /win-x64-1\.5\.0\.1\.zip is required/],
+  ]) await fixture(async options => {
+    const fake = fakeGh(options);
+    await assert.rejects(publishGitHubRelease({ ...options, requireDesktop: true }, fake), message);
+    assert.equal(fake.commands.length, 0);
+  }, { desktop });
+});
+
+test('without a desktop directory an optional run attaches packages only', async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'pisharp desktop '));
+  try { assert.deepEqual(await desktopAssets(join(cwd, 'missing'), '1.5.0.1'), []); }
+  finally { await rm(cwd, { recursive: true, force: true }); }
 });

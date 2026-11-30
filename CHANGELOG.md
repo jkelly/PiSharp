@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.0.2] - 2026-11-30
+
+PiSharp Desktop, an experimental Windows app for running agent threads and scheduled Agent Tasks on Pi Durable, ships as `PiSharp.Desktop-win-x64-1.7.0.2.zip` on the GitHub release. It is not a NuGet package. See the [desktop guide](https://pisharp.ai/docs/guides/desktop/).
+
+- `pisharp durable tasks` lists, creates, previews, runs, pauses and cancels scheduled Agent Tasks on a durable device.
+- ChatGPT (Codex) replies over WebSocket that call a tool now continue the turn.
+- The durable server and web relays no longer stall a stream when a single event is larger than the backlog limit.
+
 ## [1.7.0.1] - 2026-11-28
 
 The `pisharp durable` editor now has the same autocomplete popup as interactive mode. Type `/` to list its commands and `@` to complete file paths. `/model <provider/model>` sets the model directly. Like interactive mode, `@` uses fd and downloads it unless `PI_OFFLINE` is set.
