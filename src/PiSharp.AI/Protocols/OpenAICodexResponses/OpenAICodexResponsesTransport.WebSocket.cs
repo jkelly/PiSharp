@@ -339,10 +339,11 @@ public sealed partial class OpenAICodexResponsesTransport
     }
 
     /// <summary>The response's own items for the next delta: the assistant message projected as request input (without configuration
-    /// updates: the next request's own projection puts the reply's recorded level before these items), less any tool outputs.</summary>
+    /// updates: the next request's own projection puts the reply's recorded level before these items), less any tool outputs. A reply
+    /// that calls tools has no results yet, so the projection fills them in (as Pi's transform-messages does) and they are dropped here.</summary>
     private JsonArray ResponseItems(AssistantMessage message)
     {
-        var projector = new ResponsesTranscriptProjector(ProjectionOptions());
+        var projector = new ResponsesTranscriptProjector(ProjectionOptions() with { SynthesizeMissingToolResults = true });
         var request = new ChatRequest(_model, [new TranscriptEntry("assistant", PiWireJson.WriteMessage(message))]);
         var items = JsonNode.Parse(projector.ProjectInput(request, CancellationToken.None).ToString(), documentOptions: JsonData.DocumentOptions) as JsonArray ?? [];
         return new JsonArray([.. items.Where(item => item?["type"] is not JsonValue type || !type.TryGetValue<string>(out var name) ||

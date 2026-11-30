@@ -18,6 +18,7 @@ internal static partial class Program
     [
         ("codex-ws.handshake-headers-and-response-create-frame", CodexWebSocketHandshake),
         ("codex-ws.session-connection-reuse-and-previous-response-id-delta", CodexWebSocketContinuation),
+        ("codex-ws.a-tool-call-reply-completes-and-its-result-goes-as-a-delta", CodexWebSocketToolCallContinuation),
         ("codex-ws.disable-continuation-sends-full-context", CodexWebSocketDisableContinuation),
         ("codex-ws.sse-fallback-before-the-first-event-and-for-the-session", CodexWebSocketFallback),
         ("codex-ws.failures-after-start-retries-and-codex-errors", CodexWebSocketFailures),
@@ -89,6 +90,46 @@ internal static partial class Program
             Check(await server.WaitAsync(() => server.Closes.Contains("1000 done")), "an uncached connection closes with 1000 done");
         }
         finally { OpenAICodexWebSockets.CloseSessions("sess-ws-handshake"); OpenAICodexWebSockets.ResetDebugStats("sess-ws-handshake"); }
+    }
+
+    // A reply that calls a tool is kept as the session's continuation before its result exists. Keeping it once failed the reply with
+    // "Provider transport failed." (the projection refused the call without a result), so every tool call over the WebSocket failed.
+    private static async Task CodexWebSocketToolCallContinuation()
+    {
+        await using var server = new CodexServer();
+        string[] toolCall =
+        [
+            """{"type":"response.created","response":{"id":"resp-1","status":"in_progress"}}""",
+            """{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"read","arguments":""}}""",
+            """{"type":"response.function_call_arguments.delta","output_index":0,"item_id":"fc_1","delta":"{\"path\":\"a\"}"}""",
+            """{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"read","arguments":"{\"path\":\"a\"}","status":"completed"}}""",
+            """{"type":"response.completed","response":{"id":"resp-1","status":"completed","output":[],"usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12}}}"""
+        ];
+        server.OnFrame = (connection, frame) => connection.SendAllAsync(frame.Contains("function_call_output", StringComparison.Ordinal) ? CodexCompleted : toolCall);
+        const string session = "sess-ws-tool-call";
+        var (transport, model, _) = CodexOver(server, "auto", session);
+        try
+        {
+            var events = await Collect(transport, Hi(model));
+            var first = events[^1] as StreamDone ?? throw new CheckException("tool call reply: " + ErrorMessage(events[^1]));
+            var call = first.Message.Content.OfType<ToolCallContent>().Single();
+            Equal("read", call.Name, "the tool call");
+            var result = new JsonObject
+            {
+                ["role"] = "toolResult", ["toolCallId"] = call.Id, ["toolName"] = "read",
+                ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = "file a" }), ["isError"] = false, ["timestamp"] = 4,
+            };
+            var second = new ChatRequest(model, [Entry("""{"role":"user","content":"Hi","timestamp":2}"""), new TranscriptEntry("assistant", PiWireJson.WriteMessage(first.Message)),
+                new TranscriptEntry("toolResult", JsonData.Parse(result.ToJsonString()))], 5);
+            var next = await Collect(transport, second);
+            Check(next[^1] is StreamDone, "the reply after the tool result: " + ErrorMessage(next[^1]));
+            var delta = JsonNode.Parse(server.Frames[1].Text)!;
+            Equal("resp-1", delta["previous_response_id"]?.GetValue<string>(), "previous_response_id");
+            var input = delta["input"]!.AsArray();
+            Check(input.Count == 1 && input[0]!["type"]?.GetValue<string>() == "function_call_output" && input[0]!["call_id"]?.GetValue<string>() == "call_1",
+                "only the tool result goes: " + input.ToJsonString());
+        }
+        finally { OpenAICodexWebSockets.CloseSessions(session); OpenAICodexWebSockets.ResetDebugStats(session); }
     }
 
     private static async Task CodexWebSocketContinuation()
