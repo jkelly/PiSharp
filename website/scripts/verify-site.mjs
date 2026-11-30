@@ -74,6 +74,12 @@ for (const page of ['index.html', 'sdk/index.html', 'llms.txt']) {
 	if (!readFileSync(join(distDir, page), 'utf8').includes(install))
 		throw new Error(`${page} must offer the published CLI install command: ${install}`);
 }
+// PiSharp Desktop ships as a GitHub release asset from 1.7.0.2 on. The home page and the desktop guide link the published version's zip.
+const desktopZip = `https://github.com/jkelly/PiSharp/releases/download/v${published}/PiSharp.Desktop-win-x64-${published}.zip`;
+for (const page of ['index.html', 'docs/guides/desktop/index.html']) {
+	if (!readFileSync(join(distDir, page), 'utf8').includes(desktopZip))
+		throw new Error(`${page} must link the published PiSharp Desktop zip: ${desktopZip}`);
+}
 
 // Verify every entry in samples/agents/catalog.json appears on /samples/.
 const samplesPagePath = join(distDir, 'samples', 'index.html');

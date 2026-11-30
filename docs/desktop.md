@@ -18,7 +18,7 @@ It is experimental: it is not on NuGet, and its zip ships as an extra asset of e
 
 ## Install
 
-Download `PiSharp.Desktop-win-x64-<version>.zip` from the assets of a [GitHub release](https://github.com/jkelly/PiSharp/releases) (from the release after 1.7.0.1 on), or build it yourself (see [Publish](#publish)). Unzip it anywhere and run `PiSharp.Desktop.exe`. The zip is self-contained: it doesn't need a .NET runtime. Nothing is signed yet, so SmartScreen may warn the first time.
+Download `PiSharp.Desktop-win-x64-<version>.zip` from the assets of the [latest GitHub release](https://github.com/jkelly/PiSharp/releases/latest) (every release from 1.7.0.2 on carries it), or build it yourself (see [Publish](#publish)). Unzip it anywhere and run `PiSharp.Desktop.exe`. The zip is self-contained: it doesn't need a .NET runtime. Nothing is signed yet, so SmartScreen may warn the first time.
 
 To remove it, turn off **Settings › Host › Start at sign-in** (or delete the `PiSharp Desktop Host` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`), stop the host, and delete the folder. Your data stays in the data folder until you delete it.
 
