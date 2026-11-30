@@ -124,7 +124,7 @@ git push origin "refs/tags/$release_tag"
 
 ## The release workflow
 
-`release.yml` has three packaging/publication jobs plus four reusable validation gates, each receiving the exact release `github.sha`. Required failures must be diagnosed and corrected before readiness is claimed. Local Windows receipts or a workflow definition do not establish hosted success. Separate web/browser suites are optional for this release path.
+`release.yml` has three packaging/publication jobs plus four reusable validation gates and the PiSharp Desktop job, each receiving the exact release `github.sha`. Required failures must be diagnosed and corrected before readiness is claimed. Local Windows receipts or a workflow definition do not establish hosted success. Separate web/browser suites are optional for this release path.
 
 ### Four required validation gates
 
@@ -136,6 +136,10 @@ git push origin "refs/tags/$release_tag"
 | `native-env-validation` / `env-native.yml` | Native daemon publish, notices/integrity and real platform smoke/PTY checks. Windows verifies explicit PTY `ENOTSUP`. |
 
 The build/package validation is also required. The package inventory (29 packages in published 1.6.0; 31 packages from 1.6.0.1 with `PiSharp.Extensions.AI` and `PiSharp.Templates`) and new-library consumer gate must pass against the intended candidate sources. A successful platform job covers its tested toolchain/ABI, not additional RIDs or older operating systems. Review actual logs and artifacts before marking the candidate ready.
+
+### PiSharp Desktop
+
+The `desktop` job calls [`desktop.yml`](https://github.com/jkelly/PiSharp/blob/main/.github/workflows/desktop.yml) with the release version once the build job has resolved it. On Windows it runs the Desktop host, app and panels suites, publishes the self-contained `PiSharp.Desktop-win-x64-<version>.zip`, smoke-runs it and uploads it as the `pisharp-desktop-win-x64` artifact. The publish job waits for it, so a desktop failure stops the release before anything reaches NuGet. The app stays experimental and is not a NuGet package.
 
 ### Build
 
@@ -159,7 +163,7 @@ dotnet nuget push "artifacts/packages/*.nupkg" --api-key <short-lived key> --sou
 
 ### GitHub release
 
-After the publish job succeeds, the release job creates the GitHub release for the tag, titled `PiSharp <version>`, with `--verify-tag`. Its body is `docs/release-notes/<version>.md`, or generated notes if that file doesn't exist. The packages are attached.
+After the publish job succeeds, the release job creates the GitHub release for the tag, titled `PiSharp <version>`, with `--verify-tag`. Its body is `docs/release-notes/<version>.md`, or generated notes if that file doesn't exist. The packages are attached, followed by `PiSharp.Desktop-win-x64-<version>.zip`. `publish-github-release.mjs` refuses to publish if that zip is missing, names another version, or sits beside any other file. Release verification compares only the `.nupkg` assets with NuGet.
 
 ## Build the packages
 

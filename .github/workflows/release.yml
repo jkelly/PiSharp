@@ -1,7 +1,8 @@
 name: Release
 
 # Push a version tag (v1.6.0, or a fourth-segment C#-only patch) to build, validate,
-# publish every package to NuGet with trusted publishing, and create the GitHub release.
+# publish every package to NuGet with trusted publishing, and create the GitHub release
+# with the packages and the PiSharp Desktop zip as assets.
 # Run manually to do a dry run: it builds and validates the packages but publishes nothing.
 on:
   push:
@@ -49,6 +50,15 @@ jobs:
     uses: ./.github/workflows/env-native.yml
     with:
       source_sha: ${{ github.sha }}
+
+  # PiSharp Desktop (experimental, Windows only): its suites, the self-contained zip stamped with the release version, and a smoke run.
+  # NuGet publication waits for it, so a desktop failure stops the release before anything is published.
+  desktop:
+    needs: [build]
+    uses: ./.github/workflows/desktop.yml
+    with:
+      source_sha: ${{ github.sha }}
+      version: ${{ needs.build.outputs.version }}
 
   build:
     name: Build, pack and validate
@@ -175,7 +185,7 @@ jobs:
 
   publish:
     name: Publish to NuGet
-    needs: [build, core-validation, durable-validation, gap-validation, native-env-validation]
+    needs: [build, desktop, core-validation, durable-validation, gap-validation, native-env-validation]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: nuget
@@ -207,7 +217,7 @@ jobs:
 
   release:
     name: Create GitHub release
-    needs: [build, publish, core-validation, durable-validation, gap-validation, native-env-validation]
+    needs: [build, desktop, publish, core-validation, durable-validation, gap-validation, native-env-validation]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
@@ -223,6 +233,11 @@ jobs:
         with:
           name: packages
           path: artifacts
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: pisharp-desktop-win-x64
+          path: artifacts/desktop
 
       - name: Create release
         env:
