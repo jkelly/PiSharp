@@ -51,8 +51,8 @@ All JSON is camelCase. Times are Unix milliseconds (UTC). Every route needs `Aut
 | `DELETE /v1/desk/projects/{id}` | `204` (its threads are kept) |
 | `GET /v1/desk/threads` | `[Thread]`, newest first |
 | `POST /v1/desk/threads` | `NewThread` → `Thread`. The first message is sent if one is given. |
-| `PATCH /v1/desk/threads/{sessionId}` | `{ name?, accessMode?: "ask" \| "allowList" \| "auto" \| null }` → `Thread` |
-| `DELETE /v1/desk/threads/{sessionId}?removeWorktree=true` | `204` |
+| `PATCH /v1/desk/threads/{sessionId}` | `{ name?, accessMode?: "ask" \| "allowList" \| "auto" \| null, settled?: bool, archived?: bool }` → `Thread` |
+| `DELETE /v1/desk/threads/{sessionId}?removeWorktree=true` | `204`. Deletes the thread for good. |
 | `GET /v1/desk/approvals` | `[Approval]` |
 | `POST /v1/desk/approvals/{id}` | `{ choice: "allow-once" \| "always" \| "deny", reason? }` → `204`. `always` adds a grant for this thread (a task run: for the task). |
 | `GET /v1/desk/events` | SSE. Events: `approvals` (data `[Approval]`), `threads` (data `[Thread]`), `status` (data status), `tasks` (data `{ taskId?, runId? }`, see section 3). One snapshot of each is sent on connect. |
@@ -67,7 +67,7 @@ All JSON is camelCase. Times are Unix milliseconds (UTC). Every route needs `Aut
 The types:
 - `Project` = `{ id, name, path, isGitRepository, branch? }`
 - `NewThread` = `{ projectId, workspace: "in-place" | "worktree", baseBranch?, branch?, model: { provider, modelId } | null, thinkingLevel?, accessMode?: "ask" | "allowList" | "auto", planMode?: bool, firstMessage?, name? }`
-- `Thread` = `{ sessionId, agentId, projectId, name, cwd, workspace, branch?, worktreePath?, baseBranch?, createdAt, busy, waiting, taskRunId?, agentTaskId?, model }`
+- `Thread` = `{ sessionId, agentId, projectId, name, cwd, workspace, branch?, worktreePath?, baseBranch?, createdAt, busy, waiting, taskRunId?, agentTaskId?, model, accessMode?, settledAt?, archivedAt? }`
   - `waiting` is true when an approval or question is open.
   - `taskRunId` is set when an Agent Task started the thread.
 - `Approval` = `{ id, sessionId, agentId, toolTaskId, callId, tool, arguments, createdAt, source: { kind: "thread" | "task-run", agentTaskId?, runId? } }`
@@ -76,7 +76,7 @@ The types:
 How the host answers (`PiSharp.Desktop.Host`):
 - Errors are the device API's `{ error: { code, message } }` with its codes and statuses (`invalid` 400, `unauthorized` 401, `not_found` 404, `conflict` 409, `too_large` 413).
 - `POST /v1/desk/projects` with a folder that already is a project returns that project.
-- `GET /v1/desk/threads` lists every session of the device, including ones made through `/v1` or by a task; `projectId` is null when none is known. `Thread` also carries `accessMode?`, the thread's own mode when it has one.
+- `GET /v1/desk/threads` lists every session of the device, including ones made through `/v1` or by a task; `projectId` is null when none is known. `Thread` also carries `accessMode?`, the thread's own mode when it has one, and `settledAt?` and `archivedAt?` (Unix ms) when the thread is marked done or archived. Archived threads are listed too; the app shows them apart.
 - A thread without `model` gets Settings › Defaults' model, else the first model of the first connected provider. Its access mode replaces Settings › Tools' mode for that thread: `ask` asks before every writing call, `allowList` uses Settings › Tools' allow-list, `auto` asks nothing.
 - `worktree` threads get `<data>\worktrees\t-<id>` on a new `branch` (default `desk/t-<id>`) from `baseBranch` (default the project's current branch). Git runs with no hooks and no fsmonitor.
 - `PATCH /v1/desk/threads/{sessionId}` with `accessMode` stores the mode in `desk.json` (a session without a record, such as a task run's,
@@ -88,7 +88,15 @@ How the host answers (`PiSharp.Desktop.Host`):
 - `tasks` events come from two places. Each run change sends `{ taskId, runId }`, with fresh `threads` and `status`. A task's own change
   (create, change, pause, delete, `pause-all`) sends `{ taskId }`, or `{}` for `pause-all`/`resume-all`. `status.tasksPaused` is
   `pause-all`'s state, which the tray's "pause all" sets with `POST /v1/tasks/pause-all`.
-- `DELETE /v1/desk/threads/{sessionId}` archives the session (as the Web Agent deletes a chat: it moves to `device\archive\`, nothing is deleted). `removeWorktree=true` also runs `git worktree remove --force`; the branch is kept.
+- `PATCH` with `settled: true` marks the thread done (`settledAt`); `false` reopens it. A thread marked done keeps working as before: the app
+  dims it and leaves it out of the Inbox and waiting counts, and sending it a message reopens it. Marking it done again keeps the first time.
+- `PATCH` with `archived: true` archives it (`archivedAt`): the host aborts its busy agents and drops its open approvals, and the session
+  and its history are kept. `false` restores it. The app lists archived threads under Archived, and sending one a message restores it.
+  Both flags live in `desk.json` (a session without a record gets one), can be sent with `name` and `accessMode`, and must be `true` or
+  `false` (else `400`, and nothing changes).
+- `DELETE /v1/desk/threads/{sessionId}` deletes the thread for good: the device's session delete (it stops the session, moves it to
+  `device\trash\` and removes it), the thread's `desk.json` record and its approvals. `removeWorktree=true` also runs
+  `git worktree remove --force`; the branch is kept. To keep a thread out of the way without losing it, archive it.
 - `POST /v1/desk/approvals/{id}`: `404` when nothing waits under that id, `409` when it was already decided. `always` grants the exact call (the bash or powershell command as run, else the tool) to the thread until the host restarts. On an active task run's approval it adds the call to the task's allow list instead (section 3).
 - `GET /v1/desk/models` leaves out models Settings › Models hides. A provider is `connected` when it needs no credentials or its active account is connected.
 - `POST /v1/desk/accounts/sign-in` is `400` with `--faux` (offline).
@@ -99,7 +107,7 @@ Threads use the durable API for everything else: messages (`POST /v1/sessions/{s
 
 ### AgentTask
 
-```json
+``json
 {
   "id": "t_8f3e21aa", "name": "Nightly dependency audit", "enabled": true, "revision": 3, "createdAt": 0, "updatedAt": 0,
   "target": { "kind": "prompt", "prompt": "..." },
@@ -112,7 +120,7 @@ Threads use the durable API for everything else: messages (`POST /v1/sessions/{s
   "overlap": "skip", "missed": "run-once", "timeoutMinutes": 60, "budgetUsd": null,
   "nextAt": 0, "lastRun": null
 }
-```
+``
 
 - `target`:
   - `{ kind: "prompt", prompt }`;
@@ -150,12 +158,12 @@ Threads use the durable API for everything else: messages (`POST /v1/sessions/{s
 
 ### AgentTaskRun
 
-```json
+``json
 { "id": "r_...", "taskId": "t_...", "taskRevision": 3, "taskName": "...",
   "reason": { "kind": "cron", "detail": "0 3 * * *" }, "slot": 0,
   "status": "running", "sessionId": "...", "agentId": 1, "submissionId": 5, "jobTaskId": null, "cwd": "...", "branch": null,
   "queuedAt": 0, "startedAt": 0, "endedAt": null, "summary": null, "error": null, "costUsd": null, "files": null, "diff": null }
-```
+``
 
 - `submissionId` is set for a prompt run, `jobTaskId` (the job's durable task) for a job run.
 - `files` and `diff` are what the run changed, from the host's `CollectTaskRunChanges` hook (null without it; the diff is cut to 100 000

@@ -248,7 +248,7 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
         return new DeskThread(session.Id, main, record?.ProjectId ?? link?.ProjectId, session.Name, session.Cwd, record?.Workspace ?? DeskWorkspace.InPlace,
             record?.Branch, record?.WorktreePath, record?.BaseBranch, session.CreatedAt.ToUnixTimeMilliseconds(), busy, waiting, link?.RunId,
             link?.AgentTaskId, session.Model is { } model ? new DeskModelRef(model.Provider, model.ModelId) : null)
-        { AccessMode = record?.AccessMode };
+        { AccessMode = record?.AccessMode, SettledAt = record?.SettledAt, ArchivedAt = record?.ArchivedAt };
     }
 
     public async Task<DeskThread> CreateThreadAsync(NewThread request, CancellationToken cancellationToken)
@@ -341,11 +341,47 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
         return await ThreadAsync(session, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Marks thread <paramref name="sessionId"/> done or not (<paramref name="settled"/>) and archives or restores it
+    /// (<paramref name="archived"/>); null leaves either as it is. Archiving stops the thread's work and drops its approvals first. A session
+    /// without a desk record (a task run, or one made through /v1) gets one.</summary>
+    public async Task<DeskThread> SetThreadStateAsync(string sessionId, bool? settled, bool? archived, CancellationToken cancellationToken)
+    {
+        var session = Host.ResolveSession(sessionId);
+        var record = store.Thread(session.Id) ?? new ThreadRecord { ProjectId = DeskTasks.LinkOf(this, session.Id)?.ProjectId };
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (archived == true && record.ArchivedAt is null) await StopThreadAsync(session).ConfigureAwait(false);
+        record = record with
+        {
+            SettledAt = settled switch { true => record.SettledAt ?? now, false => null, null => record.SettledAt },
+            ArchivedAt = archived switch { true => record.ArchivedAt ?? now, false => null, null => record.ArchivedAt },
+        };
+        store.SetThread(session.Id, record);
+        events.Signal(DeskEventKinds.Threads, DeskEventKinds.Status);
+        return await ThreadAsync(session, cancellationToken).ConfigureAwait(false);
+    }
+
+    // Aborts every busy agent of a thread being archived, and drops its approvals (they could never be answered from the sidebar).
+    private async Task StopThreadAsync(HostedSession session)
+    {
+        if (session.IsAvailable)
+        {
+            try
+            {
+                foreach (var agent in await session.AgentsAsync(CancellationToken.None).ConfigureAwait(false))
+                    if (agent.Busy) await session.AbortAsync(agent.Id).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is DurableHostException or ObjectDisposedException or InvalidOperationException) { /* Closing. */ }
+        }
+        broker.Forget(session.Id, notify: true);
+    }
+
+    /// <summary>Deletes thread <paramref name="sessionId"/> for good: its session and history (the durable host's delete, not an archive), its
+    /// desk record and, with <paramref name="removeWorktree"/>, its worktree (the branch is kept).</summary>
     public async Task DeleteThreadAsync(string sessionId, bool removeWorktree, CancellationToken cancellationToken)
     {
         var session = Host.ResolveSession(sessionId);
         var record = store.Thread(session.Id);
-        await Host.ArchiveSessionAsync(session.Id, cancellationToken).ConfigureAwait(false);
+        await Host.DeleteSessionAsync(session.Id, cancellationToken).ConfigureAwait(false);
         broker.Forget(session.Id, notify: true);
         if (bindings.Get(session.Id) is not null) bindings.Update(session.Id, binding => binding with { Archived = bindings.Now() });
         if (removeWorktree && record?.WorktreePath is { } path)

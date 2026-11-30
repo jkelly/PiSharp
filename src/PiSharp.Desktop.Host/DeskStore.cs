@@ -20,6 +20,10 @@ internal sealed record ThreadRecord
     public string? WorktreePath { get; init; }
     /// <summary>The thread's approval mode (<c>ask</c>, <c>allowList</c> or <c>auto</c>), or null for Settings › Tools.</summary>
     public string? AccessMode { get; init; }
+    /// <summary>When the person marked the thread done (Unix ms), or null.</summary>
+    public long? SettledAt { get; init; }
+    /// <summary>When the person archived the thread (Unix ms), or null. An archived thread keeps its session; the app lists it apart.</summary>
+    public long? ArchivedAt { get; init; }
 }
 
 /// <summary>The workspace modes.</summary>

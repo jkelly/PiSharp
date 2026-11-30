@@ -58,5 +58,56 @@ internal static partial class Program
             group.ToggleExpandedCommand.Execute(null);
             Check(!group.IsExpanded, "collapsed");
         }),
+
+        Case("sidebar.done-and-archived-threads", async () =>
+        {
+            var projects = new[] { new DeskProject { Id = "p", Name = "P", Path = "C:\\p" } };
+            DeskThread[] threads =
+            [
+                new() { SessionId = "open", ProjectId = "p", CreatedAt = 3 },
+                new() { SessionId = "done", ProjectId = "p", CreatedAt = 2, SettledAt = 10 },
+                new() { SessionId = "old", ProjectId = "p", CreatedAt = 1, ArchivedAt = 20 },
+                new() { SessionId = "older", ProjectId = null, CreatedAt = 0, ArchivedAt = 30, Waiting = true },
+            ];
+            var actions = new RecordingRowActions();
+            var groups = SidebarGrouping.Group(projects, threads, [], DateTimeOffset.UtcNow, actions);
+            Equal("P,Archived · 2", string.Join(",", groups.Select(group => group.Name)), "archived threads leave their project for the last group");
+            Equal("open,done", string.Join(",", groups[0].All.Select(row => row.SessionId)), "the project keeps the rest");
+            var archive = groups[1];
+            Check(archive.IsArchive && !archive.IsExpanded, "the Archived group starts collapsed");
+            Equal("older,old", string.Join(",", archive.All.Select(row => row.SessionId)), "most recently archived first");
+            var done = groups[0].All[1];
+            Equal("ok", done.Status, "a thread marked done shows done");
+            Equal("Reopen", done.SettleLabel, "its menu reopens it");
+            Equal("Mark as done", groups[0].All[0].SettleLabel, "an open thread's menu");
+            Equal("Restore", archive.All[0].ArchiveLabel, "an archived thread's menu");
+            await done.ToggleSettledCommand.ExecuteAsync(null);
+            await archive.All[0].ToggleArchivedCommand.ExecuteAsync(null);
+            await groups[0].All[0].DeleteCommand.ExecuteAsync(null);
+            Equal("settled done False;archived older False;delete open", string.Join(";", actions.Calls), "the menu's commands");
+        }),
     ];
+
+    private sealed class RecordingRowActions : IThreadRowActions
+    {
+        public List<string> Calls { get; } = [];
+
+        public Task SetSettledAsync(string sessionId, bool settled)
+        {
+            Calls.Add($"settled {sessionId} {settled}");
+            return Task.CompletedTask;
+        }
+
+        public Task SetArchivedAsync(string sessionId, bool archived)
+        {
+            Calls.Add($"archived {sessionId} {archived}");
+            return Task.CompletedTask;
+        }
+
+        public Task DeleteAsync(string sessionId)
+        {
+            Calls.Add("delete " + sessionId);
+            return Task.CompletedTask;
+        }
+    }
 }

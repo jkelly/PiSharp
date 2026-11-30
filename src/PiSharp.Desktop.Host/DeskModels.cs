@@ -33,6 +33,10 @@ internal sealed record DeskThread(string SessionId, long AgentId, string? Projec
 {
     /// <summary>The thread's access mode, when it has its own (not in the contract's Thread type; sent so the app can show it).</summary>
     public string? AccessMode { get; init; }
+    /// <summary>When the thread was marked done (Unix ms), or null.</summary>
+    public long? SettledAt { get; init; }
+    /// <summary>When the thread was archived (Unix ms), or null.</summary>
+    public long? ArchivedAt { get; init; }
 }
 
 /// <summary>POST /v1/desk/threads.</summary>

@@ -126,6 +126,31 @@ internal static partial class Program
             Check(!tools[1].IsExpanded, "a finished command is collapsed");
         }),
 
+        Case("thread.tool-card-shows-screenshots", () =>
+        {
+            const string Png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+            var shot = Entry(3, "pi.tool-result", new JsonObject
+            {
+                ["role"] = "toolResult", ["toolCallId"] = "c1", ["toolName"] = "computer_screenshot", ["isError"] = false, ["timestamp"] = 1,
+                ["content"] = new JsonArray(TextPart("Screenshot of display 0"), new JsonObject { ["type"] = "image", ["data"] = Png, ["mimeType"] = "image/png" }),
+            });
+            var model = new AgentModel();
+            model.Apply(Snapshot([User(1, "Look"), Answer(2, "", Call("c1", "computer_screenshot", new JsonObject())), shot]));
+            var target = new ObservableCollection<TranscriptRow>();
+            TranscriptProjection.Reconcile(target, TranscriptProjection.Rows(model.Items));
+            var card = target.OfType<ToolRow>().Single();
+            Check(card.HasImages, "the card has the screenshot");
+            Equal("image/png", card.Images.Single().MimeType, "its type");
+            var bitmap = PiSharp.Desktop.Controls.TranscriptImageConverter.Decode(card.Images[0]) as System.Windows.Media.Imaging.BitmapSource;
+            Equal(1, bitmap?.PixelWidth ?? 0, "it decodes (a small image isn't scaled up)");
+            Check(ReferenceEquals(bitmap, PiSharp.Desktop.Controls.TranscriptImageConverter.Decode(card.Images[0])), "decoded once");
+            Check(PiSharp.Desktop.Controls.TranscriptImageConverter.Decode(new("image/png", "bm90IGFuIGltYWdl")) is null, "bad data shows nothing");
+            card.ToggleImagesCommand.Execute(null);
+            Check(card.ImagesLarge, "a click shows it full size");
+            TranscriptProjection.Reconcile(target, TranscriptProjection.Rows(model.Items));
+            Check(ReferenceEquals(card, target.OfType<ToolRow>().Single()) && card.ImagesLarge, "the same card keeps its size on refresh");
+        }),
+
         Case("thread.reconcile-keeps-rows", () =>
         {
             var target = new ObservableCollection<TranscriptRow>();

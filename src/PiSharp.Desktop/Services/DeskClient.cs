@@ -66,12 +66,15 @@ public sealed partial class DeskClient : IDisposable
         DeskJson.Read<DeskThread>(await device.SendAsync(HttpMethod.Post, "/v1/desk/threads", DeskJson.Write(request),
             cancellationToken: cancellationToken).ConfigureAwait(false)) ?? throw new DurableApiException(DurableErrorCodes.Internal, "The host sent no thread.");
 
-    /// <summary><c>PATCH /v1/desk/threads/{sessionId}</c> with <c>{ name?, accessMode? }</c>.</summary>
-    public async Task<DeskThread?> UpdateThreadAsync(string sessionId, string? name = null, string? accessMode = null, CancellationToken cancellationToken = default)
+    /// <summary><c>PATCH /v1/desk/threads/{sessionId}</c> with <c>{ name?, accessMode?, settled?, archived? }</c>.</summary>
+    public async Task<DeskThread?> UpdateThreadAsync(string sessionId, string? name = null, string? accessMode = null, bool? settled = null,
+        bool? archived = null, CancellationToken cancellationToken = default)
     {
         var body = new JsonObject();
         if (name is not null) body["name"] = name;
         if (accessMode is not null) body["accessMode"] = accessMode;
+        if (settled is not null) body["settled"] = settled.Value;
+        if (archived is not null) body["archived"] = archived.Value;
         return DeskJson.Read<DeskThread>(await device.SendAsync(HttpMethod.Patch, "/v1/desk/threads/" + Uri.EscapeDataString(sessionId), body,
             cancellationToken: cancellationToken).ConfigureAwait(false));
     }

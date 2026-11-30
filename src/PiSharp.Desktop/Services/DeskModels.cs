@@ -72,6 +72,12 @@ public sealed record DeskThread
     public ModelRef? Model { get; init; }
     /// <summary>Not in the contract's required fields; a host may send <c>ask</c>, <c>allowList</c> or <c>auto</c>.</summary>
     public string? AccessMode { get; init; }
+    /// <summary>When the person marked the thread done (Unix ms), or null.</summary>
+    public double? SettledAt { get; init; }
+    /// <summary>When the person archived the thread (Unix ms), or null; the sidebar lists it under Archived.</summary>
+    public double? ArchivedAt { get; init; }
+    public bool IsSettled => SettledAt is not null;
+    public bool IsArchived => ArchivedAt is not null;
 }
 
 /// <summary><c>POST /v1/desk/threads</c>.</summary>

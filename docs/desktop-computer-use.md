@@ -40,6 +40,8 @@ The agent is also told never to type passwords or payment details.
 
 ## Knowing and stopping
 
+- **Screenshots in the thread:** each screenshot the agent takes (and the one after each action) shows on its tool card in the transcript, so you can see what the agent saw. Click it to see it full size; click again to make it small.
+
 - **The banner:** while an agent is using the computer, a small banner at the top of the screen says "PiSharp agent is using your computer", with the thread's name. Clicks go through it, and it never shows in the agent's screenshots.
 - **Stop:** press **Ctrl+Alt+Esc** anywhere, or use **Stop computer use now** in the tray menu, or **Stop all now** in Settings. Stop does three things:
   - ends every run that was using the computer;

@@ -90,7 +90,15 @@ internal static class DeskRoutes
             // accessMode: "ask" | "allowList" | "auto", or null for Settings › Tools; checked before anything changes.
             var access = body.ContainsKey("accessMode") ? (true, String(body, "accessMode")) : (false, null);
             if (access.Item2 is { } mode) Desk.ParseMode(mode);
+            // settled / archived: true or false (decision 0019's thread actions: mark done, archive and restore).
+            var settled = Flag(body, "settled");
+            var archived = Flag(body, "archived");
             if (name is not null) await desk.RenameThreadAsync(sessionId, name, http.RequestAborted).ConfigureAwait(false);
+            if (settled is not null || archived is not null)
+            {
+                var changed = await desk.SetThreadStateAsync(sessionId, settled, archived, http.RequestAborted).ConfigureAwait(false);
+                if (!access.Item1) return Json(changed);
+            }
             if (access.Item1) return Json(await desk.SetAccessModeAsync(sessionId, access.Item2, http.RequestAborted).ConfigureAwait(false));
             return Json(await desk.ThreadAsync(desk.Host.ResolveSession(sessionId), http.RequestAborted).ConfigureAwait(false));
         });
@@ -207,5 +215,13 @@ internal static class DeskRoutes
             null => null,
             JsonValue value when value.TryGetValue<string>(out var text) => text,
             _ => throw new DeskException(DurableErrorCodes.Invalid, $"{name} must be a string."),
+        };
+
+    private static bool? Flag(JsonObject body, string name) =>
+        body[name] switch
+        {
+            null => null,
+            JsonValue value when value.TryGetValue<bool>(out var flag) => flag,
+            _ => throw new DeskException(DurableErrorCodes.Invalid, $"{name} must be true or false."),
         };
 }

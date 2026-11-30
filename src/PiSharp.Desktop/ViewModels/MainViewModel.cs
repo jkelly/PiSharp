@@ -23,7 +23,7 @@ public sealed partial class WelcomeViewModel(MainViewModel main) : ObservableObj
 }
 
 /// <summary>The main window.</summary>
-public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, IDisposable
+public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, IThreadRowActions, IDisposable
 {
     private readonly AppServices services;
     private readonly Action<string> applyTheme;
@@ -67,7 +67,7 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
     public bool IsOffline => HostState == HostState.Unreachable;
     public bool IsStarting => HostState is HostState.Connecting or HostState.Starting or HostState.Idle;
     public bool IsConnected => HostState == HostState.Connected;
-    public int InboxCount => Approvals.Count + Threads.Count(thread => thread.Waiting && Approvals.All(approval => approval.SessionId != thread.SessionId));
+    public int InboxCount => Approvals.Count + Threads.Count(thread => thread.Waiting && !thread.IsSettled && !thread.IsArchived && Approvals.All(approval => approval.SessionId != thread.SessionId));
     public bool HasProvider => Catalog.Providers.Any(provider => provider.Connected);
     public bool HasProjects => Projects.Count > 0;
 
@@ -391,7 +391,7 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
     {
         var expanded = Groups.ToDictionary(group => group.Key, group => (group.IsExpanded, group.ShowAll), StringComparer.Ordinal);
         Groups.Clear();
-        foreach (var group in SidebarGrouping.Group(Projects, Threads, Approvals, DateTimeOffset.UtcNow))
+        foreach (var group in SidebarGrouping.Group(Projects, Threads, Approvals, DateTimeOffset.UtcNow, this))
         {
             if (expanded.TryGetValue(group.Key, out var state))
             {
@@ -438,6 +438,44 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
     [RelayCommand]
     private void OpenThreadRow(ThreadRowViewModel row) => OpenThread(row.SessionId);
 
+    // ---- a sidebar row's menu (IThreadRowActions) ----
+
+    public Task SetSettledAsync(string sessionId, bool settled) => ChangeThreadAsync(sessionId, settled: settled);
+
+    public Task SetArchivedAsync(string sessionId, bool archived) => ChangeThreadAsync(sessionId, archived: archived);
+
+    private async Task ChangeThreadAsync(string sessionId, bool? settled = null, bool? archived = null)
+    {
+        if (!services.Host.IsConnected) return;
+        try
+        {
+            if (await services.Host.Desk.UpdateThreadAsync(sessionId, settled: settled, archived: archived).ConfigureAwait(true) is not { } updated) return;
+            Threads = [.. Threads.Select(each => each.SessionId == sessionId ? updated : each)];
+            if (CurrentThread?.SessionId == sessionId) CurrentThread.UpdateThread(updated);
+            Regroup();
+        }
+        catch (DurableApiException failure) { Error = failure.Message; }
+    }
+
+    public async Task DeleteAsync(string sessionId)
+    {
+        if (!services.Host.IsConnected || Threads.FirstOrDefault(each => each.SessionId == sessionId) is not { } thread) return;
+        var worktree = thread.Workspace == "worktree";
+        if (!services.Shell.Confirm("Delete thread", ThreadViewModel.DeleteText(thread.Name, worktree))) return;
+        try
+        {
+            await services.Host.Desk.DeleteThreadAsync(sessionId, removeWorktree: worktree).ConfigureAwait(true);
+            Threads = [.. Threads.Where(each => each.SessionId != sessionId)];
+            if (CurrentThread?.SessionId == sessionId)
+            {
+                CurrentThread.Dispose();
+                CurrentThread = null;
+                Navigate("welcome");
+            }
+            Regroup();
+        }
+        catch (DurableApiException failure) { Error = failure.Message; }
+    }
     private async Task ReloadThreadsAndOpenAsync(string sessionId)
     {
         if (!services.Host.IsConnected) return;

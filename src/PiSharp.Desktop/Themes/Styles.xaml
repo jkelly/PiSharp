@@ -18,6 +18,7 @@
 
   <c:BoolVisibility x:Key="Vis" />
   <c:PresentVisibility x:Key="Present" />
+  <c:TranscriptImageConverter x:Key="TranscriptImage" />
   <c:EqualsConverter x:Key="Eq" />
   <c:ActiveConverter x:Key="Active" />
   <c:LogoConverter x:Key="Logo" />

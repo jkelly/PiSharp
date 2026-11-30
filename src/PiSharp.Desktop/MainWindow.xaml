@@ -162,8 +162,8 @@
                       <Button Style="{StaticResource MenuItem}" MinHeight="30" Padding="8,0" Command="{Binding ToggleExpandedCommand}" ToolTip="{Binding Path}">
                         <DockPanel>
                           <TextBlock x:Name="Chevron" Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="9" Width="10" Foreground="{DynamicResource Faint}" Margin="0,0,8,0" />
-                          <TextBlock Text="&#xE8B7;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,8,0" />
-                          <Button DockPanel.Dock="Right" Style="{StaticResource IconBtnSm}" Content="&#xE710;" ToolTip="New thread here"
+                          <TextBlock x:Name="FolderIcon" Text="&#xE8B7;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,8,0" />
+                          <Button x:Name="NewHere" DockPanel.Dock="Right" Style="{StaticResource IconBtnSm}" Content="&#xE710;" ToolTip="New thread here"
                                   Command="{Binding DataContext.NewThreadCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
                           <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource Text2}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                         </DockPanel>
@@ -174,7 +174,15 @@
                             <DataTemplate DataType="{x:Type vm:ThreadRowViewModel}">
                               <Button x:Name="Link" Style="{StaticResource MenuItem}" MinHeight="28" Padding="8,0" ToolTip="{Binding Title}"
                                       Command="{Binding DataContext.OpenThreadRowCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
-                                <DockPanel>
+                                <Button.ContextMenu>
+                                  <ContextMenu>
+                                    <MenuItem Header="{Binding SettleLabel}" Command="{Binding ToggleSettledCommand}" />
+                                    <MenuItem Header="{Binding ArchiveLabel}" Command="{Binding ToggleArchivedCommand}" />
+                                    <Separator />
+                                    <MenuItem Header="Delete…" Command="{Binding DeleteCommand}" Foreground="{DynamicResource Danger}" />
+                                  </ContextMenu>
+                                </Button.ContextMenu>
+                                <DockPanel x:Name="RowBody">
                                   <Ellipse Style="{StaticResource Dot}" Tag="{Binding Status}" Margin="0,0,8,0" />
                                   <TextBlock DockPanel.Dock="Right" Text="{Binding Time}" FontSize="11" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="6,0,0,0" />
                                   <Border DockPanel.Dock="Right" Style="{StaticResource CountWarn}" Margin="6,0,0,0" Visibility="{Binding Approvals, Converter={StaticResource Present}}"
@@ -192,6 +200,9 @@
                                 <DataTrigger Binding="{Binding IsActive}" Value="True">
                                   <Setter TargetName="Link" Property="Background" Value="{DynamicResource Surface3}" />
                                 </DataTrigger>
+                                <DataTrigger Binding="{Binding IsSettled}" Value="True">
+                                  <Setter TargetName="RowBody" Property="Opacity" Value="0.55" />
+                                </DataTrigger>
                               </DataTemplate.Triggers>
                             </DataTemplate>
                           </ItemsControl.ItemTemplate>
@@ -203,6 +214,10 @@
                     <DataTemplate.Triggers>
                       <DataTrigger Binding="{Binding IsExpanded}" Value="False">
                         <Setter TargetName="Chevron" Property="Text" Value="&#xE76C;" />
+                      </DataTrigger>
+                      <DataTrigger Binding="{Binding IsArchive}" Value="True">
+                        <Setter TargetName="FolderIcon" Property="Text" Value="&#xE7B8;" />
+                        <Setter TargetName="NewHere" Property="Visibility" Value="Collapsed" />
                       </DataTrigger>
                     </DataTemplate.Triggers>
                   </DataTemplate>

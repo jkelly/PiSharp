@@ -98,17 +98,28 @@ public sealed partial class ToolRow : TranscriptRow
     [ObservableProperty] private bool isExpanded;
     [ObservableProperty] private string glyph = ToolGlyphs.Tool;
     [ObservableProperty] private ToolStatus status;
+    /// <summary>The result's images (a screenshot), shown under the card's header whether or not the body is open.</summary>
+    [ObservableProperty] private IReadOnlyList<TranscriptImage> images = [];
+    /// <summary>The images at full width instead of as thumbnails.</summary>
+    [ObservableProperty] private bool imagesLarge;
 
     public string CallId { get; init; } = "";
 
     public bool IsRunning => Status is ToolStatus.Running or ToolStatus.Pending;
 
+    public bool HasImages => Images.Count > 0;
+
     partial void OnStatusChanged(ToolStatus value) => OnPropertyChanged(nameof(IsRunning));
 
-    public override string Signature => $"{Name}|{Argument}|{Stat}|{Status}|{Body.Length}";
+    partial void OnImagesChanged(IReadOnlyList<TranscriptImage> value) => OnPropertyChanged(nameof(HasImages));
+
+    public override string Signature => $"{Name}|{Argument}|{Stat}|{Status}|{Body.Length}|{Images.Count}|{(Images.Count > 0 ? Images[0].Data.Length : 0)}";
 
     [RelayCommand]
     private void Toggle() => IsExpanded = !IsExpanded;
+
+    [RelayCommand]
+    private void ToggleImages() => ImagesLarge = !ImagesLarge;
 
     public override void CopyFrom(TranscriptRow newer)
     {
@@ -121,6 +132,7 @@ public sealed partial class ToolRow : TranscriptRow
         BodyIsAdded = row.BodyIsAdded;
         Glyph = row.Glyph;
         Status = row.Status;
+        Images = row.Images;
         if (row.Status == ToolStatus.Error) IsExpanded = true;
     }
 }
@@ -243,6 +255,7 @@ public static class TranscriptProjection
                         Glyph = ToolGlyphs.For(result.Name),
                         Status = result.IsError ? ToolStatus.Error : ToolStatus.Done,
                         IsExpanded = result.IsError,
+                        Images = result.Images,
                     });
                     break;
                 case ToolItem running:
@@ -278,6 +291,7 @@ public static class TranscriptProjection
             Glyph = ToolGlyphs.For(call.Name),
             Status = call.Status,
             IsExpanded = write is not null || call.Status == ToolStatus.Error,
+            Images = call.Images,
         };
     }
 

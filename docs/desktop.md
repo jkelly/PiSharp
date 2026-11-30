@@ -79,7 +79,10 @@ Add a project with **Projects › +** (any folder; a git repository unlocks work
   - **Auto** asks nothing;
 - plan mode, where the agent proposes a plan for you to approve before it changes anything.
 
-Deleting a thread archives its session (`device\archive\`). It can also remove the worktree; the branch is kept.
+Right-click a thread in the sidebar, or open the thread's **⋯** menu, to:
+- **Mark as done:** the thread stays in its project, dimmed, and leaves the Inbox and waiting counts. **Reopen** undoes it, and so does sending it a message.
+- **Archive:** stops the thread's work, drops its open approvals and moves it to the collapsed **Archived** group at the end of the sidebar. Nothing is deleted: **Restore** puts it back, and so does sending it a message.
+- **Delete…:** deletes the thread and its history for good, after you confirm. A worktree thread's worktree is removed too; the branch is kept.
 
 The composer sends with Enter and adds a line with Shift Enter. Ctrl K opens the command palette, which searches threads, tasks and commands.
 

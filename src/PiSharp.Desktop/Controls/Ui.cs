@@ -43,6 +43,46 @@ public sealed class BoolVisibility : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
+/// <summary>A transcript image (a tool result's screenshot) as a frozen bitmap, decoded once per image and at most 960 pixels wide (a
+/// decoded 1568-pixel screenshot is about 6 MB; a computer-use thread can hold dozens); null when the data isn't an image WPF can read.</summary>
+public sealed class TranscriptImageConverter : IValueConverter
+{
+    private const int MaxWidth = 960;
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PiSharp.Durable.Client.TranscriptImage, System.Windows.Media.ImageSource> Cache = new();
+
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is PiSharp.Durable.Client.TranscriptImage image ? Decode(image) : null;
+
+    /// <summary>The bitmap of <paramref name="image"/>, or null.</summary>
+    public static System.Windows.Media.ImageSource? Decode(PiSharp.Durable.Client.TranscriptImage image)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        if (Cache.TryGetValue(image, out var cached)) return cached;
+        try
+        {
+            var bytes = System.Convert.FromBase64String(image.Data);
+            // Read the width first so a small image isn't scaled up.
+            var frame = System.Windows.Media.Imaging.BitmapFrame.Create(new System.IO.MemoryStream(bytes, writable: false),
+                System.Windows.Media.Imaging.BitmapCreateOptions.DelayCreation, System.Windows.Media.Imaging.BitmapCacheOption.None);
+            var bitmap = new System.Windows.Media.Imaging.BitmapImage();
+            bitmap.BeginInit();
+            bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            if (frame.PixelWidth > MaxWidth) bitmap.DecodePixelWidth = MaxWidth;
+            bitmap.StreamSource = new System.IO.MemoryStream(bytes, writable: false);
+            bitmap.EndInit();
+            bitmap.Freeze();
+            Cache.AddOrUpdate(image, bitmap);
+            return bitmap;
+        }
+        catch (Exception error) when (error is FormatException or NotSupportedException or System.IO.IOException or ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
 /// <summary>Visible when the value is not null, not an empty string and not zero (or the reverse with <c>not</c>).</summary>
 public sealed class PresentVisibility : IValueConverter
 {

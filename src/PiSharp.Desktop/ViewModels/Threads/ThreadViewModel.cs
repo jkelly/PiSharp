@@ -55,6 +55,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
     public string ProjectName => Project?.Name ?? "Thread";
     public string? Branch => Thread.Branch ?? Project?.Branch;
     public bool IsWorktree => Thread.Workspace == "worktree";
+    /// <summary>Marked done: out of the Inbox and waiting counts until reopened (or sent a message).</summary>
+    public bool IsSettled => Thread.IsSettled;
+    /// <summary>Archived: listed under Archived in the sidebar; its work was stopped. Sending a message restores it.</summary>
+    public bool IsArchived => Thread.IsArchived;
+    public string SettleLabel => IsSettled ? "Reopen" : "Mark as done";
+    public string ArchiveLabel => IsArchived ? "Restore" : "Archive";
     public bool IsTaskRun => Thread.TaskRunId is not null;
     public string WorkingDirectory => RightPanel.WorkingDirectory;
 
@@ -150,6 +156,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(Branch));
         OnPropertyChanged(nameof(RunBanner));
+        OnPropertyChanged(nameof(IsSettled));
+        OnPropertyChanged(nameof(IsArchived));
+        OnPropertyChanged(nameof(SettleLabel));
+        OnPropertyChanged(nameof(ArchiveLabel));
         Composer.SetAccessQuietly(thread.AccessMode);
     }
 
@@ -201,6 +211,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
         Error = null;
         try
         {
+            // A message reopens a thread marked done and restores an archived one.
+            if ((IsSettled || IsArchived) && await services.Host.Desk.UpdateThreadAsync(SessionId, settled: IsSettled ? false : null,
+                    archived: IsArchived ? false : null).ConfigureAwait(true) is { } reopened) UpdateThread(reopened);
             await services.Host.Device.SendMessageAsync(SessionId, AgentId, content, Guid.NewGuid().ToString("N"), whenBusy).ConfigureAwait(true);
         }
         catch (DurableApiException failure)
@@ -309,11 +322,35 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
     /// <summary>Raised when the thread was deleted.</summary>
     public event Action<ThreadViewModel>? Deleted;
 
+    /// <summary>The delete confirmation's text.</summary>
+    internal static string DeleteText(string name, bool worktree)
+    {
+        var what = name.Length > 0 ? $"\"{name}\"" : "this thread";
+        return worktree
+            ? $"Delete {what} and remove its worktree? Its history is deleted for good. This cannot be undone. (Archive keeps it.)"
+            : $"Delete {what}? Its history is deleted for good. This cannot be undone. (Archive keeps it.)";
+    }
+
+    [RelayCommand]
+    private Task ToggleSettled() => ChangeStateAsync(settled: !IsSettled);
+
+    [RelayCommand]
+    private Task ToggleArchived() => ChangeStateAsync(archived: !IsArchived);
+
+    private async Task ChangeStateAsync(bool? settled = null, bool? archived = null)
+    {
+        Error = null;
+        try
+        {
+            if (await services.Host.Desk.UpdateThreadAsync(SessionId, settled: settled, archived: archived).ConfigureAwait(true) is { } updated) UpdateThread(updated);
+        }
+        catch (DurableApiException failure) { Error = failure.Message; }
+    }
+
     [RelayCommand]
     private async Task Delete()
     {
-        var text = IsWorktree ? "Delete this thread and remove its worktree and branch? This cannot be undone." : "Delete this thread? This cannot be undone.";
-        if (!services.Shell.Confirm("Delete thread", text)) return;
+        if (!services.Shell.Confirm("Delete thread", DeleteText(Thread.Name, IsWorktree))) return;
         try
         {
             await services.Host.Desk.DeleteThreadAsync(SessionId, removeWorktree: IsWorktree).ConfigureAwait(true);

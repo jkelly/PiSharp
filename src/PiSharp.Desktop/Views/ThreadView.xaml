@@ -63,6 +63,27 @@
               </DockPanel>
             </Border>
           </Button>
+          <!-- Decision 0021: a result's screenshot, shown whether or not the card is open; click it for full width. -->
+          <ItemsControl x:Name="Shots" ItemsSource="{Binding Images}" Margin="12,0,12,10" Focusable="False"
+                        Visibility="{Binding HasImages, Converter={StaticResource Vis}}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Button Template="{StaticResource Bare}" Cursor="Hand" HorizontalAlignment="Left" Margin="0,0,0,6" ToolTip="Click to enlarge or shrink"
+                        AutomationProperties.Name="Screenshot"
+                        Command="{Binding DataContext.ToggleImagesCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                  <Border BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="6" ClipToBounds="True">
+                    <Image x:Name="Shot" Source="{Binding Converter={StaticResource TranscriptImage}}" Stretch="Uniform" MaxHeight="260"
+                           RenderOptions.BitmapScalingMode="HighQuality" />
+                  </Border>
+                </Button>
+                <DataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding DataContext.ImagesLarge, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True">
+                    <Setter TargetName="Shot" Property="MaxHeight" Value="2000" />
+                  </DataTrigger>
+                </DataTemplate.Triggers>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
           <Border Background="{DynamicResource CodeBg}" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" CornerRadius="0,0,10,10"
                   Visibility="{Binding IsExpanded, Converter={StaticResource Vis}}">
             <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="12,10">
@@ -304,6 +325,12 @@
                 </StackPanel>
               </Border>
             </Popup>
+            <Border Style="{StaticResource Chip}" Margin="0,0,6,0" ToolTip="Marked done. Sending a message reopens it." Visibility="{Binding IsSettled, Converter={StaticResource Vis}}">
+              <TextBlock Text="Done" VerticalAlignment="Center" />
+            </Border>
+            <Border Style="{StaticResource Chip}" Margin="0,0,6,0" ToolTip="Archived. Sending a message restores it." Visibility="{Binding IsArchived, Converter={StaticResource Vis}}">
+              <TextBlock Text="Archived" VerticalAlignment="Center" />
+            </Border>
             <Border Style="{StaticResource Chip}" Margin="0,0,6,0" ToolTip="Spend for this thread" Visibility="{Binding SpendText, Converter={StaticResource Present}}">
               <TextBlock Text="{Binding SpendText}" VerticalAlignment="Center" />
             </Border>
@@ -317,6 +344,10 @@
                   <Button Style="{StaticResource MenuItem}" c:Ui.Glyph="&#xE740;" Content="Compact context" Command="{Binding CompactCommand}" Click="CloseMenu" HorizontalContentAlignment="Left" />
                   <Button Style="{StaticResource MenuItem}" c:Ui.Glyph="&#xE8A5;" Content="Export as Markdown" Command="{Binding ExportMarkdownCommand}" Click="CloseMenu" HorizontalContentAlignment="Left" />
                   <Separator Background="{DynamicResource Border}" Margin="0,4" />
+                  <Button Style="{StaticResource MenuItem}" c:Ui.Glyph="&#xE73E;" Content="{Binding SettleLabel}" Command="{Binding ToggleSettledCommand}" Click="CloseMenu"
+                          HorizontalContentAlignment="Left" ToolTip="A thread marked done leaves the Inbox and waiting counts; sending a message reopens it" />
+                  <Button Style="{StaticResource MenuItem}" c:Ui.Glyph="&#xE7B8;" Content="{Binding ArchiveLabel}" Command="{Binding ToggleArchivedCommand}" Click="CloseMenu"
+                          HorizontalContentAlignment="Left" ToolTip="Archiving stops the thread's work and moves it under Archived in the sidebar; nothing is deleted" />
                   <Button Style="{StaticResource MenuItem}" c:Ui.Glyph="&#xE74D;" Content="Delete thread…" Foreground="{DynamicResource Danger}"
                           Command="{Binding DeleteCommand}" Click="CloseMenu" HorizontalContentAlignment="Left" />
                 </StackPanel>
