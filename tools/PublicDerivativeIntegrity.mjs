@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const tablePath = 'PUBLIC-DERIVATIVE-INTEGRITY.json';
-const tableSha256 = '2197348eaaeb15a5614b39be44f58ff62d6b4d5fc37af159d9a1a8451fd0604d';
+const tableSha256 = '7672f4f4a8ef75096557c7050881f287baee95b0b32f873f06e7d5be2e39f0ca';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const size = value => Number.isSafeInteger(value) && value >= 0;
