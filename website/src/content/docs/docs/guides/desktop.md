@@ -1,6 +1,6 @@
 ---
 title: PiSharp Desktop
-description: An experimental Windows agent workbench on Pi Durable, with projects, threads in git worktrees, approvals, diff, terminal and git panels, and scheduled Agent Tasks that run while the window is closed.
+description: "An experimental Windows agent workbench on Pi Durable, with projects, threads in git worktrees, approvals, diff, terminal and git panels, MCP servers and skills, computer use, and scheduled Agent Tasks that run while the window is closed."
 sidebar:
   badge:
     text: Experimental
@@ -8,7 +8,7 @@ sidebar:
 ---
 
 :::caution[Experimental]
-PiSharp Desktop is in development on the `feature/desktop` branch ([decision 0019](https://github.com/jkelly/PiSharp/blob/main/docs/decisions/0019-pisharp-desktop.md)). Nothing is packed or released yet: build it from source or take the zip from a CI run. Its data format, its API and the app may change in any commit, without notice.
+PiSharp Desktop is not released yet ([decision 0019](https://github.com/jkelly/PiSharp/blob/main/docs/decisions/0019-pisharp-desktop.md)). Nothing is packed for NuGet: build it from source or take the zip from a CI run. Its data format, its API and the app may change in any commit, without notice.
 :::
 
 PiSharp Desktop is an experimental Windows agent workbench ([decision 0019](https://github.com/jkelly/PiSharp/blob/main/docs/decisions/0019-pisharp-desktop.md)). It has two parts:
@@ -88,7 +88,10 @@ Add a project with **Projects › +** (any folder; a git repository unlocks work
   - **Auto** asks nothing;
 - plan mode, where the agent proposes a plan for you to approve before it changes anything.
 
-Deleting a thread archives its session (`device\archive\`). It can also remove the worktree; the branch is kept.
+Right-click a thread in the sidebar, or open the thread's **⋯** menu, to:
+- **Mark as done:** the thread stays in its project, dimmed, and leaves the Inbox and waiting counts. **Reopen** undoes it, and so does sending it a message.
+- **Archive:** stops the thread's work, drops its open approvals and moves it to the collapsed **Archived** group at the end of the sidebar. Nothing is deleted: **Restore** puts it back, and so does sending it a message.
+- **Delete…:** deletes the thread and its history for good, after you confirm. A worktree thread's worktree is removed too; the branch is kept.
 
 The composer sends with Enter and adds a line with Shift Enter. Ctrl K opens the command palette, which searches threads, tasks and commands.
 
@@ -101,6 +104,14 @@ When a thread needs approval, the transcript shows a card with the tool and its 
 
 Questions from the agent (`ask_user_question`) and plan reviews show as cards too. The **Inbox** collects every open approval and question, and recent failed runs, across threads and tasks. With **Notify me when an approval is needed** on, the tray icon shows a Windows notification.
 
+## Tools, MCP servers and skills
+
+Besides the coding tools, every thread gets the app's own tools: `desk_*` tools that list and read projects, threads and tasks, and `search_app_docs`, which searches these docs. The `desk_*` tools that change the app (create or run a task, start a thread, add an MCP server) always ask first, in every access mode. Add MCP servers in **Settings › Tools & MCP**, or import them from Claude Code, Claude Desktop, VS Code, Cursor or Pi. Skills (`SKILL.md` folders) and script tools (`<name>.tool.json`) can live in the data folder or in a project. Project servers and tools stay off until you trust them. The host is an MCP server too, so Claude Code or another agent can use the app's tools. See [desktop-tools.md](/docs/guides/desktop-tools/).
+
+## Computer use
+
+An agent can see your screen and use the mouse and keyboard when you turn on **Computer use** for its thread (the thread's **Tools** chip) or its task (the task's **Guardrails**). It is off by default. By default it asks once to see the screen and once for each app it controls. It never acts in PiSharp Desktop itself, password managers or sign-in prompts, and it waits while you're using the PC. **Ctrl+Alt+Esc** stops it anywhere. See [desktop-computer-use.md](/docs/guides/desktop-computer-use/).
+
 ## Panels
 
 The right panel has three tabs for the open thread's folder (its worktree, if it has one):
@@ -111,6 +122,21 @@ The right panel has three tabs for the open thread's folder (its worktree, if it
 ## Agent Tasks
 
 An Agent Task is agent work that runs without you: on a schedule, on a trigger, or after another task. Each run is a normal durable session, so you can open any run as a thread. The **Tasks** screen lists tasks with their next run and lets you run, pause or resume them. **Runs** lists the runs with their status, cost and summary. The `AgentTask` JSON is in [desktop-host-api.md, section 3](https://github.com/jkelly/PiSharp/blob/main/docs/desktop-host-api.md#3-agent-tasks-v1tasks-in-pisharpdurableserver-types-in-pisharpdurablehostingtasks).
+
+The screens:
+- **Tasks** has an enable switch on each row, and a menu to run now, pause or resume, edit, see the runs, or delete. **Pause all** stops every schedule and trigger until you resume. The **Chains** tab draws each chain as A → B.
+- **The task editor** (New task, or Edit) sets the target, the project and model, the workspace, the schedule and triggers, the chain, and the guardrails.
+  - The schedule can be cron, once, interval or none. Triggers are switched on separately, so a task can have both a schedule and triggers.
+  - While you type, the editor shows the next 5 run times and describes the schedule. If the host rejects the schedule, the error appears under the field.
+  - **Save** stays in the editor. Save a new task before you create its webhook token: the token is shown once, with a copy button and a `curl` example.
+  - Leaving with unsaved changes asks first.
+- **Runs** filters by status and task. Open a run to see its thread, or cancel it while it is active.
+- **Inbox** collects what needs you:
+  - task-run approvals, labelled with their task, that you answer inline;
+  - open questions;
+  - recent failed runs.
+  
+  The sidebar badge counts them. A run that starts waiting or fails also shows a Windows notification; clicking it opens the run's thread.
 
 ### What a task runs
 

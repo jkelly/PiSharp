@@ -95,6 +95,10 @@ When a thread needs approval, the transcript shows a card with the tool and its 
 
 Questions from the agent (`ask_user_question`) and plan reviews show as cards too. The **Inbox** collects every open approval and question, and recent failed runs, across threads and tasks. With **Notify me when an approval is needed** on, the tray icon shows a Windows notification.
 
+## Tools, MCP servers and skills
+
+Besides the coding tools, every thread gets the app's own tools: `desk_*` tools that list and read projects, threads and tasks, and `search_app_docs`, which searches these docs. The `desk_*` tools that change the app (create or run a task, start a thread, add an MCP server) always ask first, in every access mode. Add MCP servers in **Settings › Tools & MCP**, or import them from Claude Code, Claude Desktop, VS Code, Cursor or Pi. Skills (`SKILL.md` folders) and script tools (`<name>.tool.json`) can live in the data folder or in a project. Project servers and tools stay off until you trust them. The host is an MCP server too, so Claude Code or another agent can use the app's tools. See [desktop-tools.md](desktop-tools.md).
+
 ## Computer use
 
 An agent can see your screen and use the mouse and keyboard when you turn on **Computer use** for its thread (the thread's **Tools** chip) or its task (the task's **Guardrails**). It is off by default. By default it asks once to see the screen and once for each app it controls. It never acts in PiSharp Desktop itself, password managers or sign-in prompts, and it waits while you're using the PC. **Ctrl+Alt+Esc** stops it anywhere. See [desktop-computer-use.md](desktop-computer-use.md).
