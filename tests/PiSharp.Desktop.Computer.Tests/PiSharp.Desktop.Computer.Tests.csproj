@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Decision 0021: PiSharp Desktop's computer-use target (src/PiSharp.Desktop.Computer), its pure logic only: key chords, screenshot scaling,
+       capture sizes, absolute mouse coordinates, full-screen detection, the PNG encoder and the keyboard event planner. Nothing here moves the
+       mouse, presses a key, focuses a window or captures the screen. A custom exe runner, as PiSharp.Desktop.Panels.Tests. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/PiSharp.Desktop.Computer/PiSharp.Desktop.Computer.csproj" />
+  </ItemGroup>
+</Project>

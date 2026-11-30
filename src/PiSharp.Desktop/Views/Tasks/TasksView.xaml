@@ -1,0 +1,274 @@
+<!-- Decision 0019 (PiSharp Desktop, P8): the Tasks screen of pages/tasks.html. All tasks: filter chips (all, scheduled, triggers, chained,
+     paused) and a project filter, then a row per task (enable switch, name with project and workspace, schedule or trigger, model, next run,
+     last run, and a "…" menu: edit, run now, pause or resume, runs, delete). Chains: each chained task as an A → B link. -->
+<UserControl x:Class="PiSharp.Desktop.Views.Tasks.TasksView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:PiSharp.Desktop.Controls"
+             xmlns:t="clr-namespace:PiSharp.Desktop.ViewModels.Tasks">
+  <UserControl.Resources>
+    <!-- A task card of the chain view. -->
+    <DataTemplate x:Key="ChainCard" DataType="{x:Type t:TaskRowViewModel}">
+      <Border Style="{StaticResource Card}" Background="{DynamicResource Elevated}" Padding="14,12" Width="270">
+        <StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+            <Ellipse Style="{StaticResource Dot}" Tag="{Binding LastTone}" Margin="0,0,8,0" />
+            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" MaxWidth="220" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+            <TextBlock Text="{Binding WhenGlyph}" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,6,0" />
+            <TextBlock FontSize="12" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" MaxWidth="220"><Run Text="{Binding WhenTitle, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding NextRun, Mode=OneWay}" /></TextBlock>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+            <ContentControl Content="{Binding ModelLogo}" ContentTemplate="{StaticResource LogoTemplate}" Width="14" Height="14" Margin="0,0,6,0" Focusable="False" />
+            <TextBlock FontSize="12" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" MaxWidth="220"><Run Text="{Binding ModelName, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Workspace, Mode=OneWay}" /></TextBlock>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal">
+            <Button Style="{StaticResource BtnSm}" Content="Edit" Command="{Binding EditCommand}" Margin="0,0,6,0" />
+            <Button Style="{StaticResource BtnSmGhost}" Content="Runs" Command="{Binding ViewRunsCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Height="52" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="18,0,12,0">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE9D5;" Content="Run history" Command="{Binding ShowAllRunsCommand}" VerticalAlignment="Center" />
+        <TextBlock Text="Tasks" Style="{StaticResource H1}" FontSize="13.5" />
+      </DockPanel>
+    </Border>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" FocusVisualStyle="{x:Null}">
+      <StackPanel Margin="28,22,28,40" MaxWidth="1240">
+        <DockPanel Margin="0,0,0,18">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button Command="{Binding TogglePauseAllCommand}" Margin="0,0,8,0">
+              <Button.Style>
+                <Style TargetType="Button" BasedOn="{StaticResource Btn}">
+                  <Setter Property="c:Ui.Glyph" Value="&#xE769;" />
+                  <Setter Property="Content" Value="Pause all" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Paused}" Value="True">
+                      <Setter Property="c:Ui.Glyph" Value="&#xE768;" />
+                      <Setter Property="Content" Value="Resume all" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Button.Style>
+            </Button>
+            <Button Style="{StaticResource BtnPrimary}" c:Ui.Glyph="&#xE710;" Content="New task" Command="{Binding NewTaskCommand}" />
+          </StackPanel>
+          <StackPanel>
+            <TextBlock Text="Tasks" Style="{StaticResource H2}" />
+            <TextBlock Text="Agents that run on a schedule, on a trigger, or after another task. The background host runs them while this window is closed."
+                       Style="{StaticResource MutedText}" Margin="0,4,0,0" />
+          </StackPanel>
+        </DockPanel>
+
+        <Border Style="{StaticResource CalloutWarn}" Margin="0,0,0,14" Visibility="{Binding Paused, Converter={StaticResource Vis}}">
+          <TextBlock Text="All tasks are paused. Schedules, triggers and chains wait until you resume; slots that pass follow each task's missed-run setting." TextWrapping="Wrap" />
+        </Border>
+        <Border Style="{StaticResource Callout}" Margin="0,0,0,14" Visibility="{Binding Notice, Converter={StaticResource Present}}">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource IconBtnSm}" Content="&#xE711;" Command="{Binding DismissNoticeCommand}" />
+            <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          </DockPanel>
+        </Border>
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" Margin="0,0,0,12" TextWrapping="Wrap" Visibility="{Binding Error, Converter={StaticResource Present}}" />
+
+        <!-- Empty state -->
+        <Border Style="{StaticResource Card}" Padding="32,40" Visibility="{Binding IsEmpty, Converter={StaticResource Vis}}">
+          <StackPanel HorizontalAlignment="Center" MaxWidth="460">
+            <TextBlock Text="&#xE823;" Style="{StaticResource Icon}" FontSize="28" HorizontalAlignment="Center" Foreground="{DynamicResource Faint}" />
+            <TextBlock Text="No tasks yet" Style="{StaticResource H3}" HorizontalAlignment="Center" Margin="0,12,0,6" />
+            <TextBlock Text="A task runs an agent on a schedule, when files or a branch change, on a webhook, or after another task. Each run is a thread you can open and continue."
+                       Style="{StaticResource MutedText}" TextAlignment="Center" />
+            <Button Style="{StaticResource BtnPrimary}" c:Ui.Glyph="&#xE710;" Content="New task" Command="{Binding NewTaskCommand}" HorizontalAlignment="Center" Margin="0,16,0,0" />
+          </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource Card}" Visibility="{Binding IsEmpty, Converter={StaticResource Vis}, ConverterParameter=not}">
+          <StackPanel>
+            <Border BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="10,0">
+              <StackPanel Orientation="Horizontal">
+                <RadioButton Style="{StaticResource Tab}" GroupName="TasksTab" IsChecked="{Binding Tab, Converter={StaticResource Eq}, ConverterParameter=all}">
+                  <TextBlock><Run Text="All tasks" /><Run Text="  " /><Run Text="{Binding AllCount, Mode=OneWay}" Foreground="{DynamicResource Faint}" /></TextBlock>
+                </RadioButton>
+                <RadioButton Style="{StaticResource Tab}" GroupName="TasksTab" IsChecked="{Binding Tab, Converter={StaticResource Eq}, ConverterParameter=chains}">
+                  <TextBlock><Run Text="Chains" /><Run Text="  " /><Run Text="{Binding ChainedCount, Mode=OneWay}" Foreground="{DynamicResource Faint}" /></TextBlock>
+                </RadioButton>
+              </StackPanel>
+            </Border>
+
+            <!-- All tasks -->
+            <StackPanel Visibility="{Binding Tab, Converter={StaticResource Eq}, ConverterParameter=all}">
+              <DockPanel Margin="14,12,14,10">
+                <ComboBox DockPanel.Dock="Right" Width="200" ItemsSource="{Binding ProjectChoices}" SelectedItem="{Binding ProjectFilter}" DisplayMemberPath="Label" />
+                <WrapPanel VerticalAlignment="Center">
+                  <RadioButton Style="{StaticResource ChipBtn}" GroupName="TaskFilter" Margin="0,0,6,0" IsChecked="{Binding Filter, Converter={StaticResource Eq}, ConverterParameter=all}">
+                    <TextBlock><Run Text="All " /><Run Text="{Binding AllCount, Mode=OneWay}" /></TextBlock>
+                  </RadioButton>
+                  <RadioButton Style="{StaticResource ChipBtn}" GroupName="TaskFilter" Margin="0,0,6,0" c:Ui.Glyph="&#xE823;" IsChecked="{Binding Filter, Converter={StaticResource Eq}, ConverterParameter=scheduled}">
+                    <TextBlock><Run Text="Scheduled " /><Run Text="{Binding ScheduledCount, Mode=OneWay}" /></TextBlock>
+                  </RadioButton>
+                  <RadioButton Style="{StaticResource ChipBtn}" GroupName="TaskFilter" Margin="0,0,6,0" c:Ui.Glyph="&#xE945;" IsChecked="{Binding Filter, Converter={StaticResource Eq}, ConverterParameter=triggers}">
+                    <TextBlock><Run Text="Triggers " /><Run Text="{Binding TriggerCount, Mode=OneWay}" /></TextBlock>
+                  </RadioButton>
+                  <RadioButton Style="{StaticResource ChipBtn}" GroupName="TaskFilter" Margin="0,0,6,0" c:Ui.Glyph="&#xE71B;" IsChecked="{Binding Filter, Converter={StaticResource Eq}, ConverterParameter=chained}">
+                    <TextBlock><Run Text="Chained " /><Run Text="{Binding ChainedCount, Mode=OneWay}" /></TextBlock>
+                  </RadioButton>
+                  <RadioButton Style="{StaticResource ChipBtn}" GroupName="TaskFilter" c:Ui.Glyph="&#xE769;" IsChecked="{Binding Filter, Converter={StaticResource Eq}, ConverterParameter=paused}">
+                    <TextBlock><Run Text="Paused " /><Run Text="{Binding PausedCount, Mode=OneWay}" /></TextBlock>
+                  </RadioButton>
+                </WrapPanel>
+              </DockPanel>
+
+              <!-- Header row -->
+              <Border BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,1" Padding="14,8" Background="{DynamicResource Surface2}">
+                <Grid TextElement.Foreground="{DynamicResource Faint}" TextElement.FontSize="12">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="56" /><ColumnDefinition Width="2*" /><ColumnDefinition Width="1.6*" /><ColumnDefinition Width="1.2*" />
+                    <ColumnDefinition Width="1.1*" /><ColumnDefinition Width="1.3*" /><ColumnDefinition Width="36" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Text="On" />
+                  <TextBlock Grid.Column="1" Text="Task" />
+                  <TextBlock Grid.Column="2" Text="Schedule or trigger" />
+                  <TextBlock Grid.Column="3" Text="Model" />
+                  <TextBlock Grid.Column="4" Text="Next run" />
+                  <TextBlock Grid.Column="5" Text="Last run" />
+                </Grid>
+              </Border>
+
+              <ItemsControl ItemsSource="{Binding Tasks}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="{x:Type t:TaskRowViewModel}">
+                    <Border x:Name="Row" Padding="14,11" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Background="Transparent" Cursor="Hand">
+                      <Border.InputBindings>
+                        <MouseBinding Gesture="LeftDoubleClick" Command="{Binding EditCommand}" />
+                      </Border.InputBindings>
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="56" /><ColumnDefinition Width="2*" /><ColumnDefinition Width="1.6*" /><ColumnDefinition Width="1.2*" />
+                          <ColumnDefinition Width="1.1*" /><ColumnDefinition Width="1.3*" /><ColumnDefinition Width="36" />
+                        </Grid.ColumnDefinitions>
+                        <ToggleButton Style="{StaticResource Switch}" IsChecked="{Binding Enabled}" ToolTip="Enabled" VerticalAlignment="Center" HorizontalAlignment="Left" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0" x:Name="Main">
+                          <Button Template="{StaticResource Bare}" Padding="0" Command="{Binding EditCommand}" Cursor="Hand" HorizontalAlignment="Left" ToolTip="{Binding Target}">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource Text}" TextTrimming="CharacterEllipsis" />
+                          </Button>
+                          <TextBlock Text="{Binding Subtitle}" Style="{StaticResource FaintText}" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,12,0" x:Name="When">
+                          <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding WhenGlyph}" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,6,0" />
+                            <TextBlock Text="{Binding WhenTitle}" FontSize="13" TextTrimming="CharacterEllipsis" />
+                          </StackPanel>
+                          <TextBlock Text="{Binding WhenDetail}" Style="{StaticResource Mono}" FontSize="11.5" Foreground="{DynamicResource Faint}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0" x:Name="Model">
+                          <ContentControl Content="{Binding ModelLogo}" ContentTemplate="{StaticResource LogoTemplate}" Width="16" Height="16" Margin="0,0,8,0" Focusable="False"
+                                          Visibility="{Binding ModelLogo, Converter={StaticResource Present}}" />
+                          <TextBlock Text="{Binding ModelName}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="4" VerticalAlignment="Center" Margin="0,0,12,0">
+                          <TextBlock Text="{Binding NextRun}" FontSize="13" TextTrimming="CharacterEllipsis" Visibility="{Binding IsPaused, Converter={StaticResource Vis}, ConverterParameter=not}" />
+                          <Border Style="{StaticResource Chip}" HorizontalAlignment="Left" Visibility="{Binding IsPaused, Converter={StaticResource Vis}}">
+                            <StackPanel Orientation="Horizontal">
+                              <TextBlock Text="&#xE769;" FontFamily="{StaticResource FontIcons}" FontSize="10" VerticalAlignment="Center" Margin="0,0,5,0" />
+                              <TextBlock Text="Paused" VerticalAlignment="Center" />
+                            </StackPanel>
+                          </Border>
+                          <TextBlock Text="{Binding NextDetail}" Style="{StaticResource FaintText}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"
+                                     Visibility="{Binding NextDetail, Converter={StaticResource Present}}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="5" VerticalAlignment="Center" Margin="0,0,8,0">
+                          <Border Style="{StaticResource StatusChip}" Tag="{Binding LastTone}" HorizontalAlignment="Left" Visibility="{Binding HasLastRun, Converter={StaticResource Vis}}">
+                            <StackPanel Orientation="Horizontal">
+                              <TextBlock Text="{Binding LastGlyph}" FontFamily="{StaticResource FontIcons}" FontSize="10" VerticalAlignment="Center" Margin="0,0,5,0" />
+                              <TextBlock Text="{Binding LastStatus}" VerticalAlignment="Center" />
+                            </StackPanel>
+                          </Border>
+                          <TextBlock Text="{Binding LastDetail}" Style="{StaticResource FaintText}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
+                        </StackPanel>
+                        <Button Grid.Column="6" Style="{StaticResource IconBtn}" Content="&#xE712;" ToolTip="More" Click="OnMenu" VerticalAlignment="Center">
+                          <Button.ContextMenu>
+                            <ContextMenu>
+                              <MenuItem Header="Edit" Command="{Binding EditCommand}" />
+                              <MenuItem Header="Run now" Command="{Binding RunNowCommand}" />
+                              <MenuItem Header="{Binding PauseLabel}" Command="{Binding TogglePauseCommand}" />
+                              <MenuItem Header="View runs" Command="{Binding ViewRunsCommand}" />
+                              <Separator />
+                              <MenuItem Header="Delete…" Command="{Binding DeleteCommand}" Foreground="{DynamicResource Danger}" />
+                            </ContextMenu>
+                          </Button.ContextMenu>
+                        </Button>
+                      </Grid>
+                    </Border>
+                    <DataTemplate.Triggers>
+                      <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Row" Property="Background" Value="{DynamicResource Hover}" />
+                      </Trigger>
+                      <DataTrigger Binding="{Binding IsPaused}" Value="True">
+                        <Setter TargetName="Main" Property="Opacity" Value="0.55" />
+                        <Setter TargetName="When" Property="Opacity" Value="0.55" />
+                        <Setter TargetName="Model" Property="Opacity" Value="0.55" />
+                      </DataTrigger>
+                    </DataTemplate.Triggers>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="No tasks match this filter." Style="{StaticResource MutedText}" Margin="16,18" Visibility="{Binding NoMatch, Converter={StaticResource Vis}}" />
+            </StackPanel>
+
+            <!-- Chains -->
+            <StackPanel Visibility="{Binding Tab, Converter={StaticResource Eq}, ConverterParameter=chains}">
+              <DockPanel Margin="16,12,14,6">
+                <Button DockPanel.Dock="Right" Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE710;" Content="Add chain" Command="{Binding NewTaskCommand}"
+                        ToolTip="A chain is a task whose After section names the task it follows." />
+                <TextBlock Text="A chain starts one task when another ends. The next task gets the previous run's results as variables." Style="{StaticResource MutedText}" FontSize="12.5" VerticalAlignment="Center" />
+              </DockPanel>
+              <TextBlock Text="No chains yet. Open a task and pick the task it runs after in its After section." Style="{StaticResource MutedText}" Margin="16,18"
+                         Visibility="{Binding Chains.Count, Converter={StaticResource Present}, ConverterParameter=not}" />
+              <ItemsControl ItemsSource="{Binding Chains}" Focusable="False" Margin="0,8,0,8">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="{x:Type t:ChainLinkViewModel}">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14">
+                      <ContentControl Content="{Binding From}" ContentTemplate="{StaticResource ChainCard}" Focusable="False" Visibility="{Binding Missing, Converter={StaticResource Vis}, ConverterParameter=not}" />
+                      <Border Style="{StaticResource Card}" Padding="14,12" Width="270" Visibility="{Binding Missing, Converter={StaticResource Vis}}">
+                        <TextBlock Text="{Binding FromName}" Style="{StaticResource MutedText}" />
+                      </Border>
+                      <Grid Width="150" VerticalAlignment="Center">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                        <Border Style="{StaticResource StatusChip}" Tag="{Binding OnTone}" HorizontalAlignment="Center">
+                          <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE73E;" FontFamily="{StaticResource FontIcons}" FontSize="10" VerticalAlignment="Center" Margin="0,0,5,0" />
+                            <TextBlock Text="{Binding OnLabel}" VerticalAlignment="Center" />
+                          </StackPanel>
+                        </Border>
+                        <Grid Grid.Row="1" Margin="0,8">
+                          <Rectangle Height="1" Fill="{DynamicResource BorderStrong}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                          <Path Data="M0,0 L6,4 L0,8 Z" Fill="{DynamicResource BorderStrong}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+                        <StackPanel Grid.Row="2" HorizontalAlignment="Center">
+                          <TextBlock Text="passes" Style="{StaticResource FaintText}" FontSize="11" HorizontalAlignment="Center" Margin="0,0,0,4" />
+                          <Border Style="{StaticResource Chip}" Height="20" Margin="0,0,0,4" HorizontalAlignment="Center"><TextBlock Text="{}{{previous.summary}}" FontFamily="{StaticResource FontMono}" FontSize="11" VerticalAlignment="Center" /></Border>
+                          <Border Style="{StaticResource Chip}" Height="20" HorizontalAlignment="Center"><TextBlock Text="{}{{previous.diff}}" FontFamily="{StaticResource FontMono}" FontSize="11" VerticalAlignment="Center" /></Border>
+                        </StackPanel>
+                      </Grid>
+                      <ContentControl Content="{Binding To}" ContentTemplate="{StaticResource ChainCard}" Focusable="False" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Border BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="16,12">
+                <TextBlock Style="{StaticResource FaintText}" FontSize="12.5"
+                           Text="The next task is queued when its upstream run ends as its After section says, with that run's summary, status, thread, files and diff. Chains can't loop: a task can't start itself, directly or through another task." />
+              </Border>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

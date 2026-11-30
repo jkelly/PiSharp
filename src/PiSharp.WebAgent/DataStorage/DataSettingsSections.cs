@@ -96,9 +96,13 @@ public static class DataSettingsSections
 
     private static IReadOnlyList<IDataSettingsSection> Discover()
     {
-        Type[] types;
-        try { types = typeof(DataSettingsSections).Assembly.GetTypes(); }
-        catch (ReflectionTypeLoadException error) { types = [.. error.Types.OfType<Type>()]; }
+        // Decision 0019: sections live in this app and in PiSharp.Agents.Workbench (Contracts/SettingsSections.cs, spend settings).
+        static IEnumerable<Type> TypesOf(Assembly assembly)
+        {
+            try { return assembly.GetTypes(); }
+            catch (ReflectionTypeLoadException error) { return error.Types.OfType<Type>(); }
+        }
+        var types = new[] { typeof(DataSettingsSections).Assembly, typeof(ISettingsSection<>).Assembly }.Distinct().SelectMany(TypesOf);
         return [.. types
             .Where(type => type is { IsClass: true, IsAbstract: false, IsGenericTypeDefinition: false } && type.GetInterfaces().Any(contract =>
                 contract.IsGenericType && contract.GetGenericTypeDefinition() == typeof(ISettingsSection<>) && contract.GenericTypeArguments[0] == type))

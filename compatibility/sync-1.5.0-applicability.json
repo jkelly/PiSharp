@@ -2162,8 +2162,8 @@
       "pisharp": [
         "src/PiSharp.Durable/Harness/Models.cs",
         "src/PiSharp.Durable/Models/NativeDurableModels.cs",
-        "src/PiSharp.WebAgent/Routing/AccountRouter.cs",
-        "src/PiSharp.WebAgent/Routing/WebDurableModels.cs"
+        "src/PiSharp.Agents.Workbench/Routing/AccountRouter.cs",
+        "src/PiSharp.Agents.Workbench/Routing/WebDurableModels.cs"
       ],
       "release": "1.5.0",
       "notes": "PiSharp has no identity type today: user agents are fixed per protocol (\"PiSharp\" at CompletionsKeyAuthRequestFactory.cs:167, AnthropicMessagesKeyAuthRequestFactory.cs:113 and AnthropicMessagesAuthenticatedRequestFactory.cs:63; \"pi/1.2.0\" at GoogleKeyAuthRequestFactory.cs:46, GoogleVertexRequestFactory.cs:42 and OpenAICodexResponsesTransport.cs:41; none on Responses or Azure), and the only attribution header is x-opencode-client: pisharp, sent with a session (NativeProviderFactory.ProviderRoutes.cs:100). Port ClientIdentity, FormatUserAgent, GetIdentityHeaders and the merge rules into PiSharp.AI as [Experimental] API, with the identity on ChatRequest and ModelRequestOptions. 0013 design point Identity: the version is the Pi version PiSharp tracks (1.5.0, worklist pin pi-version-identity) and the runtime field names .NET (dotnet/<version>, as BugReport.PiUserAgent does at BugReport.cs:84). Which attribution PiSharp sends is the owner's call (core.client-identity-attribution). Regenerate the Mistral source-inventory.json, which pins the deleted pi-user-agent.ts (worklist pin json-source-inventories). Bedrock, images, pi-messages and classifiers are ai.identity-more-requests.",
@@ -6904,10 +6904,10 @@
       ],
       "change": "oauth.clientRegistration gains \"auto\", the new default: sign-in identifies with pi's Client ID Metadata Document on pi.dev when the authorization server advertises client_id_metadata_document_supported and token auth method none, and registers dynamically otherwise; auto always registers when clientName or a callbackUrl other than /callback is set, or when APP_NAME is not \"pi\". A registered client stays in use while its redirect URI matches; \"cimd\" replaces it, \"dcr\" always registers. `pi mcp add --oauth-client-registration` sets the mode.",
       "pisharp": [
-        "src/PiSharp.Cli/Mcp/Authentication/McpSignIn.cs",
+        "src/PiSharp.ModelRuntime/Mcp/Authentication/McpSignIn.cs",
         "src/PiSharp.Extensions.Runtime/Mcp/Authentication/McpOAuthClientMetadataDocuments.cs",
         "src/PiSharp.Extensions.Abstractions/Mcp/Configuration/McpConfigurationReader.cs",
-        "src/PiSharp.Cli/Mcp/Authentication/McpDefaultOAuthHostResources.cs",
+        "src/PiSharp.ModelRuntime/Mcp/Authentication/McpDefaultOAuthHostResources.cs",
         "src/PiSharp.Cli/Commands/McpCommand.cs"
       ],
       "release": "1.5.0",
@@ -6924,6 +6924,17 @@
           "tests/PiSharp.McpSync.Tests/Sync150OwnerDefaultsCases.cs: sync150.mcp-oauth-explicit-cimd-presents-pi-dev-and-replaces-a-registered-client",
           "tests/PiSharp.McpSync.Tests/Sync150OwnerDefaultsCases.cs: sync150.mcp-add-oauth-client-registration"
         ]
+      },
+      "historicalPisharp": [
+        "src/PiSharp.Cli/Mcp/Authentication/McpSignIn.cs",
+        "src/PiSharp.Extensions.Runtime/Mcp/Authentication/McpOAuthClientMetadataDocuments.cs",
+        "src/PiSharp.Extensions.Abstractions/Mcp/Configuration/McpConfigurationReader.cs",
+        "src/PiSharp.Cli/Mcp/Authentication/McpDefaultOAuthHostResources.cs",
+        "src/PiSharp.Cli/Commands/McpCommand.cs"
+      ],
+      "currentImplementation": {
+        "mapping": "compatibility/gap-status-2026-11-08.json",
+        "note": "The same source moved without changes; pisharp names its current location."
       }
     },
     {
@@ -6958,11 +6969,19 @@
       "change": "A malicious MCP server could supply a file: or custom-protocol authorization endpoint, which sign-in passed to the platform URL handler. MCP OAuth now accepts only http and https URLs from server metadata (9ffd27cfa).",
       "pisharp": [
         "src/PiSharp.Extensions.Runtime/Mcp/Authentication/McpAdmittedOAuthDiscovery.cs",
-        "src/PiSharp.Cli/Mcp/Authentication/McpDefaultOAuthProtocol.cs"
+        "src/PiSharp.ModelRuntime/Mcp/Authentication/McpDefaultOAuthProtocol.cs"
       ],
       "release": "1.5.0",
       "notes": "The error text differs from upstream's; align it only if a parity test compares strings.",
-      "evidence": "src/PiSharp.Extensions.Runtime/Mcp/Authentication/McpAdmittedOAuthDiscovery.cs:140-142 accepts only http and https URLs, applied at :101-111 to resource, authorization_servers, issuer, authorization_endpoint, token_endpoint and registration_endpoint; src/PiSharp.Cli/Mcp/Authentication/McpDefaultOAuthProtocol.cs:131 and :171-172 check the authorization endpoint before opening it."
+      "evidence": "src/PiSharp.Extensions.Runtime/Mcp/Authentication/McpAdmittedOAuthDiscovery.cs:140-142 accepts only http and https URLs, applied at :101-111 to resource, authorization_servers, issuer, authorization_endpoint, token_endpoint and registration_endpoint; src/PiSharp.Cli/Mcp/Authentication/McpDefaultOAuthProtocol.cs:131 and :171-172 check the authorization endpoint before opening it.",
+      "historicalPisharp": [
+        "src/PiSharp.Extensions.Runtime/Mcp/Authentication/McpAdmittedOAuthDiscovery.cs",
+        "src/PiSharp.Cli/Mcp/Authentication/McpDefaultOAuthProtocol.cs"
+      ],
+      "currentImplementation": {
+        "mapping": "compatibility/gap-status-2026-11-08.json",
+        "note": "The same source moved without changes; pisharp names its current location."
+      }
     },
     {
       "id": "mcp.http-error-excerpt-retention",
@@ -9964,7 +9983,7 @@
         "src/PiSharp.Durable.Hosting/HostedSession.cs",
         "src/PiSharp.Durable.Hosting/DurableDeviceOptions.cs",
         "src/PiSharp.CustomAgents/Teams/AgentTeam.cs",
-        "src/PiSharp.WebAgent/Chat/DeviceHostService.cs"
+        "src/PiSharp.Agents.Workbench/Chat/DeviceHostService.cs"
       ],
       "release": "1.5.0",
       "notes": "PiSharp's OnReport is Action<Exception> (Harness/Types.cs:754) and ITaskRuntime.Report(Exception) (TypesTasks.cs:95), the v1.2.0 shape. Port 1.5.0's one-argument Report directly; 1.4.0's (error, info) form never reached PiSharp. PiSharp-only consumers pass the exception through and must move to Report or unwrap it: the device host's OnReport(sessionId, Exception) (HostedSession.cs:729, DurableDeviceOptions.cs:66), pisharp durable (DurableRuntime.cs:154), pisharp durable serve (DurableServe.cs:164), custom agent teams (AgentTeam.cs:94) and the web agent (DeviceHostService.cs:77). The pi.durable.report telemetry event is durable.telemetry; task_interrupted is durable.restart-limit.",
@@ -9989,6 +10008,25 @@
           "tests/PiSharp.Durable.Tests/HarnessRestartFailureCases.cs: ends-a-tool-call-with-an-error-result-instead-of-running-it-again",
           "tests/PiSharp.Durable.Tests/HarnessTelemetryCases.cs: harness.telemetry.mirrors-runtime-reports-as-fixed-field-phase-events-and-type-only-counters"
         ]
+      },
+      "historicalPisharp": [
+        "src/PiSharp.Durable/Types.cs",
+        "src/PiSharp.Durable/TypesTasks.cs",
+        "src/PiSharp.Durable/Harness/Types.cs",
+        "src/PiSharp.Durable/Harness/Harness.cs",
+        "src/PiSharp.Durable/Harness/Scheduler.cs",
+        "src/PiSharp.Durable/Harness/Util.cs",
+        "src/PiSharp.Durable/Session/Session.cs",
+        "src/PiSharp.Cli/Durable/DurableRuntime.cs",
+        "src/PiSharp.Cli/Durable/DurableServe.cs",
+        "src/PiSharp.Durable.Hosting/HostedSession.cs",
+        "src/PiSharp.Durable.Hosting/DurableDeviceOptions.cs",
+        "src/PiSharp.CustomAgents/Teams/AgentTeam.cs",
+        "src/PiSharp.WebAgent/Chat/DeviceHostService.cs"
+      ],
+      "currentImplementation": {
+        "mapping": "compatibility/gap-status-2026-11-08.json",
+        "note": "The same source moved without changes; pisharp names its current location."
       }
     },
     {
@@ -10214,8 +10252,8 @@
       "pisharp": [
         "src/PiSharp.Durable/Harness/Models.cs",
         "src/PiSharp.Durable/Models/NativeDurableModels.cs",
-        "src/PiSharp.WebAgent/Routing/AccountRouter.cs",
-        "src/PiSharp.WebAgent/Routing/WebDurableModels.cs"
+        "src/PiSharp.Agents.Workbench/Routing/AccountRouter.cs",
+        "src/PiSharp.Agents.Workbench/Routing/WebDurableModels.cs"
       ],
       "release": "1.5.0",
       "notes": "Depends on ai@1.4.0/Added#1 and agent@1.4.0/Added#1 (group B: ClientIdentity in PiSharp.AI). 0013 design point 'Identity': PiSharp identifies as the Pi version it tracks (user agent pi/<version> (<platform>; <runtime>; <arch>)). NativeDurableModels and the CLI's DurableModels stream over PiSharp.AI transports, so the identity must reach them; the device host and the web agent (decisions 0008 and 0011) open Harnesses and should pass the same identity.",
@@ -10842,8 +10880,8 @@
       "pisharp": [
         "src/PiSharp.Durable/Harness/Models.cs",
         "src/PiSharp.Durable/Models/NativeDurableModels.cs",
-        "src/PiSharp.WebAgent/Routing/AccountRouter.cs",
-        "src/PiSharp.WebAgent/Routing/WebDurableModels.cs"
+        "src/PiSharp.Agents.Workbench/Routing/AccountRouter.cs",
+        "src/PiSharp.Agents.Workbench/Routing/WebDurableModels.cs"
       ],
       "release": "1.5.0",
       "notes": "Upstream passes the chain as pi-ai's onPayload stream option. IDurableModels streams over PiSharp.AI's native transports (decision 0005 'Model adapter'), which must hand the provider body to a callback on every route, the CLI's live routes included; check what PiSharp.AI's payload hook already offers before adding a durable stream option. No PiSharp-only surface is affected.",

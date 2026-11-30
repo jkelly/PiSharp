@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Decision 0019 (PiSharp Desktop, phase P3): the per-user background host of PiSharp Desktop. One process per data folder
+       (%LOCALAPPDATA%\PiSharpDesktop by default) hosts a DurableDeviceHost (device\) with the Workbench services (accounts, routing, custom
+       providers, settings, tool approvals), and serves the durable device /v1 API and the /v1/desk routes on 127.0.0.1 with one bearer token.
+       The contract is docs/desktop-host-api.md (sections 1 and 2). It has no window; the WPF app (PiSharp.Desktop) is its client. Not packed. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <NoWarn>$(NoWarn);PISHARP_DURABLE001</NoWarn>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Kestrel, Data Protection, logging and DI come from the ASP.NET Core shared framework, as in the Web Agent and the Workbench. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../PiSharp.Durable.Hosting/PiSharp.Durable.Hosting.csproj" />
+    <ProjectReference Include="../PiSharp.Durable.Server/PiSharp.Durable.Server.csproj" />
+    <ProjectReference Include="../PiSharp.Durable.Client/PiSharp.Durable.Client.csproj" />
+    <ProjectReference Include="../PiSharp.ModelRuntime/PiSharp.ModelRuntime.csproj" />
+    <ProjectReference Include="../PiSharp.Agents.Workbench/PiSharp.Agents.Workbench.csproj" />
+    <!-- Decision 0021: computer use's target (the person's desktop through Win32). -->
+    <ProjectReference Include="../PiSharp.Desktop.Computer/PiSharp.Desktop.Computer.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Decision 0020 (section 5.2): the app's docs, which search_app_docs (Tools/Self/AppDocs.cs) searches. -->
+    <EmbeddedResource Include="../../docs/desktop.md" Link="Docs/desktop.md" LogicalName="PiSharp.Desktop.Host.Docs.desktop.md" />
+    <EmbeddedResource Include="../../docs/desktop-host-api.md" Link="Docs/desktop-host-api.md" LogicalName="PiSharp.Desktop.Host.Docs.desktop-host-api.md" />
+    <EmbeddedResource Include="../../docs/desktop-tools.md" Link="Docs/desktop-tools.md" LogicalName="PiSharp.Desktop.Host.Docs.desktop-tools.md" />
+    <EmbeddedResource Include="../../docs/desktop-computer-use.md" Link="Docs/desktop-computer-use.md" LogicalName="PiSharp.Desktop.Host.Docs.desktop-computer-use.md" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- webagent.db, with the Workbench's (and PiSharp.Durable.Sqlite's) exact pins (decision 0005). -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="$(PiSharpSqliteVersion)" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="$(PiSharpSqlitePclRawVersion)" />
+    <PackageReference Include="SQLitePCLRaw.core" Version="$(PiSharpSqlitePclRawVersion)" />
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="$(PiSharpSqlitePclRawVersion)" />
+    <PackageReference Include="SQLitePCLRaw.provider.e_sqlite3" Version="$(PiSharpSqlitePclRawVersion)" />
+    <!-- Decision 0020: mcp-secrets.json (Tools/Mcp) is protected with DPAPI for the current user. -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="$(PiSharpProtectedDataVersion)" />
+  </ItemGroup>
+</Project>

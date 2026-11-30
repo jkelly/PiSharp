@@ -41,7 +41,14 @@ internal static class DeviceStreams
                     sse.SendIfChanged("doc:" + kind, doc);
                 }
             }
-            using var subscription = service.Host.SubscribeChanges(_ => push.Trigger());
+            // Decision 0019: an Agent Task or run change is announced as it happens, `tasks` with {taskId?, runId?}; a client reads the task
+            // or run it names. Task changes do not change the tree.
+            using var subscription = service.Host.SubscribeChanges(change =>
+            {
+                if (change.Kind == DeviceChangeKind.Tasks)
+                    sse.Send(new JsonObject { ["type"] = "tasks", ["taskId"] = change.TaskId, ["runId"] = change.RunId });
+                else push.Trigger();
+            });
             await Push().ConfigureAwait(false);
             await push.RunAsync(Push, service.Options.Coalesce, Report(service), sse.Closed).ConfigureAwait(false);
         }

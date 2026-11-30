@@ -101,12 +101,7 @@ public static class SettingsText
     }
 
     /// <summary>A ChatGPT plan name as people say it: <c>plus</c> → <c>ChatGPT Plus</c>.</summary>
-    public static string Plan(string plan)
-    {
-        ArgumentNullException.ThrowIfNull(plan);
-        var trimmed = plan.Trim();
-        return trimmed.Length == 0 ? "ChatGPT" : "ChatGPT " + char.ToUpperInvariant(trimmed[0]) + trimmed[1..];
-    }
+    public static string Plan(string plan) => Spend.BillingModes.PlanName(plan);
 
     /// <summary>A short id for a long account id: <c>3f9c2a71…b0aa</c>.</summary>
     public static string ShortId(string? id) => id is null ? "" : id.Length <= 16 ? id : id[..8] + "…" + id[^4..];

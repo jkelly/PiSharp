@@ -649,13 +649,15 @@ internal static partial class Program
             Check(await lab.Manager.DiscardAsync("cmp_args", "a"), "discarded");
             Equal(1, WsWorktrees(await lab.GitAsync(repo, "worktree", "list", "--porcelain")), "and unregistered");
 
-            foreach (var file in Directory.EnumerateFiles(WebProjectFile("AgentCompare", "Workspaces"), "*.cs"))
+            // Decision 0019: the workspace code lives in PiSharp.Agents.Workbench; its module stays in the Web Agent.
+            foreach (var file in Directory.EnumerateFiles(WebProjectFile("..", "PiSharp.Agents.Workbench", "AgentCompare", "Workspaces"), "*.cs")
+                .Concat(Directory.EnumerateFiles(WebProjectFile("AgentCompare", "Workspaces"), "*.cs")))
             {
                 var source = File.ReadAllText(file);
                 Check(!source.Contains("UseShellExecute = true", StringComparison.Ordinal) && !source.Contains("cmd.exe", StringComparison.Ordinal) &&
                     !source.Contains("/bin/sh", StringComparison.Ordinal) && !source.Contains(".Arguments =", StringComparison.Ordinal), Path.GetFileName(file) + " runs no shell");
             }
-            Check(File.ReadAllText(WebProjectFile("AgentCompare", "Workspaces", "GitCommand.cs")).Contains("info.ArgumentList.Add(argument)", StringComparison.Ordinal),
+            Check(File.ReadAllText(WebProjectFile("..", "PiSharp.Agents.Workbench", "AgentCompare", "Workspaces", "GitCommand.cs")).Contains("info.ArgumentList.Add(argument)", StringComparison.Ordinal),
                 "git gets an argument list");
         }),
 

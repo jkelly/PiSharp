@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Decision 0021 (PiSharp Desktop computer use): what an agent's computer use acts on. IComputerTarget is the seam; LocalDesktopTarget is
+       the person's own Windows desktop through plain Win32 P/Invoke (GDI capture, SendInput, window enumeration), marked
+       [SupportedOSPlatform("windows")]. It targets net10.0 (no WPF or WinForms), so the host keeps its framework. Not packed. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="PiSharp.Desktop.Computer.Tests" />
+    <!-- The host's tests-only FakeComputerTarget encodes its screenshots with Png. -->
+    <InternalsVisibleTo Include="PiSharp.Desktop.Host" />
+  </ItemGroup>
+</Project>

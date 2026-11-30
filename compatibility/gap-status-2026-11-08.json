@@ -221,7 +221,7 @@
       ],
       "sourcePaths": [
         "src/PiSharp.Extensions.Runtime/Mcp/Transport/McpStreamableHttpTransport.cs",
-        "src/PiSharp.Cli/Mcp/Authentication/McpSignIn.cs"
+        "src/PiSharp.ModelRuntime/Mcp/Authentication/McpSignIn.cs"
       ],
       "testPaths": [
         "tests/PiSharp.Extensions.ContractTests/McpSseFramingTests.cs",
@@ -238,7 +238,7 @@
       ],
       "sourcePaths": [
         "src/PiSharp.Extensions.Runtime/Mcp/Transport/McpStreamableHttpTransport.cs",
-        "src/PiSharp.Cli/Mcp/Authentication/McpSignIn.cs"
+        "src/PiSharp.ModelRuntime/Mcp/Authentication/McpSignIn.cs"
       ],
       "testPaths": [
         "tests/PiSharp.Extensions.ContractTests/McpSseFramingTests.cs",
@@ -530,8 +530,8 @@
         "src/PiSharp.Durable/Harness/Types.cs",
         "src/PiSharp.Durable/TypesSession.cs",
         "src/PiSharp.Durable/Models/NativeDurableModels.cs",
-        "src/PiSharp.WebAgent/Routing/AccountRouter.cs",
-        "src/PiSharp.WebAgent/Routing/WebDurableModels.cs"
+        "src/PiSharp.Agents.Workbench/Routing/AccountRouter.cs",
+        "src/PiSharp.Agents.Workbench/Routing/WebDurableModels.cs"
       ],
       "testPaths": [
         "tests/PiSharp.Durable.Tests/GapDurableApiCases.cs",
@@ -791,8 +791,8 @@
       "sourcePaths": [
         "src/PiSharp.Durable/Harness/Models.cs",
         "src/PiSharp.Durable/Models/NativeDurableModels.cs",
-        "src/PiSharp.WebAgent/Routing/AccountRouter.cs",
-        "src/PiSharp.WebAgent/Routing/WebDurableModels.cs"
+        "src/PiSharp.Agents.Workbench/Routing/AccountRouter.cs",
+        "src/PiSharp.Agents.Workbench/Routing/WebDurableModels.cs"
       ],
       "testPaths": [
         "tests/PiSharp.Durable.Tests/ModelsIdentityCases.cs",
@@ -1080,8 +1080,8 @@
       "sourcePaths": [
         "src/PiSharp.Durable/Harness/Models.cs",
         "src/PiSharp.Durable/Models/NativeDurableModels.cs",
-        "src/PiSharp.WebAgent/Routing/AccountRouter.cs",
-        "src/PiSharp.WebAgent/Routing/WebDurableModels.cs"
+        "src/PiSharp.Agents.Workbench/Routing/AccountRouter.cs",
+        "src/PiSharp.Agents.Workbench/Routing/WebDurableModels.cs"
       ],
       "testPaths": [
         "tests/PiSharp.Durable.Tests/ModelsIdentityCases.cs",
@@ -1109,8 +1109,8 @@
       "sourcePaths": [
         "src/PiSharp.Durable/Harness/Models.cs",
         "src/PiSharp.Durable/Models/NativeDurableModels.cs",
-        "src/PiSharp.WebAgent/Routing/AccountRouter.cs",
-        "src/PiSharp.WebAgent/Routing/WebDurableModels.cs"
+        "src/PiSharp.Agents.Workbench/Routing/AccountRouter.cs",
+        "src/PiSharp.Agents.Workbench/Routing/WebDurableModels.cs"
       ],
       "testPaths": [
         "tests/PiSharp.Durable.Tests/ModelsIdentityCases.cs",

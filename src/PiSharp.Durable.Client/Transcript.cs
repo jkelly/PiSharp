@@ -99,6 +99,8 @@ public sealed record ToolResultItem(long Id, int Index, string Name, string Text
 {
     /// <summary>Model ID from <c>details.imageUnsupportedByModel</c> when an image result ran under a model without image input (Pi Durable 1.6.0).</summary>
     public string? ImageUnsupportedByModel { get; init; }
+    /// <summary>Images of the result.</summary>
+    public IReadOnlyList<TranscriptImage> Images { get; init; } = [];
     public override string Key => $"e{Id.ToString(CultureInfo.InvariantCulture)}-{Index.ToString(CultureInfo.InvariantCulture)}";
     public override string Kind => "tool-result";
 }
@@ -261,6 +263,7 @@ public static class Transcript
                         items.Add(new ToolResultItem(id, index++, Str(message, "toolName") ?? "tool", MessageText(message), Bool(message, "isError"))
                         {
                             ImageUnsupportedByModel = UnsupportedImageModel(message),
+                            Images = Images(message),
                         });
                     }
                     break;

@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Decision 0020: a tiny stdio MCP server for PiSharp.Desktop.Host.Tests (McpCases.cs). The host under test runs it as
+       `dotnet PiSharp.Desktop.Host.McpFixture.dll`. No package references. Not packed. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

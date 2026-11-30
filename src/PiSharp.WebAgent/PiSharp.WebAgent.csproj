@@ -19,6 +19,9 @@
     <ProjectReference Include="../PiSharp.Durable.Client/PiSharp.Durable.Client.csproj" />
     <!-- Routing (run W2, WU6): the built-in model catalog, the provider auth catalog and the live provider routes, behind the accounts. -->
     <ProjectReference Include="../PiSharp.ModelRuntime/PiSharp.ModelRuntime.csproj" />
+    <!-- Decision 0019 (P2): accounts, routing, custom providers, workspaces, spend, webagent.db and the faux models live in
+         PiSharp.Agents.Workbench so PiSharp Desktop can share them; their endpoints, pages and modules stay here. -->
+    <ProjectReference Include="../PiSharp.Agents.Workbench/PiSharp.Agents.Workbench.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- webagent.db, with PiSharp.Durable.Web's (and PiSharp.Durable.Sqlite's) exact pins (decision 0005). -->

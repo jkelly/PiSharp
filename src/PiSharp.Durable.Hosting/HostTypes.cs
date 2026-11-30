@@ -181,10 +181,20 @@ public enum DeviceChangeKind
     Session,
     /// <summary>The device's App State changed.</summary>
     AppState,
+    /// <summary>An Agent Task or one of its runs changed (Decision 0019); see <see cref="DeviceChange.TaskId"/> and
+    /// <see cref="DeviceChange.RunId"/>.</summary>
+    Tasks,
 }
 
 /// <summary>One change notification; <see cref="SessionId"/> names the session when there is one.</summary>
-public sealed record DeviceChange(DeviceChangeKind Kind, string? SessionId);
+public sealed record DeviceChange(DeviceChangeKind Kind, string? SessionId)
+{
+    /// <summary>The Agent Task of a <see cref="DeviceChangeKind.Tasks"/> change, when there is one (Decision 0019).</summary>
+    public string? TaskId { get; init; }
+
+    /// <summary>The run of a <see cref="DeviceChangeKind.Tasks"/> change, when a run changed.</summary>
+    public string? RunId { get; init; }
+}
 
 /// <summary>An agent's optional extensions and the built-in ones it always has.</summary>
 public sealed record AgentExtensions(IReadOnlyList<HostedExtension> Optional, IReadOnlyList<string> BuiltIn);

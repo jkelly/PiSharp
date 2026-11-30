@@ -154,6 +154,21 @@ internal static partial class Program
             await sse.DisposeAsync();
         }),
 
+        Case("streams.one-frame-over-the-limit-still-goes-out", async () =>
+        {
+            var http = new DefaultHttpContext();
+            using var body = new MemoryStream();
+            http.Response.Body = body;
+            var options = new DurableDeviceServerOptions { Token = DeviceTokens.Generate(), MaxStreamBacklogBytes = 100_000 };
+            var sse = await SseStream.OpenAsync(http, new JsonObject { ["kind"] = "device" }, options);
+            await WaitUntilAsync(() => body.Length > 0, "hello reached the client");
+            await Task.Delay(100);
+            sse.Send(new JsonObject { ["type"] = "snapshot", ["pad"] = new string('x', 300_000) });
+            await WaitUntilAsync(() => body.Length > 300_000, "the big snapshot reached the client");
+            Check(!sse.Closed.IsCancellationRequested, "a lone frame over the limit does not cut the viewer off");
+            await sse.DisposeAsync();
+        }),
+
         Case("streams.client-follow-reconnects-and-stops-on-unauthorized", async () =>
         {
             await using var server = await TestServer.StartAsync("streams-follow");

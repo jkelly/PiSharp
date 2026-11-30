@@ -153,5 +153,14 @@ internal static partial class Program
             Check(ChatStreamMux.ParseAgentKey("chat/abc") is null, "an agent is required");
             Check(ChatStreamMux.ParseAgentKey("device/abc/1") is null, "only chat keys");
         }),
+        Case("chat.mux.one-big-frame-still-goes-out", () =>
+        {
+            // Nothing drains the stream here, so every frame stays queued: the first one over the 4 MB limit is allowed alone, the next is not.
+            using var stream = new ChatStreamMux.TabStream(CancellationToken.None);
+            stream.Send("chat/a/1", new JsonObject { ["type"] = "snapshot", ["pad"] = new string('x', 5_000_000) });
+            Check(!stream.Closed.IsCancellationRequested, "a lone frame over the limit (a snapshot full of screenshots) is sent");
+            stream.Send("chat/a/1", new JsonObject { ["type"] = "batch", ["pad"] = "y" });
+            Check(stream.Closed.IsCancellationRequested, "a tab that is behind by more than the limit is cut off");
+        }),
     ];
 }

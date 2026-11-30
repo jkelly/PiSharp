@@ -1,0 +1,127 @@
+<!-- Decision 0019 (P7): the right panel's Git tab (mockup pages/thread.html?panel=git, #p-git): branch and sync state, changes, the commit
+     box, push/pull/fetch, create PR, open in Explorer or VS Code, and the recent commits. -->
+<UserControl x:Class="PiSharp.Desktop.Panels.Git.GitPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:t="clr-namespace:PiSharp.Desktop.Panels.Themes"
+             xmlns:c="clr-namespace:PiSharp.Desktop.Panels.Common"
+             Background="{DynamicResource {x:Static t:PanelBrushes.Background}}"
+             Foreground="{DynamicResource {x:Static t:PanelBrushes.Text}}"
+             FontFamily="{DynamicResource {x:Static t:PanelBrushes.UiFont}}"
+             FontSize="12.5">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/PiSharp.Desktop.Panels;component/Themes/PanelStyles.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <Style x:Key="Heading" TargetType="TextBlock">
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="Margin" Value="0,0,0,4" />
+      </Style>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="14,12,14,14">
+        <!-- Branch -->
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Style="{StaticResource PiPanel.IconButton}" Content="&#xE72C;" Command="{Binding RefreshCommand}" ToolTip="Refresh" />
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="&#x2387;" FontFamily="Segoe UI Symbol" FontSize="14" VerticalAlignment="Center" Margin="0,0,6,0"
+                       Foreground="{DynamicResource {x:Static t:PanelBrushes.Muted}}" />
+            <TextBlock x:Name="BranchText" Text="{Binding Branch, TargetNullValue=(no branch)}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            <Border Style="{StaticResource PiPanel.Chip}" Margin="8,0,0,0" Visibility="{Binding Upstream, Converter={x:Static c:PanelConverters.NullToCollapsed}}">
+              <TextBlock Text="{Binding Upstream}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource {x:Static t:PanelBrushes.Muted}}" />
+            </Border>
+          </StackPanel>
+        </DockPanel>
+        <TextBlock Style="{StaticResource PiPanel.Faint}" Text="{Binding SyncText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+        <WrapPanel Margin="0,8,0,0" IsEnabled="{Binding IsRepository}">
+          <Button Style="{StaticResource PiPanel.Button}" Content="Pull" Command="{Binding PullCommand}" Margin="0,0,6,6" ToolTip="git pull --ff-only (never merges)" />
+          <Button Style="{StaticResource PiPanel.Button}" Content="Push" Command="{Binding PushCommand}" Margin="0,0,6,6" ToolTip="Push the branch (sets its upstream on the first push). Asks first." />
+          <Button Style="{StaticResource PiPanel.GhostButton}" Content="Fetch" Command="{Binding FetchCommand}" Margin="0,0,6,6" ToolTip="git fetch --all --prune" />
+        </WrapPanel>
+
+        <Border Height="1" Background="{DynamicResource {x:Static t:PanelBrushes.Border}}" Margin="0,6,0,10" />
+
+        <!-- Changes -->
+        <DockPanel>
+          <TextBlock Style="{StaticResource PiPanel.Faint}" DockPanel.Dock="Right" Text="{Binding ChangesText}" />
+          <TextBlock Style="{StaticResource Heading}" Text="Changes" />
+        </DockPanel>
+        <ListBox ItemsSource="{Binding Changes}" Background="Transparent" BorderThickness="0" MaxHeight="180" ItemContainerStyle="{StaticResource PiPanel.Row}"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Style="{StaticResource PiPanel.Letter}" Text="{Binding Letter}" ToolTip="{Binding Status}" />
+                <TextBlock Text="{Binding Path}" FontFamily="{DynamicResource {x:Static t:PanelBrushes.MonoFont}}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}" />
+              </DockPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+
+        <!-- Commit -->
+        <TextBlock Style="{StaticResource Heading}" Text="Commit message" Margin="0,10,0,4" />
+        <TextBox x:Name="CommitBox" Style="{StaticResource PiPanel.TextBox}" Text="{Binding CommitMessage, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True"
+                 TextWrapping="Wrap" MinHeight="64" MaxHeight="200" VerticalScrollBarVisibility="Auto" />
+        <DockPanel Margin="0,8,0,0">
+          <CheckBox DockPanel.Dock="Left" Content="Stage all changes" IsChecked="{Binding StageAll}" VerticalAlignment="Center"
+                    Foreground="{DynamicResource {x:Static t:PanelBrushes.Muted}}" FontSize="12" ToolTip="git add -A before committing" />
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Style="{StaticResource PiPanel.Button}" Content="Commit" Command="{Binding CommitCommand}" Margin="0,0,6,0" />
+            <Button Style="{StaticResource PiPanel.PrimaryButton}" Content="Commit and push" Command="{Binding CommitAndPushCommand}" />
+          </StackPanel>
+        </DockPanel>
+
+        <Border Height="1" Background="{DynamicResource {x:Static t:PanelBrushes.Border}}" Margin="0,12,0,10" />
+
+        <!-- When you're done -->
+        <TextBlock Style="{StaticResource Heading}" Text="When you're done" />
+        <WrapPanel>
+          <Button x:Name="PullRequestButton" Style="{StaticResource PiPanel.Button}" Content="Create pull request…" Command="{Binding CreatePullRequestCommand}"
+                  ToolTip="{Binding CreatePullRequestTip}" Margin="0,0,6,6" />
+          <Button Style="{StaticResource PiPanel.GhostButton}" Content="Open in Explorer" Command="{Binding OpenInExplorerCommand}" Margin="0,0,6,6" />
+          <Button Style="{StaticResource PiPanel.GhostButton}" Content="Open in VS Code" Command="{Binding OpenInCodeCommand}" Margin="0,0,6,6"
+                  ToolTip="Opens the folder in Visual Studio Code (when it is installed)" />
+        </WrapPanel>
+
+        <Border Height="1" Background="{DynamicResource {x:Static t:PanelBrushes.Border}}" Margin="0,6,0,10" />
+
+        <!-- Recent commits -->
+        <TextBlock Style="{StaticResource Heading}" Text="Recent commits" />
+        <ItemsControl ItemsSource="{Binding RecentCommits}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Grid Margin="0,3" ToolTip="{Binding Sha}">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource PiPanel.Mono}" Text="{Binding ShortSha}" Foreground="{DynamicResource {x:Static t:PanelBrushes.Faint}}" Margin="0,0,8,0" VerticalAlignment="Top" />
+                <StackPanel Grid.Column="1">
+                  <TextBlock Text="{Binding Subject}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock FontSize="11.5" Foreground="{DynamicResource {x:Static t:PanelBrushes.Faint}}">
+                    <Run Text="{Binding Author, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding When, Mode=OneWay, Converter={x:Static c:PanelConverters.Ago}}" />
+                  </TextBlock>
+                </StackPanel>
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- Result or error -->
+    <Border Grid.Row="1" Padding="12,6" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource {x:Static t:PanelBrushes.Border}}"
+            Visibility="{Binding Message, Converter={x:Static c:PanelConverters.NullToCollapsed}}">
+      <TextBlock x:Name="MessageText" Text="{Binding Message}" TextWrapping="Wrap" />
+    </Border>
+  </Grid>
+</UserControl>

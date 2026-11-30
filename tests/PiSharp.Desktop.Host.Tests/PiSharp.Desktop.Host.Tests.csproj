@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Decision 0019: PiSharp Desktop's host (src/PiSharp.Desktop.Host) against its contract (docs/desktop-host-api.md, sections 1 and 2). The
+       host runs as a child process with the faux switch, a free port, no autostart entry and a temporary data folder (HostApp in HostSupport.cs),
+       never against the user's own data folder or provider keys; its autostart key is moved to a test key under HKCU. The runner is the
+       durable server tests' (Program.cs). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <NoWarn>$(NoWarn);PISHARP_DURABLE001</NoWarn>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Built first. The tests start its output (bin/<configuration>/net10.0/PiSharp.Desktop.Host.dll) as a child process. -->
+    <ProjectReference Include="../../src/PiSharp.Desktop.Host/PiSharp.Desktop.Host.csproj" ReferenceOutputAssembly="false" />
+    <!-- Decision 0020: the stdio MCP server McpCases.cs adds to the host (run as dotnet <its dll>). -->
+    <ProjectReference Include="../PiSharp.Desktop.Host.McpFixture/PiSharp.Desktop.Host.McpFixture.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Decision 0020: OAuthFake (an OAuth-protected streamable-HTTP MCP server) runs on Kestrel in the test process. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>HostProject</_Parameter1>
+      <_Parameter2>$(MSBuildProjectDirectory)/../../src/PiSharp.Desktop.Host</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>McpFixtureProject</_Parameter1>
+      <_Parameter2>$(MSBuildProjectDirectory)/../PiSharp.Desktop.Host.McpFixture</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>Configuration</_Parameter1>
+      <_Parameter2>$(Configuration)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>

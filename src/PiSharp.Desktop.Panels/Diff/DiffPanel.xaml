@@ -1,0 +1,130 @@
+<!-- Decision 0019 (P7): the right panel's Diff tab (mockup pages/thread.html, #p-diff): the tools row (Unified/Split, base, counts, refresh,
+     revert all), the changed-file tree, the selected file's bar (stage, unstage, revert) and its diff in AvalonEdit. -->
+<UserControl x:Class="PiSharp.Desktop.Panels.Diff.DiffPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:t="clr-namespace:PiSharp.Desktop.Panels.Themes"
+             xmlns:d="clr-namespace:PiSharp.Desktop.Panels.Diff"
+             xmlns:c="clr-namespace:PiSharp.Desktop.Panels.Common"
+             Background="{DynamicResource {x:Static t:PanelBrushes.Background}}"
+             Foreground="{DynamicResource {x:Static t:PanelBrushes.Text}}"
+             FontFamily="{DynamicResource {x:Static t:PanelBrushes.UiFont}}"
+             FontSize="12.5">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/PiSharp.Desktop.Panels;component/Themes/PanelStyles.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <BooleanToVisibilityConverter x:Key="Visible" />
+      <HierarchicalDataTemplate DataType="{x:Type d:FileTreeNode}" ItemsSource="{Binding Children}">
+        <StackPanel Orientation="Horizontal" Margin="0,1">
+          <TextBlock x:Name="Letter" Style="{StaticResource PiPanel.Letter}" Text="{Binding File.Letter}" />
+          <TextBlock x:Name="Folder" Text="&#xE8B7;" FontFamily="{DynamicResource {x:Static t:PanelBrushes.IconFont}}" FontSize="12" Width="16"
+                     VerticalAlignment="Center" Foreground="{DynamicResource {x:Static t:PanelBrushes.Faint}}" Visibility="Collapsed" />
+          <TextBlock Text="{Binding Name}" Margin="6,0,8,0" VerticalAlignment="Center" FontFamily="{DynamicResource {x:Static t:PanelBrushes.MonoFont}}" FontSize="12"
+                     Foreground="{DynamicResource {x:Static t:PanelBrushes.Text}}" ToolTip="{Binding Path}" />
+          <TextBlock Style="{StaticResource PiPanel.Mono}" Text="{Binding Added, StringFormat=+{0}}" Foreground="{DynamicResource {x:Static t:PanelBrushes.DiffAddedText}}" Margin="0,0,6,0" />
+          <TextBlock Style="{StaticResource PiPanel.Mono}" Text="{Binding Removed, StringFormat=−{0}}" Foreground="{DynamicResource {x:Static t:PanelBrushes.DiffRemovedText}}" />
+          <TextBlock x:Name="Staged" Style="{StaticResource PiPanel.Faint}" Text="  staged" Visibility="Collapsed" />
+        </StackPanel>
+        <HierarchicalDataTemplate.Triggers>
+          <DataTrigger Binding="{Binding IsFolder}" Value="True">
+            <Setter TargetName="Letter" Property="Visibility" Value="Collapsed" />
+            <Setter TargetName="Folder" Property="Visibility" Value="Visible" />
+          </DataTrigger>
+          <DataTrigger Binding="{Binding File.Staged}" Value="True">
+            <Setter TargetName="Staged" Property="Visibility" Value="Visible" />
+          </DataTrigger>
+        </HierarchicalDataTemplate.Triggers>
+      </HierarchicalDataTemplate>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" MinHeight="40" MaxHeight="420" x:Name="TreeRow" />
+      <RowDefinition Height="5" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <!-- Tools -->
+    <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource {x:Static t:PanelBrushes.Border}}" Padding="10,7">
+      <!-- The right-docked buttons come first so a narrow panel squeezes the summary, not them. -->
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Style="{StaticResource PiPanel.GhostButton}" Content="Revert all" Command="{Binding RevertAllCommand}"
+                ToolTip="Discard every change listed here. Asks first." Margin="2,0,0,0" />
+        <Button DockPanel.Dock="Right" Style="{StaticResource PiPanel.IconButton}" Content="&#xE72C;" Command="{Binding RefreshCommand}" ToolTip="Refresh" />
+        <Border DockPanel.Dock="Left" Style="{StaticResource PiPanel.SegmentTrack}" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal">
+            <RadioButton x:Name="UnifiedOption" Style="{StaticResource PiPanel.Segment}" Content="Unified" GroupName="DiffMode" IsChecked="True" Checked="OnModeChecked" />
+            <RadioButton x:Name="SplitOption" Style="{StaticResource PiPanel.Segment}" Content="Split" GroupName="DiffMode" Checked="OnModeChecked" />
+          </StackPanel>
+        </Border>
+        <ComboBox x:Name="BaseBox" DockPanel.Dock="Left" Margin="8,0,0,0" MinWidth="120" MaxWidth="180" VerticalAlignment="Center" FontSize="12"
+                  ItemsSource="{Binding Bases}" SelectedItem="{Binding SelectedBase, Mode=TwoWay}" DisplayMemberPath="Label"
+                  ToolTip="What the working tree is compared with" />
+        <TextBlock Style="{StaticResource PiPanel.Faint}" Margin="10,0,4,0" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Summary}" />
+      </DockPanel>
+    </Border>
+
+    <!-- Changed files -->
+    <Border Grid.Row="1" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource {x:Static t:PanelBrushes.Border}}">
+      <Grid>
+        <TreeView x:Name="FileTree" ItemsSource="{Binding Tree}" Background="Transparent" BorderThickness="0" Padding="4"
+                  Foreground="{DynamicResource {x:Static t:PanelBrushes.Text}}" SelectedItemChanged="OnTreeSelection"
+                  VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+          <TreeView.ItemContainerStyle>
+            <Style TargetType="TreeViewItem">
+              <Setter Property="IsExpanded" Value="True" />
+              <Setter Property="Foreground" Value="{DynamicResource {x:Static t:PanelBrushes.Text}}" />
+            </Style>
+          </TreeView.ItemContainerStyle>
+        </TreeView>
+        <TextBlock Style="{StaticResource PiPanel.Faint}" Margin="12,10" HorizontalAlignment="Left" Text="No changes."
+                   Visibility="{Binding Files.Count, Converter={x:Static c:PanelConverters.ZeroToVisible}}" />
+      </Grid>
+    </Border>
+    <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="Transparent" ResizeDirection="Rows" />
+
+    <!-- The selected file's bar -->
+    <Border Grid.Row="3" Background="{DynamicResource {x:Static t:PanelBrushes.CodeBar}}" BorderThickness="0,0,0,1"
+            BorderBrush="{DynamicResource {x:Static t:PanelBrushes.Border}}" Padding="10,4"
+            Visibility="{Binding SelectedFile, Converter={x:Static c:PanelConverters.NullToCollapsed}}">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Style="{StaticResource PiPanel.GhostDangerButton}" Content="Revert file" Margin="4,0,0,0"
+                Command="{Binding RevertCommand}" CommandParameter="{Binding SelectedFile}" ToolTip="Discard this file's changes. Asks first." />
+        <Button DockPanel.Dock="Right" Style="{StaticResource PiPanel.GhostButton}" Content="Unstage" Margin="4,0,0,0"
+                Command="{Binding UnstageCommand}" CommandParameter="{Binding SelectedFile}" ToolTip="Take this file's change out of the index" />
+        <Button DockPanel.Dock="Right" Style="{StaticResource PiPanel.GhostButton}" Content="Stage"
+                Command="{Binding StageCommand}" CommandParameter="{Binding SelectedFile}" ToolTip="Accept: stage this file's change (git add)" />
+        <TextBlock Text="{Binding SelectedFile.Path}" FontFamily="{DynamicResource {x:Static t:PanelBrushes.MonoFont}}" FontSize="12"
+                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectedFile.Path}" />
+      </DockPanel>
+    </Border>
+
+    <!-- The diff -->
+    <Grid Grid.Row="4" Background="{DynamicResource {x:Static t:PanelBrushes.CodeBackground}}">
+      <d:DiffLinesEditor x:Name="UnifiedEditor" />
+      <Grid x:Name="SplitView" Visibility="Collapsed">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="1" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <d:DiffLinesEditor x:Name="LeftEditor" TwoNumberColumns="False" VerticalScrollBarVisibility="Hidden" />
+        <Border Grid.Column="1" Background="{DynamicResource {x:Static t:PanelBrushes.Border}}" />
+        <d:DiffLinesEditor x:Name="RightEditor" Grid.Column="2" TwoNumberColumns="False" />
+      </Grid>
+      <TextBlock x:Name="Placeholder" Style="{StaticResource PiPanel.Faint}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+    </Grid>
+
+    <!-- Errors and notes -->
+    <Border Grid.Row="5" Padding="10,6" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource {x:Static t:PanelBrushes.Border}}"
+            Visibility="{Binding Message, Converter={x:Static c:PanelConverters.NullToCollapsed}}">
+      <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Foreground="{DynamicResource {x:Static t:PanelBrushes.Danger}}" />
+    </Border>
+  </Grid>
+</UserControl>

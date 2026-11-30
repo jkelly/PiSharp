@@ -1,0 +1,46 @@
+<!-- Decision 0019 (PiSharp Desktop): the command palette (Ctrl K): a search box over threads and commands; arrows move, Enter runs. -->
+<UserControl x:Class="PiSharp.Desktop.Views.PaletteView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:PiSharp.Desktop.Controls"
+             xmlns:vm="clr-namespace:PiSharp.Desktop.ViewModels"
+             Width="640">
+  <Border Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" CornerRadius="14" Effect="{StaticResource ShadowLg}">
+    <DockPanel>
+      <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1">
+        <TextBox x:Name="Query" Style="{StaticResource Input}" BorderThickness="0" Background="Transparent" Height="50" FontSize="15" Padding="16,0"
+                 c:Ui.Placeholder="Type a command, or search threads and tasks" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" PreviewKeyDown="OnKey" />
+      </Border>
+      <ListBox x:Name="List" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" MaxHeight="420" Margin="6" BorderThickness="0" Background="Transparent"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled" MouseUp="OnClick">
+        <ListBox.ItemContainerStyle>
+          <Style TargetType="ListBoxItem">
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                  <Border x:Name="Frame" Padding="10,7" CornerRadius="8" Background="Transparent" Cursor="Hand">
+                    <ContentPresenter />
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsSelected" Value="True"><Setter TargetName="Frame" Property="Background" Value="{DynamicResource Surface3}" /></Trigger>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="{DynamicResource Hover}" /></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+        </ListBox.ItemContainerStyle>
+        <ListBox.ItemTemplate>
+          <DataTemplate DataType="{x:Type vm:PaletteItem}">
+            <DockPanel>
+              <TextBlock Text="{Binding Glyph}" Style="{StaticResource Icon}" Width="18" Margin="0,0,10,0" />
+              <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" Foreground="{DynamicResource Faint}" FontSize="12" VerticalAlignment="Center" Margin="10,0,0,0" />
+              <TextBlock DockPanel.Dock="Right" Text="{Binding Group}" Foreground="{DynamicResource Faint}" FontSize="11.5" VerticalAlignment="Center" Margin="10,0,0,0" />
+              <TextBlock Text="{Binding Label}" FontSize="13" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            </DockPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </DockPanel>
+  </Border>
+</UserControl>

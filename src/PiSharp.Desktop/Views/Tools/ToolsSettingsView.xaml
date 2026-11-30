@@ -1,0 +1,459 @@
+<!-- Decision 0020 (PiSharp Desktop tools): Settings › Tools & MCP, in the Settings page's look (cards of rows, pill buttons, status dots and
+     chips). Five tabs: Computer use (decision 0021: the default approval mode, blocked and full-screen apps, the stop hotkey and the rest of
+     Settings › Computer use, and stop all), MCP servers (scope picker, state dot, Enable switch, Trust for project servers, a "…" menu with Restart, Logs, Edit and
+     Remove, and each tool's policy menu), Skills (open folder on click), Script tools (Trust for project tools, Reload) and App tools (the
+     desk_* tools, the outside-clients switch, the connect snippets with copy buttons, masked until "Show token"). -->
+<UserControl x:Class="PiSharp.Desktop.Views.Tools.ToolsSettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:PiSharp.Desktop.Controls"
+             xmlns:s="clr-namespace:PiSharp.Desktop.Services"
+             xmlns:t="clr-namespace:PiSharp.Desktop.ViewModels.Tools">
+  <UserControl.Resources>
+    <Style x:Key="Row" TargetType="Border">
+      <Setter Property="Padding" Value="16,12" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style x:Key="SmallChip" TargetType="Border" BasedOn="{StaticResource Chip}">
+      <Setter Property="Height" Value="20" />
+      <Setter Property="Padding" Value="7,0" />
+      <Setter Property="Margin" Value="6,0,0,0" />
+      <Setter Property="TextElement.FontSize" Value="11.5" />
+    </Style>
+    <Style x:Key="SmallStatus" TargetType="Border" BasedOn="{StaticResource StatusChip}">
+      <Setter Property="Height" Value="20" />
+      <Setter Property="Padding" Value="7,0" />
+      <Setter Property="Margin" Value="6,0,0,0" />
+      <Setter Property="TextElement.FontSize" Value="11.5" />
+    </Style>
+    <Style x:Key="Snippet" TargetType="TextBox">
+      <Setter Property="Template" Value="{StaticResource PlainText}" />
+      <Setter Property="IsReadOnly" Value="True" />
+      <Setter Property="FontFamily" Value="{StaticResource FontMono}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Foreground" Value="{DynamicResource Text2}" />
+    </Style>
+  </UserControl.Resources>
+
+  <StackPanel MaxWidth="880" HorizontalAlignment="Left" Margin="28,22,28,48">
+    <DockPanel>
+      <ComboBox DockPanel.Dock="Right" Width="260" ItemsSource="{Binding Scopes}" SelectedItem="{Binding SelectedScope}" DisplayMemberPath="Label"
+                ToolTip="Which project's servers, skills and script tools to show, beside your own" />
+      <TextBlock Text="Tools &amp; MCP" Style="{StaticResource H2}" />
+    </DockPanel>
+    <TextBlock Style="{StaticResource MutedText}" Margin="0,6,0,12"
+               Text="What the host's agents can use beyond the coding tools: MCP servers, skills, script tools and the app's own tools. A tool you add can do anything you can; approvals, trust and per-tool policies are the controls." />
+
+    <!-- Tabs -->
+    <Border BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Margin="0,0,0,16">
+      <StackPanel Orientation="Horizontal">
+        <RadioButton Style="{StaticResource Tab}" GroupName="ToolsTab" c:Ui.Glyph="&#xE968;" Content="MCP servers" Command="{Binding ShowTabCommand}" CommandParameter="mcp"
+                     IsChecked="{Binding Tab, Mode=OneWay, Converter={StaticResource Eq}, ConverterParameter=mcp}" />
+        <RadioButton Style="{StaticResource Tab}" GroupName="ToolsTab" c:Ui.Glyph="&#xE8F1;" Content="Skills" Command="{Binding ShowTabCommand}" CommandParameter="skills"
+                     IsChecked="{Binding Tab, Mode=OneWay, Converter={StaticResource Eq}, ConverterParameter=skills}" />
+        <RadioButton Style="{StaticResource Tab}" GroupName="ToolsTab" c:Ui.Glyph="&#xE756;" Content="Script tools" Command="{Binding ShowTabCommand}" CommandParameter="scripts"
+                     IsChecked="{Binding Tab, Mode=OneWay, Converter={StaticResource Eq}, ConverterParameter=scripts}" />
+        <RadioButton Style="{StaticResource Tab}" GroupName="ToolsTab" c:Ui.Glyph="&#xE770;" Content="App tools" Command="{Binding ShowTabCommand}" CommandParameter="app"
+                     IsChecked="{Binding Tab, Mode=OneWay, Converter={StaticResource Eq}, ConverterParameter=app}" />
+        <RadioButton Style="{StaticResource Tab}" GroupName="ToolsTab" c:Ui.Glyph="&#xE7F4;" Content="Computer use" Command="{Binding ShowTabCommand}" CommandParameter="computer"
+                     IsChecked="{Binding Tab, Mode=OneWay, Converter={StaticResource Eq}, ConverterParameter=computer}" />
+      </StackPanel>
+    </Border>
+
+    <Border Style="{StaticResource CalloutDanger}" Padding="12,8" Margin="0,0,0,12" Visibility="{Binding Error, Converter={StaticResource Present}}">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Style="{StaticResource IconBtnSm}" Content="&#xE711;" ToolTip="Dismiss" Command="{Binding DismissErrorCommand}" />
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" />
+      </DockPanel>
+    </Border>
+    <TextBlock Text="{Binding Notice}" Style="{StaticResource FaintText}" Margin="0,0,0,10" TextWrapping="Wrap" Visibility="{Binding Notice, Converter={StaticResource Present}}" />
+
+    <!-- MCP servers -->
+    <StackPanel Visibility="{Binding Tab, Converter={StaticResource Eq}, ConverterParameter=mcp}">
+      <DockPanel Margin="0,0,0,12">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button Style="{StaticResource Btn}" c:Ui.Glyph="&#xE896;" Content="Import…" Command="{Binding ImportServersCommand}" Margin="0,0,8,0"
+                  ToolTip="Copy servers from Claude Code, Claude Desktop, VS Code, Cursor or Pi" />
+          <Button Style="{StaticResource BtnPrimary}" c:Ui.Glyph="&#xE710;" Content="Add server" Command="{Binding AddServerCommand}" />
+        </StackPanel>
+        <TextBlock Style="{StaticResource MutedText}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0"
+                   Text="Threads use every enabled, trusted server; a thread can pick its own from its Tools chip. Project servers stay off until you trust them." />
+      </DockPanel>
+      <Border Style="{StaticResource Card}">
+        <StackPanel>
+          <TextBlock Text="No MCP servers yet. Add one, or import them from another app." Style="{StaticResource MutedText}" Margin="16,14"
+                     Visibility="{Binding Servers.Count, Converter={StaticResource Present}, ConverterParameter=not}" />
+          <ItemsControl ItemsSource="{Binding Servers}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type t:McpServerRow}">
+                <Border Style="{StaticResource Row}">
+                  <StackPanel>
+                    <DockPanel>
+                      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE72E;" Content="Trust…" Command="{Binding TrustCommand}" Margin="0,0,10,0"
+                                Visibility="{Binding NeedsTrust, Converter={StaticResource Vis}}" ToolTip="Let the host start this project server" />
+                        <Button Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE8D7;" Content="{Binding SignInText}" Command="{Binding SignInCommand}" Margin="0,0,10,0"
+                                Visibility="{Binding CanSignIn, Converter={StaticResource Vis}}" ToolTip="Sign in to this server in your browser (OAuth)" />
+                        <TextBlock Text="Signing in…" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource Muted}"
+                                   Visibility="{Binding IsSigningIn, Converter={StaticResource Vis}}" />
+                        <Button Style="{StaticResource BtnSm}" Content="Cancel" Command="{Binding CancelSignInCommand}" Margin="0,0,10,0"
+                                Visibility="{Binding IsSigningIn, Converter={StaticResource Vis}}" ToolTip="Stop waiting for the browser" />
+                        <ToggleButton Style="{StaticResource Switch}" IsChecked="{Binding IsEnabled}" ToolTip="Enabled" Margin="0,0,6,0" />
+                        <Button Style="{StaticResource IconBtn}" Content="&#xE712;" ToolTip="More" Click="OnMenu">
+                          <Button.ContextMenu>
+                            <ContextMenu>
+                              <MenuItem Header="Restart" Command="{Binding RestartCommand}" />
+                              <MenuItem Header="Logs" Command="{Binding LogsCommand}" />
+                              <MenuItem Header="Edit…" Command="{Binding EditCommand}" />
+                              <MenuItem Header="Stop trusting" Command="{Binding UntrustCommand}" Visibility="{Binding CanUntrust, Converter={StaticResource Vis}}" />
+                              <MenuItem Header="Paste redirect URL" Command="{Binding PasteRedirectCommand}" Visibility="{Binding IsSigningIn, Converter={StaticResource Vis}}"
+                                        ToolTip="Finish the sign-in with the address the browser ended on (copy it first)" />
+                              <MenuItem Header="Sign out…" Command="{Binding SignOutCommand}" Visibility="{Binding CanSignOut, Converter={StaticResource Vis}}" />
+                              <Separator />
+                              <MenuItem Header="Remove…" Command="{Binding RemoveCommand}" Foreground="{DynamicResource Danger}" />
+                            </ContextMenu>
+                          </Button.ContextMenu>
+                        </Button>
+                      </StackPanel>
+                      <Ellipse Style="{StaticResource Dot}" Tag="{Binding Dot}" Margin="0,0,12,0" ToolTip="{Binding StateText}" />
+                      <StackPanel VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock Text="{Binding Name}" FontWeight="Medium" FontSize="13" VerticalAlignment="Center" />
+                          <Border Style="{StaticResource SmallChip}"><TextBlock Text="{Binding ScopeLabel}" VerticalAlignment="Center" /></Border>
+                          <Border Style="{StaticResource SmallChip}"><TextBlock Text="{Binding TransportLabel}" VerticalAlignment="Center" /></Border>
+                        </StackPanel>
+                        <TextBlock Text="{Binding Summary}" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{DynamicResource Faint}"
+                                   TextTrimming="CharacterEllipsis" Margin="0,3,0,0" ToolTip="{Binding Summary}" />
+                      </StackPanel>
+                    </DockPanel>
+
+                    <StackPanel Margin="20,6,0,0">
+                      <TextBlock Style="{StaticResource FaintText}" Text="{Binding StateText}" />
+                      <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
+                                 Visibility="{Binding Error, Converter={StaticResource Present}}" />
+                      <Border Style="{StaticResource CalloutWarn}" Padding="12,8" Margin="0,8,0,0" Visibility="{Binding NeedsTrust, Converter={StaticResource Vis}}">
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock Text="&#xE7BA;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Warn}" Margin="0,0,8,0" VerticalAlignment="Top" />
+                          <TextBlock FontSize="12.5" TextWrapping="Wrap" MaxWidth="680"
+                                     Text="Not trusted, so it stays off. A project server runs a command (or reaches a URL) on this PC with your permissions. Trust it only if you know what it does." />
+                        </StackPanel>
+                      </Border>
+                      <Button Style="{StaticResource BtnSmGhost}" HorizontalAlignment="Left" Margin="-10,6,0,0" Command="{Binding ToggleExpandedCommand}">
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock x:Name="Chevron" Text="&#xE76C;" Style="{StaticResource Icon}" FontSize="9" Margin="0,0,6,0" VerticalAlignment="Center" />
+                          <TextBlock Text="{Binding ToolsText}" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                      <ItemsControl ItemsSource="{Binding Tools}" Focusable="False" Visibility="{Binding IsExpanded, Converter={StaticResource Vis}}" Margin="0,4,0,0">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate DataType="{x:Type t:McpToolRow}">
+                            <DockPanel Margin="0,0,0,8">
+                              <Button DockPanel.Dock="Right" Style="{StaticResource BtnSm}" Click="OnMenu" VerticalAlignment="Top" MinWidth="92"
+                                      ToolTip="Allow: never asks. Ask: always asks. Deny: not offered. Default: the access mode decides.">
+                                <StackPanel Orientation="Horizontal">
+                                  <TextBlock Text="{Binding PolicyLabel}" VerticalAlignment="Center" />
+                                  <TextBlock Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="8" Margin="6,0,0,0" Foreground="{DynamicResource Faint}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <Button.ContextMenu>
+                                  <ContextMenu>
+                                    <MenuItem Header="Allow (never asks)" Command="{Binding SetPolicyCommand}" CommandParameter="allow" />
+                                    <MenuItem Header="Ask (always asks)" Command="{Binding SetPolicyCommand}" CommandParameter="ask" />
+                                    <MenuItem Header="Deny (not offered)" Command="{Binding SetPolicyCommand}" CommandParameter="deny" />
+                                    <Separator />
+                                    <MenuItem Header="Default (the access mode decides)" Command="{Binding SetPolicyCommand}" CommandParameter="default" />
+                                  </ContextMenu>
+                                </Button.ContextMenu>
+                              </Button>
+                              <StackPanel Margin="0,0,12,0">
+                                <StackPanel Orientation="Horizontal">
+                                  <TextBlock Text="{Binding ToolName}" FontFamily="{StaticResource FontMono}" FontSize="12.5" VerticalAlignment="Center" />
+                                  <Border Style="{StaticResource SmallChip}" Visibility="{Binding IsReadOnly, Converter={StaticResource Vis}}"><TextBlock Text="read-only" VerticalAlignment="Center" /></Border>
+                                  <Border Style="{StaticResource SmallStatus}" Tag="{Binding PolicyTone}" Visibility="{Binding Policy, Converter={StaticResource Present}}">
+                                    <TextBlock Text="{Binding PolicyLabel}" VerticalAlignment="Center" />
+                                  </Border>
+                                </StackPanel>
+                                <TextBlock Text="{Binding Description}" Style="{StaticResource FaintText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                           Visibility="{Binding Description, Converter={StaticResource Present}}" />
+                              </StackPanel>
+                            </DockPanel>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+                <DataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding IsExpanded}" Value="True"><Setter TargetName="Chevron" Property="Text" Value="&#xE70D;" /></DataTrigger>
+                </DataTemplate.Triggers>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+      <TextBlock Style="{StaticResource FaintText}" Margin="0,12,0,0" TextWrapping="Wrap"
+                 Text="User servers are in the data folder's mcp.json, project servers in the project's .pisharp\mcp.json. Values marked secret are kept by the host, DPAPI-protected." />
+    </StackPanel>
+
+    <!-- Skills -->
+    <StackPanel Visibility="{Binding Tab, Converter={StaticResource Eq}, ConverterParameter=skills}">
+      <TextBlock Style="{StaticResource MutedText}" Margin="0,0,0,12" TextWrapping="Wrap"
+                 Text="Folders with a SKILL.md. Every thread sees each skill's name and description and reads one with read_skill when it needs it." />
+      <Border Style="{StaticResource Card}">
+        <StackPanel>
+          <TextBlock Style="{StaticResource MutedText}" Margin="16,14" TextWrapping="Wrap" Visibility="{Binding Skills.Count, Converter={StaticResource Present}, ConverterParameter=not}"
+                     Text="No skills. Add a folder with a SKILL.md to the data folder's skills\, or to a project's .pisharp\skills\ or .claude\skills\." />
+          <ItemsControl ItemsSource="{Binding Skills}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type t:SkillRow}">
+                <Border Style="{StaticResource Row}">
+                  <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" c:Ui.Glyph="&#xE8B7;" Content="Open folder" Command="{Binding OpenFolderCommand}" VerticalAlignment="Center" />
+                    <StackPanel Margin="0,0,12,0">
+                      <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding Name}" FontWeight="Medium" FontSize="13" VerticalAlignment="Center" />
+                        <Border Style="{StaticResource SmallChip}"><TextBlock Text="{Binding ScopeLabel}" VerticalAlignment="Center" /></Border>
+                      </StackPanel>
+                      <TextBlock Text="{Binding Description}" Style="{StaticResource MutedText}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"
+                                 Visibility="{Binding Description, Converter={StaticResource Present}}" />
+                      <TextBlock Text="{Binding Path}" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource Faint}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+
+    <!-- Script tools -->
+    <StackPanel Visibility="{Binding Tab, Converter={StaticResource Eq}, ConverterParameter=scripts}">
+      <DockPanel Margin="0,0,0,12">
+        <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" c:Ui.Glyph="&#xE72C;" Content="Reload" Command="{Binding ReloadScriptsCommand}" />
+        <TextBlock Style="{StaticResource MutedText}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0"
+                   Text="*.tool.json files that run a command with the arguments as JSON on stdin. Read tools never ask; write and exec tools follow the access mode." />
+      </DockPanel>
+      <Border Style="{StaticResource Card}">
+        <StackPanel>
+          <TextBlock Style="{StaticResource MutedText}" Margin="16,14" TextWrapping="Wrap" Visibility="{Binding ScriptTools.Count, Converter={StaticResource Present}, ConverterParameter=not}"
+                     Text="No script tools. Add a &lt;name&gt;.tool.json to the data folder's tools\, or to a project's .pisharp\tools\." />
+          <ItemsControl ItemsSource="{Binding ScriptTools}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type t:ScriptToolRow}">
+                <Border Style="{StaticResource Row}">
+                  <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                      <StackPanel Orientation="Horizontal" Visibility="{Binding IsProject, Converter={StaticResource Vis}}">
+                        <TextBlock Text="Trusted" Style="{StaticResource FaintText}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ToggleButton Style="{StaticResource Switch}" IsChecked="{Binding IsTrusted}" ToolTip="Let threads of this project run it" />
+                      </StackPanel>
+                    </StackPanel>
+                    <StackPanel Margin="0,0,12,0">
+                      <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding Name}" FontWeight="Medium" FontSize="13" VerticalAlignment="Center" />
+                        <Border Style="{StaticResource SmallStatus}" Tag="{Binding EffectTone}"><TextBlock Text="{Binding Effect}" VerticalAlignment="Center" /></Border>
+                        <Border Style="{StaticResource SmallChip}"><TextBlock Text="{Binding ScopeLabel}" VerticalAlignment="Center" /></Border>
+                      </StackPanel>
+                      <TextBlock Text="{Binding ToolName}" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,2,0,0" />
+                      <TextBlock Text="{Binding Description}" Style="{StaticResource MutedText}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"
+                                 Visibility="{Binding Description, Converter={StaticResource Present}}" />
+                      <TextBlock Text="{Binding Path}" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource Faint}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
+                      <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
+                                 Visibility="{Binding Error, Converter={StaticResource Present}}" />
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+
+    <!-- App tools -->
+    <StackPanel Visibility="{Binding Tab, Converter={StaticResource Eq}, ConverterParameter=app}">
+      <TextBlock Style="{StaticResource MutedText}" Margin="0,0,0,12" TextWrapping="Wrap"
+                 Text="Every thread gets the app's own tools, so an agent can see your projects, threads and tasks and search these docs. The tools that change the app always ask, in every access mode." />
+      <Border Style="{StaticResource Card}">
+        <ItemsControl ItemsSource="{Binding AppTools}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type s:AppToolInfo}">
+              <Border Style="{StaticResource Row}" Padding="16,9">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource ChipWarn}" Height="20" Visibility="{Binding AlwaysAsks, Converter={StaticResource Vis}}"
+                          ToolTip="Asks in every access mode, auto included, and in task runs">
+                    <TextBlock Text="Always asks" FontSize="11.5" VerticalAlignment="Center" />
+                  </Border>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource ChipOk}" Height="20" Visibility="{Binding AlwaysAsks, Converter={StaticResource Vis}, ConverterParameter=not}"
+                          ToolTip="Only reads; never asks">
+                    <TextBlock Text="Read" FontSize="11.5" VerticalAlignment="Center" />
+                  </Border>
+                  <TextBlock Text="{Binding Name}" FontFamily="{StaticResource FontMono}" FontSize="12.5" Width="210" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Description}" Style="{StaticResource MutedText}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,12,0" />
+                </DockPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Border>
+
+      <TextBlock Text="Outside clients" Style="{StaticResource H3}" Margin="0,22,0,10" />
+      <Border Style="{StaticResource Card}" Padding="16,14">
+        <DockPanel>
+          <ToggleButton DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding AllowOutsideChanges}" VerticalAlignment="Top" />
+          <StackPanel Margin="0,0,16,0">
+            <TextBlock Text="Outside clients may change the app" FontWeight="Medium" FontSize="13" />
+            <TextBlock Style="{StaticResource MutedText}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"
+                       Text="The host is also an MCP server for other agents on this PC, such as Claude Code. They can always read. With this on they also get the tools that change the app (tasks, threads, MCP servers), and their calls don't ask, because there is no thread to ask in. Off by default." />
+          </StackPanel>
+        </DockPanel>
+      </Border>
+
+      <DockPanel Margin="0,22,0,10">
+        <ToggleButton DockPanel.Dock="Right" Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE7B3;" Content="{Binding RevealLabel}" IsChecked="{Binding RevealToken}" />
+        <TextBlock Text="Connect another agent" Style="{StaticResource H3}" VerticalAlignment="Center" />
+      </DockPanel>
+      <Border Style="{StaticResource Card}" Padding="16,14">
+        <StackPanel>
+          <TextBlock Style="{StaticResource FaintText}" TextWrapping="Wrap" Margin="0,0,0,10">
+            <Run Text="Endpoint" /> <Run Text="{Binding EndpointText, Mode=OneWay}" FontFamily="{StaticResource FontMono}" /><Run Text=" · streamable HTTP · the snippets hold the host's bearer token: keep them private." />
+          </TextBlock>
+          <DockPanel Margin="0,0,0,6">
+            <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" c:Ui.Glyph="&#xE8C8;" Content="Copy" Command="{Binding CopyClaudeCodeCommand}" />
+            <TextBlock Text="Claude Code" Style="{StaticResource Label}" VerticalAlignment="Center" />
+          </DockPanel>
+          <Border Style="{StaticResource CodeBox}" Margin="0,0,0,14">
+            <TextBox Style="{StaticResource Snippet}" Text="{Binding ClaudeCodeText, Mode=OneWay}" />
+          </Border>
+          <DockPanel Margin="0,0,0,6">
+            <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" c:Ui.Glyph="&#xE8C8;" Content="Copy" Command="{Binding CopyJsonCommand}" />
+            <TextBlock Text="JSON (mcpServers entry)" Style="{StaticResource Label}" VerticalAlignment="Center" />
+          </DockPanel>
+          <Border Style="{StaticResource CodeBox}">
+            <TextBox Style="{StaticResource Snippet}" Text="{Binding JsonText, Mode=OneWay}" />
+          </Border>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+
+    <!-- Computer use (decision 0021) -->
+    <ContentControl Visibility="{Binding Tab, Converter={StaticResource Eq}, ConverterParameter=computer}" Focusable="False" IsTabStop="False">
+    <StackPanel DataContext="{Binding Computer}">
+      <TextBlock Style="{StaticResource MutedText}" Margin="0,0,0,12" TextWrapping="Wrap"
+                 Text="A thread with Computer use on (its Tools chip) can take screenshots of this PC and use the mouse and keyboard. It is off for every thread and task until you turn it on. The stop hotkey stops every agent at once and turns computer use off." />
+      <Border Style="{StaticResource CalloutDanger}" Padding="12,8" Margin="0,0,0,12" Visibility="{Binding Error, Converter={StaticResource Present}}">
+        <TextBlock Text="{Binding Error}" TextWrapping="Wrap" />
+      </Border>
+      <Border Style="{StaticResource Card}" Padding="16,12" Margin="0,0,0,14">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmDanger}" c:Ui.Glyph="&#xE71A;" Content="Stop all now" Command="{Binding StopAllCommand}" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding StatusText}" Style="{StaticResource MutedText}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
+        </DockPanel>
+      </Border>
+
+      <TextBlock Text="Approvals" Style="{StaticResource H3}" Margin="0,0,0,10" />
+      <Border Style="{StaticResource Card}" Padding="16,14">
+        <StackPanel>
+          <TextBlock Text="Default mode" Style="{StaticResource Label}" Margin="0,0,0,6" />
+          <ComboBox ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode}" DisplayMemberPath="Label" Width="280" HorizontalAlignment="Left" />
+          <TextBlock Text="{Binding Mode.Description}" Style="{StaticResource FaintText}" TextWrapping="Wrap" Margin="0,6,0,0" />
+          <Border Style="{StaticResource CalloutWarn}" Padding="12,8" Margin="0,10,0,0" Visibility="{Binding IsAuto, Converter={StaticResource Vis}}">
+            <TextBlock TextWrapping="Wrap" Text="Agents act without asking. Keep the blocked apps list current, and use the stop hotkey if anything goes wrong." />
+          </Border>
+          <TextBlock Style="{StaticResource FaintText}" TextWrapping="Wrap" Margin="0,10,0,0"
+                     Text="A thread can choose its own mode in its Tools chip. The access mode (ask, auto…) doesn't change computer use: these modes do." />
+        </StackPanel>
+      </Border>
+
+      <TextBlock Text="Apps" Style="{StaticResource H3}" Margin="0,22,0,10" />
+      <Border Style="{StaticResource Card}" Padding="16,14">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="20" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <StackPanel>
+            <DockPanel Margin="0,0,0,6">
+              <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" Content="Reset" Command="{Binding ResetBlockedCommand}" ToolTip="The default list" />
+              <TextBlock Text="Blocked apps" Style="{StaticResource Label}" VerticalAlignment="Center" />
+            </DockPanel>
+            <TextBox Style="{StaticResource Area}" FontFamily="{StaticResource FontMono}" MinHeight="150" MaxHeight="220" AcceptsReturn="True"
+                     VerticalScrollBarVisibility="Auto" Text="{Binding BlockedApps, UpdateSourceTrigger=PropertyChanged}" />
+            <TextBlock Style="{StaticResource FaintText}" TextWrapping="Wrap" Margin="0,6,0,0"
+                       Text="Process names, one per line. Agents can't act in these in any mode. PiSharp Desktop itself is on the list so an agent can't answer its own approvals." />
+          </StackPanel>
+          <StackPanel Grid.Column="2">
+            <TextBlock Text="Full-screen apps allowed" Style="{StaticResource Label}" Margin="0,0,0,6" />
+            <TextBox Style="{StaticResource Area}" FontFamily="{StaticResource FontMono}" MinHeight="150" MaxHeight="220" AcceptsReturn="True"
+                     VerticalScrollBarVisibility="Auto" Text="{Binding FullScreenApps, UpdateSourceTrigger=PropertyChanged}" />
+            <TextBlock Style="{StaticResource FaintText}" TextWrapping="Wrap" Margin="0,6,0,0"
+                       Text="Agents leave full-screen apps (games, videos) alone unless they are listed here." />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <TextBlock Text="Behaviour" Style="{StaticResource H3}" Margin="0,22,0,10" />
+      <Border Style="{StaticResource Card}" Padding="16,14">
+        <StackPanel>
+          <DockPanel Margin="0,0,0,12">
+            <TextBox DockPanel.Dock="Right" Style="{StaticResource InputMono}" Width="200" Text="{Binding StopHotkey, UpdateSourceTrigger=PropertyChanged}" />
+            <StackPanel Margin="0,0,16,0">
+              <TextBlock Text="Stop hotkey" FontWeight="Medium" FontSize="13" />
+              <TextBlock Style="{StaticResource MutedText}" FontSize="12" TextWrapping="Wrap" Text="Works anywhere while the app runs, such as ctrl+alt+escape." />
+            </StackPanel>
+          </DockPanel>
+          <DockPanel Margin="0,0,0,12">
+            <TextBox DockPanel.Dock="Right" Style="{StaticResource Input}" Width="80" Text="{Binding IdleSeconds, UpdateSourceTrigger=PropertyChanged}" />
+            <StackPanel Margin="0,0,16,0">
+              <TextBlock Text="Hands off after your input (seconds)" FontWeight="Medium" FontSize="13" />
+              <TextBlock Style="{StaticResource MutedText}" FontSize="12" TextWrapping="Wrap" Text="An action waits until you haven't used the mouse or keyboard for this long; it's refused otherwise." />
+            </StackPanel>
+          </DockPanel>
+          <DockPanel Margin="0,0,0,12">
+            <TextBox DockPanel.Dock="Right" Style="{StaticResource Input}" Width="80" Text="{Binding ScreenshotLongEdge, UpdateSourceTrigger=PropertyChanged}" />
+            <StackPanel Margin="0,0,16,0">
+              <TextBlock Text="Screenshot size (pixels, long edge)" FontWeight="Medium" FontSize="13" />
+              <TextBlock Style="{StaticResource MutedText}" FontSize="12" TextWrapping="Wrap" Text="Smaller is cheaper; larger lets the model read small text. 1568 by default." />
+            </StackPanel>
+          </DockPanel>
+          <DockPanel>
+            <ToggleButton DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding ScreenshotAfterActions}" VerticalAlignment="Top" />
+            <StackPanel Margin="0,0,16,0">
+              <TextBlock Text="Screenshot after each action" FontWeight="Medium" FontSize="13" />
+              <TextBlock Style="{StaticResource MutedText}" FontSize="12" TextWrapping="Wrap" Text="The model sees what its click or typing did. Off saves tokens; the model then asks for screenshots itself." />
+            </StackPanel>
+          </DockPanel>
+        </StackPanel>
+      </Border>
+
+      <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+        <Button Style="{StaticResource BtnPrimary}" Content="Save" Command="{Binding SaveCommand}" IsEnabled="{Binding Dirty}" Margin="0,0,8,0" />
+        <Button Style="{StaticResource Btn}" Content="Revert" Command="{Binding RevertCommand}" IsEnabled="{Binding Dirty}" Margin="0,0,12,0" />
+        <TextBlock Text="{Binding Notice}" Style="{StaticResource FaintText}" VerticalAlignment="Center" />
+      </StackPanel>
+
+      <TextBlock Text="Tools" Style="{StaticResource H3}" Margin="0,22,0,10" />
+      <Border Style="{StaticResource Card}">
+        <ItemsControl ItemsSource="{Binding Tools}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type s:AppToolInfo}">
+              <Border Style="{StaticResource Row}" Padding="16,9">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Style="{StaticResource Chip}" Height="20">
+                    <TextBlock Text="{Binding Effect}" FontSize="11.5" VerticalAlignment="Center" />
+                  </Border>
+                  <TextBlock Text="{Binding Name}" FontFamily="{StaticResource FontMono}" FontSize="12.5" Width="210" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Description}" Style="{StaticResource MutedText}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,12,0" />
+                </DockPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Border>
+    </StackPanel>
+    </ContentControl>
+  </StackPanel>
+</UserControl>
