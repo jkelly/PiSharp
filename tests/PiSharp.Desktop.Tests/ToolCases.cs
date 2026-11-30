@@ -418,6 +418,75 @@ internal static partial class Program
             Equal(1, CallsTo(host, "POST", "/v1/desk/script-tools/reload").Count, "reload");
         }),
 
+        Case("tools.oauth-sign-in-opens-the-browser-paste-and-sign-out", async () =>
+        {
+            var (host, services, shell) = await ToolsHostAsync();
+            await using var _host = host;
+            ToolsPageViewModel.SignInPoll = TimeSpan.FromMilliseconds(10);
+            var signedIn = false;
+            var polls = 0;
+            var pasted = false;
+            JsonObject Linear() => new()
+            {
+                ["name"] = "linear", ["scope"] = "user", ["transport"] = "http", ["url"] = "https://mcp.linear.app/mcp", ["enabled"] = true, ["trusted"] = true,
+                ["state"] = signedIn ? "connected" : "needs-auth", ["auth"] = "oauth", ["signedIn"] = signedIn, ["tools"] = new JsonArray(),
+                ["config"] = new JsonObject { ["url"] = "https://mcp.linear.app/mcp" },
+            };
+            // The third poll finds the browser done; in the paste phase, only the paste finishes it.
+            string Poll()
+            {
+                if (!pasted && ++polls < 3) return """{"id":"si_1","name":"linear","state":"pending","url":"https://linear.app/oauth/authorize?x=1"}""";
+                signedIn = true;
+                return """{"id":"si_1","name":"linear","state":"done"}""";
+            }
+            string SignOut()
+            {
+                signedIn = false;
+                return Linear().ToJsonString();
+            }
+            host.Respond = request => (request.Method, request.Path) switch
+            {
+                ("GET", "/v1/desk/mcp/servers") => (200, new JsonArray(Linear()).ToJsonString()),
+                ("POST", "/v1/desk/mcp/servers/linear/sign-in") => (200, """{"id":"si_1","name":"linear","state":"pending","url":"https://linear.app/oauth/authorize?x=1"}"""),
+                ("GET", "/v1/desk/mcp/sign-ins/si_1") => (200, Poll()),
+                ("POST", "/v1/desk/mcp/sign-ins/si_1/redirect") => (200, """{"id":"si_1","name":"linear","state":"done"}"""),
+                ("POST", "/v1/desk/mcp/servers/linear/sign-out") => (200, SignOut()),
+                _ => ToolRoutes(request),
+            };
+            var page = new ToolsPageViewModel(services, [RepoProject]);
+            await page.LoadAsync();
+            var row = page.Servers.Single(server => server.Name == "linear");
+            Check(row.UsesOAuth && row.CanSignIn && !row.CanSignOut, "an OAuth server that isn't signed in offers Sign in");
+            Equal("Needs sign-in", row.StateText, "the state");
+            await row.SignInCommand.ExecuteAsync(null);
+            Equal("https://linear.app/oauth/authorize?x=1", shell.Opened.Single(), "the authorization URL opens in the browser");
+            Equal("Signed in to linear.", page.Notice, "the notice");
+            var after = page.Servers.Single(server => server.Name == "linear");
+            Check(after.CanSignOut && !after.CanSignIn && !after.IsSigningIn, "signed in: Sign out is offered");
+
+            await after.SignOutCommand.ExecuteAsync(null);
+            Equal(1, CallsTo(host, "POST", "/v1/desk/mcp/servers/linear/sign-out").Count, "sign out after a confirmation");
+            Check(page.Servers.Single(server => server.Name == "linear").CanSignIn, "signed out");
+
+            // The pasted redirect URL: the sign-in waits until the clipboard's address is posted.
+            polls = int.MinValue;
+            var running = page.Servers.Single(server => server.Name == "linear").SignInCommand.ExecuteAsync(null);
+            await Until(() => page.Servers.Single(server => server.Name == "linear").IsSigningIn, "the row shows the running sign-in");
+            var signing = page.Servers.Single(server => server.Name == "linear");
+            Check(!signing.CanSignIn, "no second Sign in while one runs");
+            shell.Clipboard = "not a url";
+            await signing.PasteRedirectCommand.ExecuteAsync(null);
+            Equal(0, CallsTo(host, "POST", "/v1/desk/mcp/sign-ins/si_1/redirect").Count, "a clipboard without a URL sends nothing");
+            Check(page.Error?.Contains("address bar", StringComparison.Ordinal) == true, "the error says what to copy: " + page.Error);
+            shell.Clipboard = " http://127.0.0.1:5123/callback?code=c&state=s ";
+            await signing.PasteRedirectCommand.ExecuteAsync(null);
+            Equal("http://127.0.0.1:5123/callback?code=c&state=s", (string?)CallsTo(host, "POST", "/v1/desk/mcp/sign-ins/si_1/redirect").Single().Body!["url"],
+                "the trimmed redirect URL");
+            pasted = true;
+            await running.WaitAsync(TimeSpan.FromSeconds(10));
+            Check(page.Servers.Single(server => server.Name == "linear").CanSignOut, "signed in after the paste");
+        }),
+
         Case("tools.import-sends-the-checked-servers", async () =>
         {
             var (host, services, _) = await ToolsHostAsync();

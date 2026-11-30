@@ -28,13 +28,13 @@ namespace PiSharp.Desktop.Host;
 /// <summary>A server as the API shows it (section 5.3).</summary>
 internal sealed record McpServerView(string Name, string Scope, string? ProjectId, string Source, string Transport, string? Command,
     IReadOnlyList<string>? Args, string? Url, bool Enabled, bool Trusted, string Exposure, string State, string? Error, IReadOnlyList<McpToolView> Tools,
-    JsonObject Config);
+    JsonObject Config, string? Auth = null, bool? SignedIn = null);
 
 /// <summary>A server's tool as the API shows it.</summary>
 internal sealed record McpToolView(string Name, string ToolName, string Description, string? Policy, bool? ReadOnlyHint);
 
 /// <summary>The desk's MCP servers.</summary>
-internal sealed class McpHub : IAsyncDisposable
+internal sealed partial class McpHub : IAsyncDisposable
 {
     private static readonly ConditionalWeakTable<Desk, McpHub> Hubs = [];
     /// <summary>What masked config values look like.</summary>
@@ -160,8 +160,9 @@ internal sealed class McpHub : IAsyncDisposable
                 tools.Add(new McpToolView(tool.Name, names[tool.Name], DescriptionOf(definition.Name, tool), policies.GetValueOrDefault(tool.Name), readOnly));
             }
         }
+        var oauth = UsesOAuth(definition);
         return new McpServerView(definition.Name, definition.Scope, definition.ProjectId, definition.Source, transport, command, args, url,
-            definition.Enabled, trusted, exposure, state, error, tools, MaskConfig(raw));
+            definition.Enabled, trusted, exposure, state, error, tools, MaskConfig(raw), oauth ? "oauth" : null, oauth ? SignedIn(definition) : null);
     }
 
     private static string ExposureName(McpExposure exposure) => exposure switch
@@ -183,6 +184,9 @@ internal sealed class McpHub : IAsyncDisposable
                 if (!(values[key] is JsonValue value && value.TryGetValue<string>(out var text) && text.StartsWith(McpSecrets.Prefix, StringComparison.Ordinal)))
                     values[key] = Mask;
         }
+        if (copy["oauth"] is JsonObject oauth && oauth["clientSecret"] is JsonValue secret &&
+            !(secret.TryGetValue<string>(out var text2) && text2.StartsWith(McpSecrets.Prefix, StringComparison.Ordinal)))
+            oauth["clientSecret"] = Mask;
         return copy;
     }
 
@@ -226,6 +230,9 @@ internal sealed class McpHub : IAsyncDisposable
                     : throw new DeskException("invalid", $"{field} \"{key}\" is \"{Mask}\" but has no stored value.");
             }
         }
+        if (raw["oauth"] is JsonObject oauth && oauth["clientSecret"] is JsonValue secret && secret.TryGetValue<string>(out var secretText) && secretText == Mask)
+            oauth["clientSecret"] = existing.Raw["oauth"] is JsonObject oldOAuth && oldOAuth["clientSecret"] is { } keptSecret ? keptSecret.DeepClone()
+                : throw new DeskException("invalid", $"oauth.clientSecret is \"{Mask}\" but has no stored value.");
         Validate(name, raw, projectId, existing.Source);
         McpConfigFiles.Edit(existing.Source, servers => servers[name] = raw);
         return Changed(existing.Source, name, projectId);
@@ -259,6 +266,7 @@ internal sealed class McpHub : IAsyncDisposable
     {
         var existing = Find(name, projectId);
         McpConfigFiles.Edit(existing.Source, servers => servers.Remove(name));
+        ForgetSignIn(existing);
         State.Forget(existing.Key);
         Forget(existing.Source);
         McpConnection? connection;
@@ -347,7 +355,8 @@ internal sealed class McpHub : IAsyncDisposable
                 replaced = existing;
                 existing = new McpConnection(definition, new McpConnectionHost(
                     definition.ProjectId is { } projectId ? desk.Store.Project(projectId)?.Path ?? desk.Folder.Root : McpImport.Home(),
-                    McpImport.Home(), LogFile(definition), http, (value, description) => ResolveValue(value, description), desk.Log, OnConnectionChanged));
+                    McpImport.Home(), LogFile(definition), http, (value, description) => ResolveValue(value, description), desk.Log, OnConnectionChanged,
+                    UsesOAuth(definition) ? url => Authentication(definition, url) : null));
                 connections[definition.Key] = existing;
             }
             connection = existing;
@@ -681,6 +690,7 @@ internal sealed class McpHub : IAsyncDisposable
             sessions.Clear();
         }
         await stop.CancelAsync().ConfigureAwait(false);
+        await CloseSignInsAsync().ConfigureAwait(false);
         if (timer is { } running)
         {
             try { await running.ConfigureAwait(false); } catch (OperationCanceledException) { /* Closed. */ }

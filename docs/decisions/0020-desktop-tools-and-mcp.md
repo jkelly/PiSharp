@@ -30,7 +30,7 @@ What PiSharp already had:
    - Servers are host-wide connections, shared by every session that uses them. Each server's tools are one durable extension, `mcp.<name>`.
    - MCP calls keep `ToolReplay.Unsafe`: an interrupted call is never sent again after a restart.
    - Project servers need trust, and the trust is tied to a hash of their config.
-   - OAuth sign-in for HTTP servers is left for later.
+   - HTTP servers sign in with OAuth (added on 2026-11-29 at the owner's request, "add OAuth sign-in for HTTP MCP servers"). The CLI's sign-in code moves to `PiSharp.ModelRuntime/Mcp/Authentication`, so both run the same discovery, registration, PKCE and refresh. The host runs the loopback callback, and the app opens the authorization URL in the browser. Tokens are kept in `<data>\mcp-auth.dat`, protected with DPAPI.
 5. **Skills and script tools.**
    - Skills are `SKILL.md` folders. A prompt section lists them, and `read_skill` reads one.
    - Script tools are `*.tool.json` files that run a command with the arguments as JSON on stdin.

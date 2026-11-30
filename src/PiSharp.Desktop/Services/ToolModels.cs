@@ -27,8 +27,23 @@ public sealed record McpServerInfo
     public string State { get; init; } = "idle";
     public string? Error { get; init; }
     public IReadOnlyList<McpToolInfo> Tools { get; init; } = [];
-    /// <summary>The raw entry; <c>env</c> and <c>headers</c> values that are not <c>secret:…</c> references come as <c>"•••"</c>.</summary>
+    /// <summary>The raw entry; <c>env</c>, <c>headers</c> and <c>oauth.clientSecret</c> values that are not <c>secret:…</c> references come as <c>"•••"</c>.</summary>
     public JsonObject? Config { get; init; }
+    /// <summary><c>oauth</c> when the server signs in with OAuth, else null.</summary>
+    public string? Auth { get; init; }
+    /// <summary>For an OAuth server: whether tokens are stored.</summary>
+    public bool? SignedIn { get; init; }
+}
+
+/// <summary>An OAuth sign-in (<c>McpSignIn</c>): <c>pending</c> (with the authorization URL), <c>done</c>, <c>failed</c> or <c>cancelled</c>.</summary>
+public sealed record McpSignInInfo
+{
+    public required string Id { get; init; }
+    public string Name { get; init; } = "";
+    public string? ProjectId { get; init; }
+    public string State { get; init; } = "pending";
+    public string? Url { get; init; }
+    public string? Error { get; init; }
 }
 
 /// <summary>A tool of an MCP server (<c>McpTool</c>).</summary>

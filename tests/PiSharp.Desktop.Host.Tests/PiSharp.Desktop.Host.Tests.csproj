@@ -15,6 +15,10 @@
     <ProjectReference Include="../PiSharp.Desktop.Host.McpFixture/PiSharp.Desktop.Host.McpFixture.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Decision 0020: OAuthFake (an OAuth-protected streamable-HTTP MCP server) runs on Kestrel in the test process. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>HostProject</_Parameter1>
       <_Parameter2>$(MSBuildProjectDirectory)/../../src/PiSharp.Desktop.Host</_Parameter2>

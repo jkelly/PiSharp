@@ -91,6 +91,12 @@
                       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE72E;" Content="Trust…" Command="{Binding TrustCommand}" Margin="0,0,10,0"
                                 Visibility="{Binding NeedsTrust, Converter={StaticResource Vis}}" ToolTip="Let the host start this project server" />
+                        <Button Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE8D7;" Content="{Binding SignInText}" Command="{Binding SignInCommand}" Margin="0,0,10,0"
+                                Visibility="{Binding CanSignIn, Converter={StaticResource Vis}}" ToolTip="Sign in to this server in your browser (OAuth)" />
+                        <TextBlock Text="Signing in…" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource Muted}"
+                                   Visibility="{Binding IsSigningIn, Converter={StaticResource Vis}}" />
+                        <Button Style="{StaticResource BtnSm}" Content="Cancel" Command="{Binding CancelSignInCommand}" Margin="0,0,10,0"
+                                Visibility="{Binding IsSigningIn, Converter={StaticResource Vis}}" ToolTip="Stop waiting for the browser" />
                         <ToggleButton Style="{StaticResource Switch}" IsChecked="{Binding IsEnabled}" ToolTip="Enabled" Margin="0,0,6,0" />
                         <Button Style="{StaticResource IconBtn}" Content="&#xE712;" ToolTip="More" Click="OnMenu">
                           <Button.ContextMenu>
@@ -99,6 +105,9 @@
                               <MenuItem Header="Logs" Command="{Binding LogsCommand}" />
                               <MenuItem Header="Edit…" Command="{Binding EditCommand}" />
                               <MenuItem Header="Stop trusting" Command="{Binding UntrustCommand}" Visibility="{Binding CanUntrust, Converter={StaticResource Vis}}" />
+                              <MenuItem Header="Paste redirect URL" Command="{Binding PasteRedirectCommand}" Visibility="{Binding IsSigningIn, Converter={StaticResource Vis}}"
+                                        ToolTip="Finish the sign-in with the address the browser ended on (copy it first)" />
+                              <MenuItem Header="Sign out…" Command="{Binding SignOutCommand}" Visibility="{Binding CanSignOut, Converter={StaticResource Vis}}" />
                               <Separator />
                               <MenuItem Header="Remove…" Command="{Binding RemoveCommand}" Foreground="{DynamicResource Danger}" />
                             </ContextMenu>

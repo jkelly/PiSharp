@@ -61,7 +61,8 @@ MCP servers add tools from other programs: a database, a browser, an issue track
 - Keep secrets out of the files: write `"secret:<name>"` as an `env` or `headers` value, and store the value in the app's secrets (protected with Windows DPAPI for your account). Values that aren't secrets are shown as `•••` in the app and to agents.
 - Each server's tools reach the model as `<server>__<tool>`. A thread can choose its own servers from the **Tools** chip in its header.
 - Each tool can have a policy: **allow** (never asks), **ask** (always asks), **deny** (not offered), or none (the thread's access mode decides). An MCP tool without a policy asks under Ask and Allow-list, as any tool the app doesn't know does.
-- OAuth sign-in for HTTP servers isn't supported yet; a bearer token in a `secret:` header works.
+- **Signing in.** An HTTP server without its own `Authorization` header signs in with OAuth. When it needs one, its row shows **Sign in**: the app opens the server's sign-in page in your browser, and the browser comes back to the app when you approve. If the browser ends on a page that doesn't load, copy its address and choose **Paste redirect URL** from the row's menu. The app keeps the tokens (protected with DPAPI) and refreshes them; **Sign out** in the menu forgets them. The `oauth` settings the CLI reads (`clientId`, `clientSecret`, `scope`, `callbackPort` and the rest) work here too; write `clientSecret` as a `secret:` value.
+- A server that takes an API key instead: put it in an `Authorization` header as a `secret:` value.
 
 ## Skills and script tools
 

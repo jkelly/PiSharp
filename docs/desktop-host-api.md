@@ -389,8 +389,21 @@ JSON only; `GET` and `DELETE` get `405`.
 - A failed connection retries after 1 s, then 2 s, 4 s and so on, up to 60 s. After 5 tries it stays `failed` until `restart`.
 - `notifications/tools/list_changed` refreshes the server's tools. Every session's registry gets the new set at its next model request.
 - stderr and `notifications/message` go to `<data>\logs\mcp-<scope>-<name>.log` and to a 500-line ring, which `logs` reads.
-- OAuth sign-in for HTTP servers isn't supported yet: such a server reports `needs-auth`. A bearer token in a header, given as a `secret:`
-  value, works.
+- An HTTP server that answers `401` reports `needs-auth` and doesn't retry.
+
+**Sign-in.** An HTTP server signs in with OAuth unless it sends its own `Authorization` header or has an `auth` setting (the CLI's rule). It
+uses the CLI's sign-in code (`PiSharp.ModelRuntime/Mcp/Authentication`) and the same `oauth` settings (`clientId`, `clientSecret`,
+`callbackPort`, `callbackUrl`, `scope`, `clientName`, `clientRegistration`, `authServerMetadataUrl`).
+- `POST .../sign-in` starts a sign-in: discovery from the server's `401` challenge, dynamic client registration (client name
+  "PiSharp Desktop") or the configured client, and PKCE. The host listens for the callback on `127.0.0.1`. A sign-in already running for
+  the server is cancelled. The answer comes once the authorization URL is known; the app opens it in the browser.
+- A stored refresh token signs in without the browser, and the answer is already `done`.
+- A browser that can't reach the loopback ends on an address that doesn't load. Posting that address to `.../redirect` finishes the sign-in.
+- A sign-in waits 10 minutes for the browser, then fails. Finished sign-ins can be read for 10 minutes.
+- Tokens are kept in `<data>mcp-auth.dat`, in the CLI's `mcp-auth.json` format, protected with DPAPI for the current user, under the
+  server's key (`user/<name>` or `<projectId>/<name>`) and URL. Each request reads the stored access token; an expired or rejected token is
+  refreshed once with the refresh token.
+- A finished sign-in, `sign-out` and removing the server restart its connection. Removing a server forgets its tokens.
 
 **Tools** go into one extension per server, `mcp.<name>`, installed in the registries of the sessions that use the server.
 - Tool names are `<server>__<tool>`. Characters outside `[A-Za-z0-9_-]` become `_`, and names are cut to 64 characters.
@@ -415,7 +428,8 @@ JSON only; `GET` and `DELETE` get `405`.
 - `enabled`, `trusted` and `exposure`;
 - `state`: `disabled`, `untrusted`, `idle`, `connecting`, `connected`, `failed` or `needs-auth`, with `error?`;
 - `tools`: `[McpTool]`;
-- `config`: the raw entry. Every `env` and `headers` value that isn't a `secret:…` reference is shown as `"•••"`.
+- `config`: the raw entry. Every `env` and `headers` value, and `oauth.clientSecret`, that isn't a `secret:…` reference is shown as `"•••"`;
+- `auth`: `"oauth"` when the server signs in with OAuth, else `null`; `signedIn`: for an OAuth server, whether tokens are stored.
 
 **`McpTool`** = `{ name, toolName, description, policy: "allow" | "ask" | "deny" | null, readOnlyHint? }`. `name` is the server's tool
 name, and `toolName` is the name the model sees.
@@ -429,6 +443,11 @@ name, and `toolName` is the name the model sees.
 | `DELETE /v1/desk/mcp/servers/{name}?projectId=` | `204` |
 | `POST /v1/desk/mcp/servers/{name}/restart?projectId=` | connects now and lists the tools → `McpServer` |
 | `GET /v1/desk/mcp/servers/{name}/logs?projectId=&tail=200` | `{ lines: [string] }` |
+| `POST /v1/desk/mcp/servers/{name}/sign-in?projectId=` | → `McpSignIn`; `400` when the server doesn't sign in with OAuth, `409` when it is off or not trusted |
+| `GET /v1/desk/mcp/sign-ins/{id}` | `McpSignIn` = `{ id, name, projectId?, state: "pending" \| "done" \| "failed" \| "cancelled", url?, error? }`; `url` while pending |
+| `POST /v1/desk/mcp/sign-ins/{id}/redirect` | `{ url }`: the browser's redirect address → `McpSignIn` once it ends; `409` when the sign-in has ended |
+| `DELETE /v1/desk/mcp/sign-ins/{id}` | cancels → `204` |
+| `POST /v1/desk/mcp/servers/{name}/sign-out?projectId=` | forgets the tokens and the client registration, restarts → `McpServer` |
 | `PUT /v1/desk/mcp/secrets/{key}` / `DELETE` | `{ value }` → `204`; values are never returned |
 | `GET /v1/desk/mcp/import?projectId=` | `[{ source, path, servers: [{ name, transport, summary, exists }] }]` |
 | `POST /v1/desk/mcp/import` | `{ source, path, names: [string], scope, projectId? }` → `[McpServer]` |

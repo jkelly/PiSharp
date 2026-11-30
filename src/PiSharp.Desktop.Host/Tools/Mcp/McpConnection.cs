@@ -4,8 +4,8 @@
 // with "secret:<key>" values read from the host's secrets and the CLI's $VAR, ${VAR} and !command values resolved as the CLI resolves them.
 //
 // It opens lazily (EnsureStarted, or RestartAsync). A failed attempt retries after 1 s, 2 s, 4 s ... up to 60 s; after 5 attempts it stays
-// failed until a restart. An HTTP server that answers 401 needs a sign-in, which the desk doesn't support yet: it reports needs-auth and
-// does not retry. notifications/tools/list_changed refreshes the tools (the runtime republishes them); notifications/message and the
+// failed until a restart. An HTTP server that answers 401 needs a sign-in: it reports needs-auth and does not retry. A server that uses
+// OAuth gets the hub's token authentication (McpHub.SignIn.cs), which refreshes expired tokens; a sign-in restarts it. notifications/tools/list_changed refreshes the tools (the runtime republishes them); notifications/message and the
 // server's stderr go to <data>\logs\mcp-<scope>-<name>.log and to a 500-line ring. A server that dies while connected is found by its next
 // call, and the runtime reconnects on the call after it (a call that may have run is never sent again).
 using System.Collections.Immutable;
@@ -38,7 +38,7 @@ internal static class McpStates
 
 /// <summary>What a connection needs from its hub.</summary>
 internal sealed record McpConnectionHost(string Cwd, string Home, string LogFile, HttpClient Http, McpConfigValueResolver Resolve, ILogger Log,
-    Action<McpConnection> Changed);
+    Action<McpConnection> Changed, Func<Uri, McpAdmittedHttpAuthentication?>? Authentication = null);
 
 /// <summary>One server's connection.</summary>
 internal sealed class McpConnection : IAsyncDisposable
@@ -158,8 +158,9 @@ internal sealed class McpConnection : IAsyncDisposable
                     await DropRuntimeAsync().ConfigureAwait(false);
                     if (NeedsAuth(failure))
                     {
-                        SetState(McpStates.NeedsAuth, "This server needs a sign-in, which PiSharp Desktop doesn't support yet. Give a bearer token in an " +
-                            "Authorization header as a secret: value instead.");
+                        SetState(McpStates.NeedsAuth, McpConfigurationReader.UsesOAuth(Entry.Config)
+                            ? "This server needs a sign-in. Sign in from Settings › Tools & MCP."
+                            : "The server refused the credentials in its Authorization header.");
                         return;
                     }
                     if (attempt >= MaximumAttempts)
@@ -205,7 +206,7 @@ internal sealed class McpConnection : IAsyncDisposable
         var entry = Entry;
         // Resolving the env and headers values (secrets, $VAR, !command) happens here, so a missing secret fails this attempt.
         var channels = entry.Config.Transport == McpTransportKind.Http
-            ? McpChannels.Http(entry, options, host.Http, host.Resolve, notification)
+            ? McpChannels.Http(entry, options, host.Http, host.Resolve, notification, host.Authentication)
             : McpChannels.Stdio(entry, host.Cwd, host.Home, McpChannels.ProcessEnvironment(), host.Resolve, notification, leased =>
             {
                 Harvest();

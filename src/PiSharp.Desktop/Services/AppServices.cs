@@ -50,6 +50,8 @@ public interface IShell
     void Open(string pathOrUrl);
     bool Confirm(string title, string text);
     void Copy(string text);
+    /// <summary>The clipboard's text, or null.</summary>
+    string? PasteText();
 }
 
 /// <summary>A shell that picks nothing and confirms everything (tests).</summary>
@@ -72,6 +74,9 @@ public sealed class NullShell : IShell
     public List<string> Confirmed { get; } = [];
     public List<string> Copied { get; } = [];
     public void Copy(string text) => Copied.Add(text);
+    /// <summary>What <see cref="PasteText"/> answers.</summary>
+    public string? Clipboard { get; set; }
+    public string? PasteText() => Clipboard;
 }
 
 /// <summary>The app's own settings, in <c>desktop-app.json</c> in the data folder.</summary>

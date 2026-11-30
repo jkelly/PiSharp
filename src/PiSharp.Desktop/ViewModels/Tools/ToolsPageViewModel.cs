@@ -57,15 +57,24 @@ public sealed partial class McpServerRow : ObservableObject
     private readonly ToolsPageViewModel owner;
     private bool quiet;
 
-    internal McpServerRow(ToolsPageViewModel owner, McpServerInfo server, string? projectName, bool expanded)
+    internal McpServerRow(ToolsPageViewModel owner, McpServerInfo server, string? projectName, bool expanded, bool signingIn = false)
     {
         this.owner = owner;
         Server = server;
         ProjectName = projectName;
         isEnabled = server.Enabled;
         isExpanded = expanded;
+        IsSigningIn = signingIn;
         foreach (var tool in server.Tools) Tools.Add(new McpToolRow(owner, this, tool));
     }
+
+    /// <summary>Whether the server signs in with OAuth.</summary>
+    public bool UsesOAuth => Server.Auth == "oauth";
+    /// <summary>A sign-in of this server is waiting for the browser.</summary>
+    public bool IsSigningIn { get; }
+    public bool CanSignIn => UsesOAuth && Server.SignedIn != true && Server.Enabled && Server.Trusted && !IsSigningIn;
+    public bool CanSignOut => UsesOAuth && Server.SignedIn == true && !IsSigningIn;
+    public string SignInText => Server.State == "needs-auth" ? "Sign in" : "Sign in…";
 
     public McpServerInfo Server { get; }
     public string Name => Server.Name;
@@ -120,6 +129,10 @@ public sealed partial class McpServerRow : ObservableObject
     [RelayCommand] private Task Restart() => owner.RestartAsync(this);
     [RelayCommand] private Task Logs() => owner.ShowLogsAsync(this);
     [RelayCommand] private Task Remove() => owner.RemoveAsync(this);
+    [RelayCommand] private Task SignIn() => owner.SignInAsync(this);
+    [RelayCommand] private Task SignOut() => owner.SignOutAsync(this);
+    [RelayCommand] private Task CancelSignIn() => owner.CancelSignInAsync(this);
+    [RelayCommand] private Task PasteRedirect() => owner.PasteRedirectAsync(this);
 
     internal static string StateDot(string state) => state switch
     {
@@ -135,7 +148,7 @@ public sealed partial class McpServerRow : ObservableObject
         "connected" => "Connected",
         "connecting" => "Connecting…",
         "failed" => "Failed",
-        "needs-auth" => "Needs sign-in (not supported yet: use a secret header)",
+        "needs-auth" => "Needs sign-in",
         "untrusted" => "Not trusted",
         "disabled" => "Off",
         "idle" => "Idle: connects when a thread uses it",
@@ -338,7 +351,87 @@ public sealed partial class ToolsPageViewModel : ObservableObject
     public Task OnToolsChangedAsync() => Loaded ? RefreshScriptsAndSkillsAsync() : Task.CompletedTask;
 
     private McpServerRow Row(McpServerInfo server, bool expanded) =>
-        new(this, server, projects.FirstOrDefault(project => project.Id == server.ProjectId)?.Name, expanded);
+        new(this, server, projects.FirstOrDefault(project => project.Id == server.ProjectId)?.Name, expanded, signIns.ContainsKey(Key(server)));
+
+    // ---- OAuth sign-in ----
+
+    /// <summary>The running sign-in of each server row (its key → the sign-in's id).</summary>
+    private readonly Dictionary<string, string> signIns = new(StringComparer.Ordinal);
+
+    /// <summary>How often a sign-in is checked, and for how long.</summary>
+    internal static TimeSpan SignInPoll { get; set; } = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan SignInLimit = TimeSpan.FromMinutes(11);
+
+    /// <summary>Starts a sign-in, opens its URL in the browser and waits for it to end.</summary>
+    internal Task SignInAsync(McpServerRow row) => Guard(async () =>
+    {
+        var key = Key(row);
+        var started = await services.Host.Desk.StartMcpSignInAsync(row.Name, row.ProjectId).ConfigureAwait(true);
+        signIns[key] = started.Id;
+        Refresh(row.Server);
+        try
+        {
+            var current = started;
+            var opened = false;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (current.State == "pending" && watch.Elapsed < SignInLimit)
+            {
+                if (!opened && current.Url is { Length: > 0 } url)
+                {
+                    services.Shell.Open(url);
+                    opened = true;
+                    Notice = $"Finish signing in to {row.Name} in your browser. If the browser can't get back to the app, copy the address it ends on and choose Paste redirect URL.";
+                }
+                await Task.Delay(SignInPoll).ConfigureAwait(true);
+                if (!signIns.TryGetValue(key, out var id) || id != started.Id) return;
+                current = await services.Host.Desk.McpSignInAsync(started.Id).ConfigureAwait(true);
+            }
+            Notice = current.State switch
+            {
+                "done" => "Signed in to " + row.Name + ".",
+                "cancelled" => "Sign-in cancelled.",
+                "pending" => "The sign-in to " + row.Name + " timed out.",
+                _ => null,
+            };
+            if (current.State == "failed") Error = $"Signing in to {row.Name} failed: {current.Error}";
+        }
+        finally
+        {
+            if (signIns.TryGetValue(key, out var id) && id == started.Id) signIns.Remove(key);
+            await RefreshServersAsync().ConfigureAwait(true);
+        }
+    });
+
+    /// <summary>Answers the running sign-in with the redirect URL on the clipboard.</summary>
+    internal Task PasteRedirectAsync(McpServerRow row) => Guard(async () =>
+    {
+        if (!signIns.TryGetValue(Key(row), out var id)) return;
+        var text = services.Shell.PasteText()?.Trim();
+        if (text is null || !Uri.TryCreate(text, UriKind.Absolute, out _))
+        {
+            Error = "Copy the full address from the browser's address bar first (it starts with http://127.0.0.1).";
+            return;
+        }
+        await services.Host.Desk.CompleteMcpSignInAsync(id, text).ConfigureAwait(true);
+    });
+
+    internal Task CancelSignInAsync(McpServerRow row) => Guard(async () =>
+    {
+        if (signIns.TryGetValue(Key(row), out var id)) await services.Host.Desk.CancelMcpSignInAsync(id).ConfigureAwait(true);
+    });
+
+    internal Task SignOutAsync(McpServerRow row)
+    {
+        if (!services.Shell.Confirm("Sign out of " + row.Name + "?", $"The app forgets {row.Name}'s sign-in. Threads lose its tools until you sign in again.")) return Task.CompletedTask;
+        return Guard(async () =>
+        {
+            Replace(await services.Host.Desk.SignOutMcpServerAsync(row.Name, row.ProjectId).ConfigureAwait(true));
+            Notice = "Signed out of " + row.Name + ".";
+        });
+    }
+
+    /// <summary>Redraws a row (its sign-in state changed).</summary>
+    private void Refresh(McpServerInfo server) => Replace(server);
 
     private static string Key(McpServerRow row) => Key(row.Server);
     private static string Key(McpServerInfo server) => server.Scope + "|" + server.ProjectId + "|" + server.Name;

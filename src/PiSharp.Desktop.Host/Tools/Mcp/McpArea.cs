@@ -69,6 +69,21 @@ internal static class McpRoutes
         });
         group.MapPost("/mcp/servers/{name}/restart", async Task<IResult> (HttpContext http, string name) =>
             DeskRoutes.JsonResult(await Hub(desk).RestartAsync(name, Query(http, "projectId"), http.RequestAborted).ConfigureAwait(false)));
+        group.MapPost("/mcp/servers/{name}/sign-in", async Task<IResult> (HttpContext http, string name) =>
+            DeskRoutes.JsonResult(await Hub(desk).StartSignInAsync(name, Query(http, "projectId"), http.RequestAborted).ConfigureAwait(false)));
+        group.MapPost("/mcp/servers/{name}/sign-out", async Task<IResult> (HttpContext http, string name) =>
+            DeskRoutes.JsonResult(await Hub(desk).SignOutAsync(name, Query(http, "projectId")).ConfigureAwait(false)));
+        group.MapGet("/mcp/sign-ins/{id}", (string id) => DeskRoutes.JsonResult(Hub(desk).SignInView(id)));
+        group.MapPost("/mcp/sign-ins/{id}/redirect", async Task<IResult> (HttpContext http, string id) =>
+        {
+            var body = await DeskRoutes.ReadBodyAsync(http).ConfigureAwait(false);
+            return DeskRoutes.JsonResult(await Hub(desk).CompleteSignInAsync(id, String(body, "url"), http.RequestAborted).ConfigureAwait(false));
+        });
+        group.MapDelete("/mcp/sign-ins/{id}", async Task<IResult> (string id) =>
+        {
+            await Hub(desk).CancelSignInAsync(id).ConfigureAwait(false);
+            return Results.NoContent();
+        });
         group.MapGet("/mcp/servers/{name}/logs", (HttpContext http, string name) =>
         {
             var tail = 200;

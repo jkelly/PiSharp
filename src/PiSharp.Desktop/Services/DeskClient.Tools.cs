@@ -78,6 +78,32 @@ public sealed partial class DeskClient
         Server(await device.SendAsync(HttpMethod.Post, ServerPath(name, null, "/restart") + Query(("projectId", projectId)), new JsonObject(),
             timeout: TimeSpan.FromSeconds(90), cancellationToken: cancellationToken).ConfigureAwait(false));
 
+    /// <summary><c>POST /v1/desk/mcp/servers/{name}/sign-in?projectId=</c>: starts an OAuth sign-in; the answer has the URL to open.</summary>
+    public async Task<McpSignInInfo> StartMcpSignInAsync(string name, string? projectId, CancellationToken cancellationToken = default) =>
+        SignIn(await device.SendAsync(HttpMethod.Post, ServerPath(name, null, "/sign-in") + Query(("projectId", projectId)), new JsonObject(),
+            timeout: TimeSpan.FromSeconds(60), cancellationToken: cancellationToken).ConfigureAwait(false));
+
+    /// <summary><c>GET /v1/desk/mcp/sign-ins/{id}</c>.</summary>
+    public async Task<McpSignInInfo> McpSignInAsync(string id, CancellationToken cancellationToken = default) =>
+        SignIn(await device.GetAsync("/v1/desk/mcp/sign-ins/" + Uri.EscapeDataString(id), cancellationToken: cancellationToken).ConfigureAwait(false));
+
+    /// <summary><c>POST /v1/desk/mcp/sign-ins/{id}/redirect</c> with <c>{ url }</c>: the redirect URL from the browser's address bar.</summary>
+    public async Task<McpSignInInfo> CompleteMcpSignInAsync(string id, string redirectUrl, CancellationToken cancellationToken = default) =>
+        SignIn(await device.SendAsync(HttpMethod.Post, "/v1/desk/mcp/sign-ins/" + Uri.EscapeDataString(id) + "/redirect", new JsonObject { ["url"] = redirectUrl },
+            timeout: TimeSpan.FromSeconds(90), cancellationToken: cancellationToken).ConfigureAwait(false));
+
+    /// <summary><c>DELETE /v1/desk/mcp/sign-ins/{id}</c>.</summary>
+    public Task CancelMcpSignInAsync(string id, CancellationToken cancellationToken = default) =>
+        device.SendAsync(HttpMethod.Delete, "/v1/desk/mcp/sign-ins/" + Uri.EscapeDataString(id), cancellationToken: cancellationToken);
+
+    /// <summary><c>POST /v1/desk/mcp/servers/{name}/sign-out?projectId=</c>: forgets the server's tokens.</summary>
+    public async Task<McpServerInfo> SignOutMcpServerAsync(string name, string? projectId, CancellationToken cancellationToken = default) =>
+        Server(await device.SendAsync(HttpMethod.Post, ServerPath(name, null, "/sign-out") + Query(("projectId", projectId)), new JsonObject(),
+            timeout: TimeSpan.FromSeconds(90), cancellationToken: cancellationToken).ConfigureAwait(false));
+
+    private static McpSignInInfo SignIn(JsonNode? answer) =>
+        DeskJson.Read<McpSignInInfo>(answer) ?? throw new DurableApiException(DurableErrorCodes.Internal, "The host sent no sign-in.");
+
     /// <summary><c>GET /v1/desk/mcp/servers/{name}/logs?projectId=&amp;tail=</c>.</summary>
     public async Task<IReadOnlyList<string>> McpLogsAsync(string name, string? projectId, int tail = 200, CancellationToken cancellationToken = default)
     {

@@ -60,6 +60,12 @@ public sealed class WpfShell : IShell
         try { Clipboard.SetText(text); }
         catch (System.Runtime.InteropServices.COMException) { /* Another app holds the clipboard. */ }
     }
+
+    public string? PasteText()
+    {
+        try { return Clipboard.ContainsText() ? Clipboard.GetText() : null; }
+        catch (System.Runtime.InteropServices.COMException) { return null; }
+    }
 }
 
 /// <summary>Switches between the dark and light themes.</summary>
