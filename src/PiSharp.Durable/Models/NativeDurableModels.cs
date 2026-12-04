@@ -528,10 +528,13 @@ public sealed class NativeDurableModels : IDurableModels, IDisposable
     public async Task<AssistantMessage> CompleteSimpleAsync(DurableModel model, ImmutableArray<Chord.JsonValue> messages, DurableStreamOptions? options,
         CancellationToken cancellationToken)
     {
-        AssistantMessage? final = null;
+        StreamTerminalEvent? final = null;
         await foreach (var value in StreamSimple(model, messages, options, cancellationToken).ConfigureAwait(false))
-            if (value is StreamTerminalEvent terminal) final = terminal.Message;
-        return final ?? throw new InvalidOperationException("The stream ended without a terminal event.");
+            if (value is StreamTerminalEvent terminal) final = terminal;
+        if (final is null) throw new InvalidOperationException("The stream ended without a terminal event.");
+        return final.IsRetryableTransportFailure && !final.Message.IsRetryableTransportFailure
+            ? final.Message with { IsRetryableTransportFailure = true }
+            : final.Message;
     }
 
     /// <summary>pi-ai <c>streamDeferred</c>: no PiSharp.AI transport implements deferred responses (nor does any pi-ai 1.2.0 provider but the faux test provider), so the

@@ -258,7 +258,7 @@ internal static class Compaction
         var message = GenerationPhases.ToWire(answer);
         var summary = SummaryText(message);
         var policy = runtime.Settings.Retry;
-        var retry = Str(message, "stopReason") == "error" && PiAiRetry.IsRetryableAssistantError(message) && policy.Enabled &&
+        var retry = Str(message, "stopReason") == "error" && (answer.IsRetryableTransportFailure || PiAiRetry.IsRetryableAssistantError(message)) && policy.Enabled &&
             request.Attempt <= policy.MaxRetries;
         var until = retry ? runtime.Now() + PiAiRetry.RetryDelayMs(policy.BaseDelayMs, policy.MaxAgentDelayMs, request.Attempt) : 0;
         await runtime.CommitAsync(async (tx, current) =>

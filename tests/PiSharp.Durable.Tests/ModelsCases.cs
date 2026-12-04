@@ -447,6 +447,26 @@ internal static partial class Program
             var request = telemetry.GetSpans().Single(span => span.Name == PiSharp.AI.AiTelemetry.RequestSpanName);
             Check(request.Settled, "the observed span settles once observation stops");
         }),
+        Case("models.retry.complete-simple-preserves-retryable-transport-failure", async () =>
+        {
+            var transientHandler = new RecordingHandler((_, _) => Task.FromException<HttpResponseMessage>(
+                new HttpRequestException("simulated socket reset", new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionReset))));
+            using var transientModels = Models(new() { ["GROQ_API_KEY"] = "test-groq-key" }, transientHandler);
+            var model = transientModels.GetModel("groq", "openai/gpt-oss-120b")!;
+            var transient = await transientModels.CompleteSimpleAsync(model, UserTurn("hi"), null, CancellationToken.None);
+            Equal(StopReason.Error, transient.StopReason, "transient stopReason");
+            Equal("Completions stream did not complete.", ErrorText(transient), "sanitized error message");
+            Check(transient.IsRetryableTransportFailure, "CompleteSimpleAsync preserves IsRetryableTransportFailure");
+            var wire = PiWireJson.WriteMessage(transient).ToString();
+            Check(!wire.Contains("IsRetryableTransportFailure", StringComparison.OrdinalIgnoreCase), "internal flag does not leak to wire JSON");
+
+            var nonTransientHandler = new RecordingHandler((_, _) => Task.FromException<HttpResponseMessage>(
+                new InvalidOperationException("internal error")));
+            using var nonTransientModels = Models(new() { ["GROQ_API_KEY"] = "test-groq-key" }, nonTransientHandler);
+            var permanent = await nonTransientModels.CompleteSimpleAsync(model, UserTurn("hi"), null, CancellationToken.None);
+            Equal(StopReason.Error, permanent.StopReason, "permanent stopReason");
+            Check(!permanent.IsRetryableTransportFailure, "non-transient error is not marked retryable");
+        }),
     ];
 
     /// <summary>A telemetry parent whose spans cannot start.</summary>

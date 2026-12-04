@@ -89,7 +89,7 @@ public sealed partial class PersistentAgentSession
             {
                 // Aborted responses are terminal; non-retryable errors and an exhausted budget return the final failure.
                 if (error.ProviderAborted || error.ProviderErrorMessage is not { } message || attempt >= maxAttempts ||
-                    !AgentRetryPolicy.IsRetryableError(StopReason.Error, message))
+                    !(error.IsRetryableTransportFailure || AgentRetryPolicy.IsRetryableError(StopReason.Error, message)))
                 {
                     if (lastError is not null)
                         await EmitOperationAsync(new SessionSummarizationRetryFinished(generation, false, attempt,

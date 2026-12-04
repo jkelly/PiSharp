@@ -39,6 +39,9 @@ public sealed record AssistantMessage(
     /// <summary>Milliseconds from Timestamp until the response ended, measured with a monotonic clock by the
     /// chat run that saw the response start. Absent for legacy messages and responses that started elsewhere.</summary>
     public long? DurationMs { get; init; }
+    /// <summary>Decision 0016: internal in-memory signal that a sanitized transport failure originated from a transient connection drop,
+    /// carried across <c>CompleteSimpleAsync</c> boundaries without changing wire serialization.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsRetryableTransportFailure { get; init; }
 }
 
 public sealed record ModelDescriptor(string Id, string Api, string Provider);
