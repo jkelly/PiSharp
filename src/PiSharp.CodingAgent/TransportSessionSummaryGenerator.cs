@@ -38,7 +38,7 @@ public sealed class TransportSessionSummaryGenerator(Func<SessionSummaryRequest,
                 // Provider errors and unrequested aborted terminals remain failed summaries.
                 if (terminal.Reason != terminal.Message.StopReason || terminal is StreamError &&
                     !(terminal.Reason == StopReason.Aborted && cancellationToken.IsCancellationRequested))
-                    throw Failed(terminal.Message, request.Kind);
+                    throw Failed(terminal.Message, request.Kind, terminal.IsRetryableTransportFailure || terminal.Message.IsRetryableTransportFailure);
                 final = terminal.Message;
             }
         }
@@ -48,7 +48,7 @@ public sealed class TransportSessionSummaryGenerator(Func<SessionSummaryRequest,
         cancellationToken.ThrowIfCancellationRequested();
         if (final is null || final.StopReason is StopReason.Error or StopReason.Length or StopReason.Aborted or StopReason.Pending or StopReason.Deferred ||
             final.Content.IsDefault || final.Content.Any(content => content is ToolCallContent))
-            throw final is null ? new SessionCompactionException(SessionCompactionFailure.SummaryFailed) : Failed(final, request.Kind);
+            throw final is null ? new SessionCompactionException(SessionCompactionFailure.SummaryFailed) : Failed(final, request.Kind, final.IsRetryableTransportFailure);
         // Validate owned usage and final wire envelope without persisting the assistant itself.
         _ = PiWireJson.WriteMessage(final);
         var text = string.Join('\n', final.Content.OfType<TextContent>().Select(content => content.Text));
@@ -57,7 +57,7 @@ public sealed class TransportSessionSummaryGenerator(Func<SessionSummaryRequest,
     }
 
     /// <summary>Carries the response's provider error text so summarization retry can classify it as Pi does.</summary>
-    private static SessionCompactionException Failed(AssistantMessage message, SessionSummaryKind kind)
+    private static SessionCompactionException Failed(AssistantMessage message, SessionSummaryKind kind, bool isRetryableTransportFailure = false)
     {
         string? error = null;
         if (message.StopReason == StopReason.Error && message.ExtraProperties?.TryGet("errorMessage", out var value) == true &&
@@ -72,6 +72,11 @@ public sealed class TransportSessionSummaryGenerator(Func<SessionSummaryRequest,
             _ => null
         };
         return new(SessionCompactionFailure.SummaryFailed)
-        { ProviderErrorMessage = message.StopReason == StopReason.Error ? error ?? "" : null, ProviderAborted = message.StopReason == StopReason.Aborted, FailureText = text };
+        {
+            ProviderErrorMessage = message.StopReason == StopReason.Error ? error ?? "" : null,
+            ProviderAborted = message.StopReason == StopReason.Aborted,
+            IsRetryableTransportFailure = message.StopReason == StopReason.Error && isRetryableTransportFailure,
+            FailureText = text
+        };
     }
 }

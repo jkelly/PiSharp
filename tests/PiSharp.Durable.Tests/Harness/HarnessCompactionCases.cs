@@ -987,6 +987,48 @@ internal static class CompactionTests
             await chat.Harness.CloseAsync(Context);
         });
 
+        yield return Case(prefix + "retries-a-sanitized-transport-failure-via-internal-retry-flag", async () =>
+        {
+            var setup = ChatSetupWith();
+            var models = new SwitchableModels(setup.Faux);
+            setup.Models = models;
+            var chat = await Open(fresh, setup: setup);
+            await History(chat);
+            var attempts = 0;
+            var extra = JsonFields.Empty.Set("errorMessage", JsonData.Parse("\"Completions stream did not complete.\""));
+            models.CompleteSimpleOverride = () =>
+            {
+                if (Interlocked.Increment(ref attempts) == 1)
+                    return Task.FromResult(new AssistantMessage("openai-completions", "faux", "faux-1", 1, [], TokenUsage.Zero, StopReason.Error, extra)
+                    { IsRetryableTransportFailure = true });
+                models.CompleteSimpleOverride = null;
+                return Task.FromResult(new AssistantMessage("openai-completions", "faux", "faux-1", 2, [new TextContent("RECOVERED SUMMARY")], TokenUsage.Zero, StopReason.Stop));
+            };
+            var outcome = await Result(chat, await Compact(chat.Root));
+            Equal("completed", S(outcome["status"]), "transient sanitized error retried and completed");
+            Equal(2, attempts, "compaction attempts");
+            await (await SubmissionFor(chat, outcome)).WaitAsync(Context);
+            Check(FirstUserText((await chat.Root.ContextAsync(Context)).Messages).Contains("RECOVERED SUMMARY", StringComparison.Ordinal), "recovered summary landed");
+            await chat.Harness.CloseAsync(Context);
+
+            // Without the internal retryable flag, the same sanitized message does not retry.
+            var permanentSetup = ChatSetupWith();
+            var permanentModels = new SwitchableModels(permanentSetup.Faux);
+            permanentSetup.Models = permanentModels;
+            var permanentChat = await Open(fresh, setup: permanentSetup);
+            await History(permanentChat);
+            var permanentAttempts = 0;
+            permanentModels.CompleteSimpleOverride = () =>
+            {
+                Interlocked.Increment(ref permanentAttempts);
+                return Task.FromResult(new AssistantMessage("openai-completions", "faux", "faux-1", 1, [], TokenUsage.Zero, StopReason.Error, extra));
+            };
+            var failed = await Result(permanentChat, await Compact(permanentChat.Root));
+            Equal("failed", S(failed["status"]), "non-retryable sanitized error fails immediately");
+            Equal(1, permanentAttempts, "non-retryable attempts");
+            await permanentChat.Harness.CloseAsync(Context);
+        });
+
         yield return Case(prefix + "adds-no-usage-when-a-hook-declines-or-supplies-the-summary", async () =>
         {
             foreach (var decision in new[] { CompactionDecision.Declined, CompactionDecision.FromSummary("HOOK") })

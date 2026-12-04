@@ -121,7 +121,7 @@ internal static partial class GenerationPhases
                 }
             }
             if (terminal is null) throw new InvalidOperationException($"The {model.Provider}/{model.Id} stream ended without a terminal event");
-            return (ToWire(terminal.Message), terminal.IsRetryableTransportFailure);
+            return (ToWire(terminal.Message), terminal.IsRetryableTransportFailure || terminal.Message.IsRetryableTransportFailure);
         }
         finally
         {

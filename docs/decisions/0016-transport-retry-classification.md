@@ -13,9 +13,9 @@ However, because `AgentRetryPolicy.IsRetryableError` and `PiAiRetry.IsRetryableA
 ## Decision
 
 1. **Preserve sanitized user-facing error text unchanged.** On terminal failure (including exhausted retries), all four native transports continue emitting the exact approved sanitized `errorMessage` strings with zero raw exception text or extra wire JSON properties.
-2. **Carry an in-memory, non-serialized retryability signal.** `StreamTerminalEvent` and `ChatResult` expose `[JsonIgnore] public bool IsRetryableTransportFailure { get; init; }` (default `false`).
+2. **Carry an in-memory, non-serialized retryability signal.** `StreamTerminalEvent`, `ChatResult`, and `AssistantMessage` (for `CompleteSimpleAsync` callers) expose `[JsonIgnore] public bool IsRetryableTransportFailure { get; init; }` (default `false`), and `SessionCompactionException` carries the same flag across summarization boundaries.
 3. **Classify transient connection failures internally at the transport boundary.** `TransportRetryClassifier.IsTransientConnectionFailure(Exception?)` inspects the raw exception chain inside `PiSharp.AI` before sanitization, marking socket resets, aborted/refused/timed-out connections, `HttpRequestException` (without a non-retryable HTTP 4xx status), `HttpIOException`, network-related `IOException`, `TimeoutException`, and premature stream EOF as retryable while rejecting caller cancellation, malformed JSON/protocol errors, resource limits, and permanent HTTP 4xx errors.
-4. **Honor the signal in higher-level retry coordinators.** `SessionRetryCoordinator`, `PersistentAgentSession`, and `PiSharp.Durable`'s `GenerationPhases` treat `IsRetryableTransportFailure` as retryable (subject to existing retry policy, attempt budget, cancellation, and context-overflow precedence) without modifying persisted wire message shapes.
+4. **Honor the signal in higher-level retry coordinators.** `SessionRetryCoordinator`, `PersistentAgentSession` (including summarization retries), and `PiSharp.Durable`'s `GenerationPhases` and `Compaction` treat `IsRetryableTransportFailure` as retryable (subject to existing retry policy, attempt budget, cancellation, and context-overflow precedence) without modifying persisted wire message shapes.
 
 ## Consequences
 

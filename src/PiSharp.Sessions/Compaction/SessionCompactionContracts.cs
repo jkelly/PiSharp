@@ -32,6 +32,8 @@ public sealed class SessionCompactionException(SessionCompactionFailure failure)
     public string? ProviderErrorMessage { get; init; }
     /// <summary>True when the summarization response was aborted rather than failed.</summary>
     public bool ProviderAborted { get; init; }
+    /// <summary>Decision 0016: internal signal that a sanitized transport failure originated from a transient connection drop.</summary>
+    public bool IsRetryableTransportFailure { get; init; }
     /// <summary>compaction.ts getSummarizationFailure: the failure as upstream words it ("&lt;label&gt; failed: …"), when known.</summary>
     public string? FailureText { get; init; }
     public override string Message => FailureText ?? base.Message;

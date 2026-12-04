@@ -19,7 +19,7 @@ public sealed record OpenAICompletionsTokenRates(decimal Input = 0, decimal Outp
     decimal CacheRead = 0, decimal CacheWrite = 0)
 { public ImmutableArray<TokenRateTier> Tiers { get; init; } = []; }
 
-public sealed record OpenAICompletionsWireOptions(int MaximumChunks = 4096, int MaximumChunkCharacters = 65_536,
+public sealed record OpenAICompletionsWireOptions(int MaximumChunks = int.MaxValue, int MaximumChunkCharacters = PiRequestBudget.StreamCharacters,
     int MaximumInputCharacters = PiRequestBudget.StreamCharacters, int MaximumContentSlots = int.MaxValue, int MaximumContentCharacters = PiRequestBudget.StreamCharacters,
     int MaximumJsonDepth = PiSharp.Contracts.JsonData.MaximumDepth, bool SupportsFinishReason = true, OpenAICompletionsTokenRates? Rates = null)
 {

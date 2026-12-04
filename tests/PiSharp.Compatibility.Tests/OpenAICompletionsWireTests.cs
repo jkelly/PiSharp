@@ -257,6 +257,17 @@ internal static class OpenAICompletionsWireTests
         var exact = Terminal(await Collect([text, end], new(MaximumChunks: 2,
             MaximumChunkCharacters: Math.Max(text.Length, end.Length), MaximumInputCharacters: text.Length + end.Length)));
         Check(exact is StreamDone, "Exact raw admission budget rejected.");
+        // Default wire options match PiRequestBudget / other native protocols: >4,096 chunks and >65,536-char chunks succeed.
+        var manyChunks = new string[5001];
+        for (var index = 0; index < 5000; index++) manyChunks[index] = Text("a");
+        manyChunks[5000] = end;
+        var longStream = Terminal(await Collect(manyChunks));
+        Check(longStream is StreamDone && longStream.Message.Content.Single() is TextContent { Text.Length: 5000 },
+            "Default Completions wire options rejected a stream with >4,096 chunks.");
+        var largeChunk = Text(new string('b', 70_000));
+        var largeStream = Terminal(await Collect([largeChunk, end]));
+        Check(largeStream is StreamDone && largeStream.Message.Content.Single() is TextContent { Text.Length: 70_000 },
+            "Default Completions wire options rejected a chunk >65,536 characters.");
         foreach (var malformed in new[] { "[]",
             """{"choices":[],"opaque":1e999}""", """{"choices":[{"delta":{},"finish_reason":9}]}""" })
             Failed(Terminal(await Collect([malformed])), OpenAICompletionsWireFailure.MalformedStream);

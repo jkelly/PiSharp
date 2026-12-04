@@ -13,6 +13,7 @@ using PiSharp.Agent;
 using PiSharp.CodingAgent;
 using PiSharp.CodingAgent.Configuration;
 using PiSharp.Contracts;
+using PiSharp.Sessions.Compaction;
 using PiSharp.Sessions.Serialization;
 
 internal static partial class Program
@@ -21,6 +22,7 @@ internal static partial class Program
     [
         ("wave4.transport-retry-signal-all-four-native-transports", Wave4TransportRetrySignals),
         ("wave4.transport-retry-session-recovery-and-exhaustion", Wave4TransportRetrySessionRecoveryAndExhaustion),
+        ("wave4.transport-retry-compaction-summarization-recovery", Wave4TransportRetryCompactionSummarizationRecovery),
     ];
 
     private static async Task Wave4TransportRetrySignals()
@@ -364,6 +366,63 @@ internal static partial class Program
                     Equal(scenario.SanitizedError, lastAssistant.WireBody.Value.GetProperty("errorMessage").GetString());
                 }
             }
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    private static async Task Wave4TransportRetryCompactionSummarizationRecovery()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "pisharp-wave4-compact-retry-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var model = new ModelDescriptor("gpt-4o", "openai-completions", "openai");
+            static HttpResponseMessage OkSse(string text) => Sse(null,
+                $$$"""data: {"id":"c1","choices":[{"index":0,"delta":{"role":"assistant","content":"{{{text}}}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}""" + "\n\n" +
+                "data: [DONE]\n\n");
+
+            using var turnClient = new HttpClient(new Handler(_ => Task.FromResult(OkSse("acknowledged"))));
+            var turnTransport = new CompletionsHttpSseTransport(turnClient,
+                (_, _) => new HttpRequestMessage(HttpMethod.Post, "https://openai.invalid/v1/chat/completions"));
+
+            var summaryAttempts = 0;
+            using var summaryClient = new HttpClient(new Handler(_ =>
+            {
+                if (Interlocked.Increment(ref summaryAttempts) == 1)
+                    return Task.FromException<HttpResponseMessage>(new HttpRequestException("simulated drop", new SocketException((int)SocketError.ConnectionReset)));
+                return Task.FromResult(OkSse("## Goal\\nRecovered summary"));
+            }));
+            var summaryTransport = new CompletionsHttpSseTransport(summaryClient,
+                (_, _) => new HttpRequestMessage(HttpMethod.Post, "https://openai.invalid/v1/chat/completions"));
+
+            var sessionPath = Path.Combine(tempDir, "compact-recover.jsonl");
+            var header = new SessionEntryCodec().Parse(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                type = "session", version = 3, id = "sess-compact-recover", timestamp = "2026-11-23T00:00:00.000Z", cwd = tempDir
+            }));
+            var entrySeq = 0;
+            await using var session = await PersistentAgentSession.CreateAsync(
+                sessionPath, header, new AgentConfiguration(model, turnTransport, []),
+                () => 1000L, () => $"e{Interlocked.Increment(ref entrySeq)}").WaitAsync(Deadline);
+            var events = new List<SessionOperationEvent>();
+            using var _ = session.SubscribeOperationEvents(new OperationEventCollector(events));
+            session.ConfigureAutomaticRetry(new AgentRetryPolicy(true, 2, 1, 10),
+                originalDelay: (_, _) => Task.CompletedTask);
+
+            await session.PromptAsync([new TranscriptEntry("user", JsonData.Parse(System.Text.Json.JsonSerializer.Serialize(new { role = "user", content = new string('a', 600), timestamp = 1 })))]).WaitAsync(Deadline);
+            await session.PromptAsync([new TranscriptEntry("user", JsonData.Parse(System.Text.Json.JsonSerializer.Serialize(new { role = "user", content = new string('b', 600), timestamp = 2 })))]).WaitAsync(Deadline);
+
+            var generator = new TransportSessionSummaryGenerator(_ => summaryTransport, () => 2000L);
+            var receipt = await session.CompactAsync("sess-compact-recover",
+                new SessionCompactionRequest(new SessionCompactionSettings(true, 128, 100)), generator).WaitAsync(Deadline);
+
+            Equal(2, summaryAttempts);
+            Check(events.OfType<SessionSummarizationRetryScheduled>().Count() == 1, "Expected 1 summarization retry scheduled.");
+            Check(events.OfType<SessionSummarizationRetryFinished>().Single() is { Success: true }, "Expected summarization retry to succeed.");
+            Check(receipt is not null && receipt.Entry.WireBody.Value.GetProperty("summary").GetString()!.Contains("Recovered summary", StringComparison.Ordinal), "Expected recovered summary text.");
         }
         finally
         {
