@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.0.4] - 2026-12-04
+
+Fixes `openai-completions` turns terminating mid-stream past 4,096 streamed chunks and preserves transport retry classification across compaction summarization calls ([#86](https://github.com/jkelly/PiSharp/pull/86)).
+
+- Raised `OpenAICompletionsWireOptions` defaults from `MaximumChunks = 4096` / `MaximumChunkCharacters = 65_536` to `int.MaxValue` / `PiRequestBudget.StreamCharacters`, matching all other native protocols so long reasoning, text, and tool-call turns no longer stop with `"Completions stream did not complete."`.
+- Preserved `IsRetryableTransportFailure` (Decision 0016, `[JsonIgnore]`) on `AssistantMessage` across `NativeDurableModels.CompleteSimpleAsync` so durable compaction retries transient sanitized connection failures instead of halting immediately.
+- Carried `IsRetryableTransportFailure` on `SessionCompactionException` from `TransportSessionSummaryGenerator` into `PersistentAgentSession.RetrySummaryAsync` so classic compaction also retries transient sanitized transport drops.
+
 ## [1.7.0.3] - 2026-12-04
 
 Fixes unsupported thinking-level crashes on custom `openai-completions` models and improves `RpcHostFailed` crash diagnostics ([#83](https://github.com/jkelly/PiSharp/issues/83)).
