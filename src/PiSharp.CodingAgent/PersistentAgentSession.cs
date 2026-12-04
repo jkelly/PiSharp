@@ -557,6 +557,7 @@ public sealed partial class PersistentAgentSession : IAsyncDisposable
             var unrecordedAfter = selectedTools is { } loadout ? _registry!.CreateToolChangeMessage(context.LlmMessages, loadout, 0, work) is not null : (bool?)null;
             var targetThinking = clampedThinking ?? effectiveThinking;
             var selection = await PrepareAndDrainLoadoutAsync(() => _registry!.Resolve(resolved, update.Model ?? _configuration.Model, work,
+                tolerated: update.Model is null ? _toleratedSelection : null,
                 thinkingLevel: resolved.ThinkingLevel != targetThinking ? targetThinking : null, activeOrder: selectedTools ?? currentNames), work).ConfigureAwait(false);
             if (selectedTools is { } expected && !selection.Configuration.Tools.Select(tool => tool.Name).SequenceEqual(expected, StringComparer.Ordinal))
                 throw Error(PersistentAgentSessionFailure.InvalidConfiguration);
@@ -585,7 +586,12 @@ public sealed partial class PersistentAgentSession : IAsyncDisposable
                     SelectPendingToolsLocked(_configuration.Tools.Select(tool => tool.Name).ToImmutableArray(),
                         selection.Configuration.Tools.Select(tool => tool.Name).ToImmutableArray());
                 _configuration = selection.Configuration;
-                if (acknowledged is not null) { _acknowledgedLog = acknowledged.Snapshot; _context = prospective; }
+                if (acknowledged is not null)
+                {
+                    _acknowledgedLog = acknowledged.Snapshot;
+                    _context = prospective;
+                    _toleratedSelection = Divergent(prospective, selection.Configuration.Model);
+                }
                 _toleratedThinking = prospective.ThinkingLevel != selection.Configuration.ThinkingLevel ? prospective.ThinkingLevel : null;
                 if (unrecordedAfter is { } unrecordedLoadout) _unrecordedLoadout = unrecordedLoadout;
                 restoreActivation();

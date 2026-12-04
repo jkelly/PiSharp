@@ -34,7 +34,7 @@ internal static class InteractiveModeHost
         var exitRequested = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         var userQuit = 0;
         var trustStore = new ProjectTrustStore(startup.AgentDir, startup.Home);
-        var crashLogPath = PiSharp.Cli.Diagnostics.CrashReporting.DefaultCrashLogPath();
+        var crashLogPath = PiSharp.CodingAgent.Diagnostics.CrashLog.CrashLogPath(startup.AgentDir);
         var login = TryCreateLogin();
         // exportToHtml's tool renderer comes from the mode once it exists (the transcript's renderers and theme).
         Func<PiSharp.CodingAgent.Export.IToolHtmlRenderer?>? createExportToolRenderer = null;
@@ -45,7 +45,7 @@ internal static class InteractiveModeHost
             TakeUnnotifiedCrash = () => PiSharp.CodingAgent.Diagnostics.CrashLog.TakeUnnotifiedCrash(crashLogPath) is { } crash
                 ? new CrashNoticeInfo(DateTimeOffset.TryParse(crash.Timestamp, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at.ToLocalTime().ToString("G", System.Globalization.CultureInfo.CurrentCulture) : crash.Timestamp, crash.Message)
                 : null,
-            RecordCrashImpl = (kind, error, sessionFile, cwd) => PiSharp.Cli.Diagnostics.CrashReporting.RecordCrash(kind, error, sessionFile, cwd),
+            RecordCrashImpl = (kind, error, sessionFile, cwd) => PiSharp.Cli.Diagnostics.CrashReporting.RecordCrash(kind, error, sessionFile, cwd, crashLogPath),
             HasTrustRequiringProjectResources = cwd => ProjectTrustStore.HasTrustRequiringProjectResources(cwd, startup.Home),
             GetTrustEntry = trustStore.GetEntry,
             SaveTrustDecisions = updates => trustStore.SetMany(updates),
@@ -119,21 +119,24 @@ internal static class InteractiveModeHost
             if (ready == host)
             {
                 exitCode = await host;
-                return exitCode == 0 ? 1 : exitCode;
+                if (exitCode == 0) exitCode = 1;
             }
-            using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var run = loop.InvokeAsync(() => mode.RunAsync(runCancellation.Token));
-            var completed = await Task.WhenAny(exitRequested.Task, host, run, Task.Delay(Timeout.Infinite, token).ContinueWith(_ => { }, TaskScheduler.Default));
-            if (completed == run && run.IsFaulted) throw run.Exception!.InnerException ?? run.Exception;
-            if (exitRequested.Task.IsCompleted) exitCode = await exitRequested.Task;
-            runCancellation.Cancel();
-            if (!token.IsCancellationRequested) resumeCommand = await loop.InvokeAsync(mode.FormatResumeCommand);
+            else
+            {
+                using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+                var run = loop.InvokeAsync(() => mode.RunAsync(runCancellation.Token));
+                var completed = await Task.WhenAny(exitRequested.Task, host, run, Task.Delay(Timeout.Infinite, token).ContinueWith(_ => { }, TaskScheduler.Default));
+                if (completed == run && run.IsFaulted) throw run.Exception!.InnerException ?? run.Exception;
+                if (exitRequested.Task.IsCompleted) exitCode = await exitRequested.Task;
+                runCancellation.Cancel();
+                if (!token.IsCancellationRequested) resumeCommand = await loop.InvokeAsync(mode.FormatResumeCommand);
+            }
         }
         catch (Exception error)
         {
             if (mode is not null)
                 try { await loop.InvokeAsync(() => mode.Stop("transcript")); } catch { }
-            PiSharp.Cli.Diagnostics.CrashReporting.ReportUncaughtException(error, stderr, [], startup.Host.CurrentSession?.Path, startup.Cwd);
+            PiSharp.Cli.Diagnostics.CrashReporting.ReportUncaughtException(error, stderr, [], startup.Host.CurrentSession?.Path, startup.Cwd, crashLogPath);
             exitCode = 1;
         }
         finally
