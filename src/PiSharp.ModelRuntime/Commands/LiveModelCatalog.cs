@@ -142,8 +142,12 @@ internal sealed class LazyModelTransport(RegistryModel entry, ModelDescriptor mo
 
     internal ModelDescriptor Model { get; } = model;
 
-    public ImmutableArray<string> GetSupportedThinkingLevels(ModelDescriptor descriptor) =>
-        descriptor == Model ? VirtualModels.SupportedThinkingLevels(entry) : throw new ArgumentException("Model is outside this binding.", nameof(descriptor));
+    public ImmutableArray<string> GetSupportedThinkingLevels(ModelDescriptor descriptor)
+    {
+        if (descriptor != Model) throw new ArgumentException("Model is outside this binding.", nameof(descriptor));
+        var supported = VirtualModels.SupportedThinkingLevels(entry);
+        return supported.IsDefaultOrEmpty ? ["off"] : supported;
+    }
 
     private async Task<LiveSessionConnection> ConnectAsync(CancellationToken token)
     {
@@ -169,6 +173,7 @@ internal sealed class LazyModelTransport(RegistryModel entry, ModelDescriptor mo
     {
         var live = await ConnectAsync(cancellationToken).ConfigureAwait(false);
         var transport = main ??= live.CreateTransport();
+        request = LiveSessionConnection.ClampRequestThinking(transport, request);
         await foreach (var observation in transport.StreamAsync(request, cancellationToken).ConfigureAwait(false)) yield return observation;
     }
 

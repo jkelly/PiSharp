@@ -29,7 +29,9 @@ internal static class SessionTreeNavigationTests
         (Prefix + "pending queues and active input reject selection publication", Admission),
         (Prefix + "steering and followup admission preserve queues durable state and revision", QueueAdmissionPreservation),
         (Prefix + "late steering and followup prevent navigation publication without mutation", LateQueuePublicationPreservation),
-        (Prefix + "unregistered branch tool restores as pending and canonical editor ignores context edits", ProjectionAdmission)
+        (Prefix + "unregistered branch tool restores as pending and canonical editor ignores context edits", ProjectionAdmission),
+        (Prefix + "configure thinking over tolerated branch model preserves active model", ConfigureThinkingOverToleratedBranchModel),
+        (Prefix + "replace catalog clamps narrowed thinking level", ReplaceCatalogClampsNarrowedThinking)
     ];
 
     private static async Task SameFile()
@@ -80,6 +82,91 @@ internal static class SessionTreeNavigationTests
         await using var reopened = await PersistentAgentSession.OpenWithRegistryAsync(f.Path, f.Registry, () => 123,
             () => Guid.NewGuid().ToString("N"), fallbackModel: B);
         Equal("high", reopened.Snapshot.Context.ThinkingLevel);
+    }
+
+    private static async Task ConfigureThinkingOverToleratedBranchModel()
+    {
+        // Issue #83: a session opened with SelectedModel=B over a branch recording non-reasoning model A tolerates A.
+        // Changing thinking level without specifying a new Model must resolve against B (not A), never throwing
+        // UnsupportedThinkingLevel or silently reverting the session back to A.
+        var root = Path.Combine(Path.GetTempPath(), "pisharp-tolerated-configure-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var path = Path.Combine(root, "session.jsonl");
+            var header = new SessionEntryCodec().Parse(JsonSerializer.Serialize(new { type = "session", version = 3,
+                id = "tolerated-configure", timestamp = "2026-10-03T00:00:00.000Z", cwd = root }));
+            await using (var store = await SessionLogStore.CreateNewAsync(path, header))
+                await store.AppendAsync([
+                    Record("model_change", "branch-a", null, new { provider = A.Provider, modelId = A.Id }),
+                    Record("message", "user-a", "branch-a", new { message = User("from model a").WireBody.Value })
+                ]);
+            var transportA = new OkTransport(A, ["off"]);
+            var transportB = new OkTransport(B, ["off", "low", "medium", "high"]);
+            var registry = new SessionRuntimeRegistry([new(A, transportA), new(B, transportB)], [], new Policy());
+            await using var session = await PersistentAgentSession.OpenWithRegistryAsync(path, registry, () => 123,
+                () => "tolerated-" + Guid.NewGuid().ToString("N"), new() { SelectedModel = B }, fallbackModel: B);
+            Equal(B, session.Snapshot.Agent.Model);
+            Equal("off", session.Snapshot.Context.ThinkingLevel);
+
+            await session.ConfigureAsync(new(ThinkingLevel: "medium"));
+            Equal(B, session.Snapshot.Agent.Model);
+            Equal("medium", session.Snapshot.Context.ThinkingLevel);
+
+            await session.PromptAsync(User("hello on b"));
+            Equal(0, transportA.Calls);
+            Equal(1, transportB.Calls);
+            Equal("medium", transportB.LastThinking);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+    }
+
+    private static async Task ReplaceCatalogClampsNarrowedThinking()
+    {
+        // Issue #83: reloading/replacing the catalog when a model's supported thinking levels shrink must clamp
+        // instead of throwing UnsupportedThinkingLevel.
+        var root = Path.Combine(Path.GetTempPath(), "pisharp-catalog-clamp-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var path = Path.Combine(root, "session.jsonl");
+            var header = new SessionEntryCodec().Parse(JsonSerializer.Serialize(new { type = "session", version = 3,
+                id = "catalog-clamp", timestamp = "2026-10-03T00:00:00.000Z", cwd = root }));
+            var initialTransport = new OkTransport(B, ["off", "low", "medium", "high"]);
+            var initialRegistry = new SessionRuntimeRegistry([new(B, initialTransport)], [], new Policy());
+            await using var session = await PersistentAgentSession.CreateAsync(path, header, initialRegistry, B,
+                () => 123, () => "clamp-" + Guid.NewGuid().ToString("N"));
+            await session.ConfigureAsync(new(ThinkingLevel: "medium"));
+            Equal("medium", session.Snapshot.Context.ThinkingLevel);
+
+            var narrowedTransport = new OkTransport(B, ["off"]);
+            var catalog = initialRegistry.CaptureModelCatalog();
+            initialRegistry.PublishModelCatalog(catalog.Revision, [new(B, narrowedTransport)]);
+            var replacement = initialRegistry.WithToolCatalog([], null);
+            var receipt = await session.PublishToolCatalogAsync(initialRegistry, replacement, [], () => { });
+            Equal("off", receipt.Snapshot.Context.ThinkingLevel);
+            Equal("off", session.Snapshot.Context.ThinkingLevel);
+
+            await session.PromptAsync(User("after reload"));
+            Equal(1, narrowedTransport.Calls);
+            Equal("off", narrowedTransport.LastThinking);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+    }
+
+    private sealed class OkTransport(ModelDescriptor model, ImmutableArray<string> levels) : IChatTransport, IThinkingLevelTransport
+    {
+        public int Calls;
+        public string? LastThinking;
+        public ImmutableArray<string> GetSupportedThinkingLevels(ModelDescriptor selected) => selected == model ? levels : throw new ArgumentException("Unknown model.");
+        public async IAsyncEnumerable<StreamEvent> StreamAsync(ChatRequest request, [EnumeratorCancellation] CancellationToken token = default)
+        {
+            Calls++; LastThinking = request.ThinkingLevel;
+            var message = new AssistantMessage(model.Api, model.Provider, model.Id, 123, [new TextContent("ok")], TokenUsage.Zero, StopReason.Stop);
+            yield return new StreamStarted(message with { Content = [], StopReason = StopReason.Pending });
+            yield return new StreamDone(StopReason.Stop, message);
+            await Task.CompletedTask;
+        }
     }
 
     private static async Task ThinkingWriteFailure()

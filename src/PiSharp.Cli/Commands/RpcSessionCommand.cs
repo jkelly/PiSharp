@@ -153,6 +153,7 @@ public static class RpcSessionCommand
     {
         ArgumentNullException.ThrowIfNull(stdin); ArgumentNullException.ThrowIfNull(stdout); ArgumentNullException.ThrowIfNull(stderr);
         OfflineSessionProfile? profile = null; PersistentAgentSession? session = null;
+        PiSharp.Cli.Pi.PiEntryOptions? pi = null;
         RpcExtensionUiCoordinator? ui = null; RpcSessionDispatcher? dispatcher = null; JsonlReader? reader = null; JsonlWriter? writer = null;
         InputObservation? observedInput = null; OutputObservation? observedOutput = null; OfflineGate? gate = null;
         SessionStorageBackend? backend = null; Exception? operationFailure = null;
@@ -164,7 +165,7 @@ public static class RpcSessionCommand
             if (!stdin.CanRead || !stdout.CanWrite) throw Invalid();
             if (!Directory.Exists(parsed.Workspace)) throw new SessionCommandException(SessionCommandFailure.WorkspaceMissing);
             // A Pi-style entry (plain pisharp, -p, --mode json|rpc) already resolved settings, model, prompt and tool policy.
-            var pi = PiSharp.Cli.Pi.PiEntryOptions.Current;
+            pi = PiSharp.Cli.Pi.PiEntryOptions.Current;
             // Pi has no prompt length or image count limit; template, skill and extension input admission use these bounds too.
             using var piPromptBounds = pi is null ? null : PromptInputAdmissionOptions.UseAsDefault(PiPromptBounds);
             liveRuntime ??= pi?.LiveRuntime;
@@ -300,16 +301,6 @@ public static class RpcSessionCommand
             var lifecycle = profile.CreateLifecycle(Clock, NextId, options, catalog: catalog, backend: backend);
             // agent-session.ts switches sessions, reloads and holds MCP servers any number of times in one process.
             if (pi is not null) { lifecycle.MaximumOwnerAttachments = int.MaxValue; lifecycle.MaximumOwnedResources = int.MaxValue; }
-            // sdk.ts createAgentSession for a new session (/new, new_session): the CLI level, else the per-model or global default
-            // the settings files hold now, clamped to the model.
-            lifecycle.ConfigureNewSession = async (created, token) =>
-            {
-                var current = pi?.ReloadSettings is { } reload ? await reload(token).ConfigureAwait(false) : settings;
-                var level = SettingsModelSelection.Thinking(current, created.Snapshot.Agent.Model, parsed.Thinking ?? liveSelection?.PatternThinkingLevel,
-                    false, created.GetSupportedThinkingLevels());
-                if (level is not null && level != created.Snapshot.Context.ThinkingLevel)
-                    await created.ConfigureAsync(new(ThinkingLevel: level), token).ConfigureAwait(false);
-            };
             // sdk.ts createAgentSession for a new session (/new, new_session): the CLI level, else the per-model or global default
             // the settings files hold now, clamped to the model.
             lifecycle.ConfigureNewSession = async (created, token) =>
@@ -550,6 +541,9 @@ public static class RpcSessionCommand
         }
         if (cleanupFailures.Count > 0)
         {
+            RecordPiCrash(operationFailure is null
+                ? (cleanupFailures.Count == 1 ? cleanupFailures[0] : new AggregateException(cleanupFailures))
+                : new AggregateException(cleanupFailures.Prepend(operationFailure)));
             if (Environment.GetEnvironmentVariable("PISHARP_DEBUG") == "1") await stderr.WriteAsync(string.Join(Environment.NewLine, cleanupFailures) + Environment.NewLine).ConfigureAwait(false);
             return await Fail("CleanupFailed", "RPC host cleanup failed after joining owned work; inspect durable state.", 1).ConfigureAwait(false);
         }
@@ -568,14 +562,31 @@ public static class RpcSessionCommand
             var error = new SessionCommandException(SessionCommandFailure.OfflineProviderMismatch);
             return await Fail(error.Failure.ToString(), error.Message, 2).ConfigureAwait(false);
         }
+        if (operationFailure is SessionRuntimeRegistryException unsupportedThinking && unsupportedThinking.Failure == SessionRuntimeRegistryFailure.UnsupportedThinkingLevel)
+            return await Fail("UnsupportedThinkingLevel", unsupportedThinking.Message, 2).ConfigureAwait(false);
         if (operationFailure is SessionCommandException commandError)
             return await Fail(commandError.Failure.ToString(), commandError.Message, commandError.Failure == SessionCommandFailure.CommandFailed ? 1 : 2).ConfigureAwait(false);
         if (operationFailure is LiveSessionException liveError)
             return await Fail(liveError.Code, liveError.Message, 2).ConfigureAwait(false);
         if (operationFailure is NativeExtensionException extensionError)
             return await Fail(extensionError.Failure.ToString(), extensionError.Message, extensionError.Failure == NativeExtensionFailure.CleanupFailed ? 1 : 2).ConfigureAwait(false);
+        RecordPiCrash(operationFailure);
         if (Environment.GetEnvironmentVariable("PISHARP_DEBUG") == "1") await stderr.WriteAsync(operationFailure + Environment.NewLine).ConfigureAwait(false);
         return await Fail("RpcHostFailed", "RPC host failed after owned cleanup; inspect durable state before retrying.", 1).ConfigureAwait(false);
+
+        void RecordPiCrash(Exception error)
+        {
+            if (pi is null) return;
+            var agentDir = pi.Interactive?.AgentDir is { Length: > 0 } interactiveDir ? interactiveDir
+                : pi.LiveRuntime.AuthPath is { Length: > 0 } authPath ? Path.GetDirectoryName(authPath) : null;
+            var crashPath = agentDir is { Length: > 0 }
+                ? PiSharp.CodingAgent.Diagnostics.CrashLog.CrashLogPath(agentDir)
+                : null;
+            var sessionPath = (profile?.Sessions?.Current.Session ?? session)?.SessionFile;
+            var cwd = profile?.Workspace ?? pi.Interactive?.Cwd ?? Environment.CurrentDirectory;
+            PiSharp.Cli.Diagnostics.CrashReporting.RecordCrash(
+                PiSharp.CodingAgent.Diagnostics.CrashRecord.FatalError, error, sessionPath, cwd, crashPath);
+        }
 
         async ValueTask Cleanup(Func<ValueTask> close)
         { try { await close().ConfigureAwait(false); } catch (Exception error) { cleanupFailures.Add(error); } }

@@ -6845,8 +6845,8 @@
       "originalSha256": "1cc1f963b182130573e2dd45979f528f8ffa78a1d0c65446314949d53afc6502"
     },
     {
-      "currentSha256": "0fedb69ed19e8aa3eded3c2d24b02247290237b4f4c8a76a7cb7bf3c840fbc11",
-      "currentBytes": 74422,
+      "currentSha256": "ab092c9845da27ae8dca7b4f673f4070862242a796cd0862312a54530749b34c",
+      "currentBytes": 77888,
       "originalBytes": 20703,
       "path": "src/PiSharp.ModelRuntime/Commands/LiveSessionSelection.cs",
       "originalSha256": "5816304a452e0b1b0c5f4fd3deba4dce78a84414747ffe270186fdcc118d8315"
@@ -6999,8 +6999,8 @@
       "originalSha256": "ac4185de41a3f75fe616e925ee0c6528ff00e1a688d1fb1af374f0f41865f2d4"
     },
     {
-      "currentSha256": "8f73d413e7efde328a337dcb16545e87c25f2615491efecebfb9200a577ee0a1",
-      "currentBytes": 78076,
+      "currentSha256": "2a058331a3a53b89bacbd956c51f4005785afe5b92d4b85d14eb2be90c8543af",
+      "currentBytes": 78704,
       "originalBytes": 36723,
       "path": "src/PiSharp.Cli/Commands/RpcSessionCommand.cs",
       "originalSha256": "4793ca264fd6d25e04bc7670c3b07e4112d4759f2051d9af5dc93f633948e5dc"
@@ -7937,8 +7937,8 @@
       "originalSha256": "eb38ac88a184b445d2b52e9b0b480d83c25394a17b37adb74c1ac0a120d008d1"
     },
     {
-      "currentSha256": "1d81d0e7a52aa8e5acc47271b36c19d30cccb5292e35750f8bab6f75c0e3e305",
-      "currentBytes": 9442,
+      "currentSha256": "76035c173b67e3b91255607de506acc0365bf942bae377a76ca3570ac8c32b15",
+      "currentBytes": 9865,
       "originalBytes": 7855,
       "path": "src/PiSharp.CodingAgent/PersistentAgentSession.Catalog.cs",
       "originalSha256": "6175af6ff1b40ac86178e2a680dedbd1e49fe1ddea5786ea91bf42e729e3deee"
@@ -7965,8 +7965,8 @@
       "originalSha256": "b21f3c7aa7daba9fa02e839bcbc1d26855c46deaf2902267369750b3f19333dd"
     },
     {
-      "currentSha256": "c55458c06c4e1db658805662893b383db94ca782566dc9accfcd0d4494e695ef",
-      "currentBytes": 68990,
+      "currentSha256": "0e539674d38d5ac3fabc0a7c32f84f1d454afb66269d77d1d56271a03f655366",
+      "currentBytes": 69237,
       "originalBytes": 85510,
       "path": "src/PiSharp.CodingAgent/PersistentAgentSession.cs",
       "originalSha256": "dc5fad54e78e8759b1e1057ff0028a19948515435436f18d515232d5c7697d55"
@@ -12284,8 +12284,8 @@
       "originalSha256": "48f390fc9729f16505a09636e5bb385164c8699a8239ca8451edad8e576fa7f8"
     },
     {
-      "currentSha256": "7eccb3acd53b4d3e511ed11dab0636ff1757a148aa66ed71ad7d055450cbe5ed",
-      "currentBytes": 40696,
+      "currentSha256": "c093d3b06044858c5fa875e212e0147b6d5b6f7c20bcd41f8a12babad37e4cb6",
+      "currentBytes": 46255,
       "originalBytes": 35168,
       "path": "tests/PiSharp.CodingAgent.Tests/SessionTreeNavigationTests.cs",
       "originalSha256": "f7ffa6ef716a650b2966792c200fb366f39ff25bb987c7269de12d4af451d245"

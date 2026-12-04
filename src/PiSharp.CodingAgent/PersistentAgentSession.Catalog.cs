@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using PiSharp.AI;
 using PiSharp.Agent;
 using PiSharp.Contracts;
 using PiSharp.Sessions.Context;
@@ -93,11 +94,14 @@ public sealed partial class PersistentAgentSession
             // Source _refreshToolRegistry: the new catalog and loadout apply in memory; the next request records the loadout's
             // difference from the declared tools (declareToolChanges). The transcript keeps the declarations it has meanwhile.
             var prospective = context;
+            var effectiveThinking = ThinkingLevels.Clamp(replacement.GetSupportedThinkingLevels(configuration.Model),
+                KeptThinking(configuration) ?? context.ThinkingLevel);
+            var toleratedThinking = prospective.ThinkingLevel != effectiveThinking ? prospective.ThinkingLevel : null;
             var selection = await replacement.PrepareAndDrainAsync(() => replacement.Resolve(context with { LlmMessages =
                 WithLoadoutRecord(replacement, context.LlmMessages, selected, work) }, configuration.Model, work, tolerated: _toleratedSelection,
-                thinkingLevel: KeptThinking(configuration), activeOrder: selected), work)
+                thinkingLevel: effectiveThinking != context.ThinkingLevel ? effectiveThinking : null, activeOrder: selected), work)
                 .ConfigureAwait(false);
-            ValidateRuntimeContext(prospective, selection.Configuration, _toleratedSelection, _toleratedThinking);
+            ValidateRuntimeContext(prospective, selection.Configuration, _toleratedSelection, toleratedThinking);
             await using (var probe = new NativeAgent(selection.Configuration, _clock, new NoopSink(), _agentOptions))
                 probe.ConfigureAndReplaceMessages(selection.Configuration, SessionContextProjector.AgentMessages(prospective));
             work.ThrowIfCancellationRequested();
@@ -108,6 +112,7 @@ public sealed partial class PersistentAgentSession
                 publishPreparedRegistry();
                 _agent.ConfigureAndReplaceMessages(RecoveryConfiguration(selection.Configuration), SessionContextProjector.AgentMessages(prospective));
                 _registry = replacement; _configuration = selection.Configuration;
+                _toleratedThinking = toleratedThinking;
                 _activationEpoch = nextActivation; _pendingActivation = null;
                 _unrecordedLoadout = true;
                 // Pi faac585884ae2c013a6b1400f3e9e77f10b34bac reload: the names active before it are the reloaded loadout (_restoredToolNames).

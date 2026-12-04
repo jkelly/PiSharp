@@ -571,7 +571,8 @@ internal sealed class LiveSessionConnection(LiveSessionSelection selection, Http
         public ImmutableArray<string> GetSupportedThinkingLevels(ModelDescriptor model)
         {
             if (model != owner.Selected.Model) throw new ArgumentException("Unknown selected model.", nameof(model));
-            return summary && !thinking ? ["off"] : owner._deferredLevels;
+            if (summary && !thinking) return ["off"];
+            return owner._deferredLevels.IsDefaultOrEmpty ? ["off"] : owner._deferredLevels;
         }
         public async IAsyncEnumerable<StreamEvent> StreamAsync(ChatRequest request, [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
@@ -588,6 +589,7 @@ internal sealed class LiveSessionConnection(LiveSessionSelection selection, Http
             }
             IChatTransport transport;
             lock (gate) transport = bound ??= replay ? inner.CreateCacheWarmTransport() : inner.CreateTransport(outputTokens, summary, thinking);
+            request = ClampRequestThinking(transport, request);
             await foreach (var observation in transport.StreamAsync(request, cancellationToken).ConfigureAwait(false)) yield return observation;
         }
     }
@@ -627,13 +629,70 @@ internal sealed class LiveSessionConnection(LiveSessionSelection selection, Http
         return new SummaryLevelTransport(CreateTransport(maximum, summary: true, thinking: true), effective);
     }
 
+    /// <summary>Clamps an explicit request thinking level to the bound transport's admitted levels so lazy, deferred,
+    /// summary, or constrained transports never reject a level advertised by catalog metadata (models.ts clampThinkingLevel).</summary>
+    internal static ChatRequest ClampRequestThinking(IChatTransport transport, ChatRequest request)
+    {
+        if (request.ThinkingLevel is not { } level) return request;
+        var supported = ThinkingLevels.GetSupported(transport, request.Model);
+        if (supported.Contains(level, StringComparer.Ordinal)) return request;
+        return request with { ThinkingLevel = ThinkingLevels.Clamp(supported, level) };
+    }
+
+    /// <summary>Binds a live provider, degrading conflicting custom <c>thinkingLevelMap</c> metadata (such as
+    /// <c>thinkingLevelMap.off: null</c> combined with <c>compat.supportsReasoningEffort: false</c> or a low token cap)
+    /// to an off-capable wire profile instead of crashing host startup or model activation.</summary>
+    internal static NativeHttpModelProvider BindWithThinkingFallback(JsonData raw, Func<JsonData, NativeHttpModelProvider> bind)
+    {
+        try { return bind(raw); }
+        catch (ArgumentException error) when (IsThinkingMetadataConflict(error))
+        {
+            var allowOff = SanitizeThinkingMetadata(raw, dropMap: false);
+            if (allowOff is not null)
+            {
+                try { return bind(allowOff); }
+                catch (ArgumentException retryError) when (IsThinkingMetadataConflict(retryError)) { }
+            }
+            var stripped = SanitizeThinkingMetadata(raw, dropMap: true);
+            if (stripped is not null) return bind(stripped);
+            throw;
+        }
+    }
+
+    private static bool IsThinkingMetadataConflict(ArgumentException error) =>
+        error.Message is "Unsupported native thinking metadata." or "Native thinking off is unsupported by the configured profile.";
+
+    private static JsonData? SanitizeThinkingMetadata(JsonData raw, bool dropMap)
+    {
+        if (System.Text.Json.Nodes.JsonNode.Parse(raw.Value.GetRawText(), documentOptions: JsonData.DocumentOptions) is not System.Text.Json.Nodes.JsonObject root)
+            return null;
+        if (!root.TryGetPropertyValue("thinkingLevelMap", out var mapNode)) return null;
+        if (dropMap)
+        {
+            root.Remove("thinkingLevelMap");
+            return JsonData.Parse(root.ToJsonString());
+        }
+        if (mapNode is not System.Text.Json.Nodes.JsonObject map || !map.Remove("off")) return null;
+        return JsonData.Parse(root.ToJsonString());
+    }
+
     /// <summary>A summary route whose requests carry exactly the summary's effective reasoning level ("off" on a route that offers
     /// it when there is none; a route without an off level, such as managed effort, gets no level).</summary>
     internal sealed class SummaryLevelTransport(IChatTransport inner, string? level, bool offWhenOffered = true) : IChatTransport
     {
-        public IAsyncEnumerable<StreamEvent> StreamAsync(ChatRequest request, CancellationToken cancellationToken = default) =>
-            inner.StreamAsync(request with { ThinkingLevel = level ?? (offWhenOffered && inner is IThinkingLevelTransport levels &&
-                levels.GetSupportedThinkingLevels(request.Model).Contains("off") ? "off" : null) }, cancellationToken);
+        public IAsyncEnumerable<StreamEvent> StreamAsync(ChatRequest request, CancellationToken cancellationToken = default)
+        {
+            string? effective = level;
+            if (inner is IThinkingLevelTransport levels)
+            {
+                var offered = levels.GetSupportedThinkingLevels(request.Model);
+                if (effective is not null)
+                    effective = ThinkingLevels.Clamp(offered, effective);
+                else if (offWhenOffered && offered.Contains("off", StringComparer.Ordinal))
+                    effective = "off";
+            }
+            return inner.StreamAsync(request with { ThinkingLevel = effective }, cancellationToken);
+        }
     }
 
     /// <param name="summary">An uncached summary route (cache retention "none").</param>
@@ -686,11 +745,11 @@ internal sealed class LiveSessionConnection(LiveSessionSelection selection, Http
         }
         if (model.Api == "anthropic-messages")
         {
-            var provider = NativeProviderFactory.CreateAnthropic(model, new Uri(definition.BaseUrl), credential,
+            var provider = BindWithThinkingFallback(definition.Raw, metadata => NativeProviderFactory.CreateAnthropic(model, new Uri(definition.BaseUrl), credential,
                 AnthropicThinkingCompat(new(MaximumTokens: maximum, ModelReasoning: reasoning, ModelSupportsImages: definition.DeclaresImageInput,
                     ThinkingEnabled: false, MaximumMessages: PiRequestBudget.RequestMessages, MaximumEntryCharacters: PiPayloadBudget.RequestEntryCharacters, MaximumInputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputBytes: PiPayloadBudget.RequestPayloadBytes,
-                    CacheRetention: summary ? AnthropicCacheRetention.None : CacheRetention == "long" ? AnthropicCacheRetention.Long : AnthropicCacheRetention.Short) { ThinkingBudgets = ThinkingBudgets }, definition.Raw, plain),
-                new(MaxTokens: maximum, MaximumPayloadBytes: PiPayloadBudget.RequestPayloadBytes), handler, plain ? null : definition.Raw);
+                    CacheRetention: summary ? AnthropicCacheRetention.None : CacheRetention == "long" ? AnthropicCacheRetention.Long : AnthropicCacheRetention.Short) { ThinkingBudgets = ThinkingBudgets }, metadata, plain),
+                new(MaxTokens: maximum, MaximumPayloadBytes: PiPayloadBudget.RequestPayloadBytes), handler, plain ? null : metadata));
             return Own(provider);
         }
         if (model.Provider == "azure")
@@ -700,29 +759,29 @@ internal sealed class LiveSessionConnection(LiveSessionSelection selection, Http
             // getApiKeyAndHeaders: the configured models.json provider/model headers travel with every request.
             var azureHeaders = RequestHeaders is null ? null : JsonData.Parse(System.Text.Json.JsonSerializer.Serialize(RequestHeaders));
             if (model.Api == "azure-openai-responses")
-                return Own(NativeProviderFactory.CreateAzureResponses(model, credential, definition.Raw,
+                return Own(BindWithThinkingFallback(definition.Raw, metadata => NativeProviderFactory.CreateAzureResponses(model, credential, metadata,
                     new(Reasoning: reasoning, MaximumMessages: PiRequestBudget.RequestMessages, MaximumEntryCharacters: PiPayloadBudget.RequestEntryCharacters, MaximumInputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputCharacters: PiPayloadBudget.RequestPayloadBytes) { ModelSupportsImages = definition.DeclaresImageInput }, maximum, azure, handler,
-                    fixedReasoningOff: plain, headers: azureHeaders));
-            return Own(NativeProviderFactory.CreateAzureCompletions(model, credential, azure,
+                    fixedReasoningOff: plain, headers: azureHeaders)));
+            return Own(BindWithThinkingFallback(definition.Raw, metadata => NativeProviderFactory.CreateAzureCompletions(model, credential, azure,
                 new(Reasoning: reasoning, MaximumMessages: PiRequestBudget.RequestMessages, MaximumEntryCharacters: PiPayloadBudget.RequestEntryCharacters, MaximumInputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputBytes: PiPayloadBudget.RequestPayloadBytes,
                     ToolDeclarations: new(MaximumMessages: PiRequestBudget.RequestMessages, MaximumEntryCharacters: PiPayloadBudget.RequestEntryCharacters, MaximumInputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputBytes: PiPayloadBudget.RequestPayloadBytes)) { ModelSupportsImages = definition.DeclaresImageInput },
                 new(MaxTokens: maximum, CacheRetention: summary ? CompletionsCacheRetention.None : CacheRetention == "long" ? CompletionsCacheRetention.Long : CompletionsCacheRetention.Short,
-                    MaximumPayloadBytes: PiPayloadBudget.RequestPayloadBytes) { ModelMetadata = definition.Raw, Headers = azureHeaders, ThinkingBudgets = ThinkingBudgets }, handler, plain ? null : definition.Raw));
+                    MaximumPayloadBytes: PiPayloadBudget.RequestPayloadBytes) { ModelMetadata = metadata, Headers = azureHeaders, ThinkingBudgets = ThinkingBudgets }, handler, plain ? null : metadata)));
         }
         if (model.Api == "openai-completions")
         {
             var endpoint = new Uri(definition.BaseUrl.TrimEnd('/') + "/chat/completions");
-            var provider = NativeProviderFactory.CreateCompletions(model, endpoint, credential,
+            var provider = BindWithThinkingFallback(definition.Raw, metadata => NativeProviderFactory.CreateCompletions(model, endpoint, credential,
                 new(Reasoning: reasoning, MaximumMessages: PiRequestBudget.RequestMessages, MaximumEntryCharacters: PiPayloadBudget.RequestEntryCharacters, MaximumInputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputBytes: PiPayloadBudget.RequestPayloadBytes,
                     ToolDeclarations: new(MaximumMessages: PiRequestBudget.RequestMessages, MaximumEntryCharacters: PiPayloadBudget.RequestEntryCharacters, MaximumInputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputBytes: PiPayloadBudget.RequestPayloadBytes))
                     { ModelSupportsImages = definition.DeclaresImageInput },
                 new(MaxTokens: maximum, CacheRetention: summary ? CompletionsCacheRetention.None : CacheRetention == "long" ? CompletionsCacheRetention.Long : CompletionsCacheRetention.Short,
-                    MaximumPayloadBytes: PiPayloadBudget.RequestPayloadBytes) { ModelMetadata = definition.Raw, ThinkingBudgets = ThinkingBudgets }, handler, plain ? null : definition.Raw);
+                    MaximumPayloadBytes: PiPayloadBudget.RequestPayloadBytes) { ModelMetadata = metadata, ThinkingBudgets = ThinkingBudgets }, handler, plain ? null : metadata));
             return Own(provider);
         }
-        var responses = NativeProviderFactory.CreateResponses(model, new Uri(definition.BaseUrl.TrimEnd('/') + "/responses"), credential,
+        var responses = BindWithThinkingFallback(definition.Raw, metadata => NativeProviderFactory.CreateResponses(model, new Uri(definition.BaseUrl.TrimEnd('/') + "/responses"), credential,
             new(Reasoning: reasoning, MaximumMessages: PiRequestBudget.RequestMessages, MaximumEntryCharacters: PiPayloadBudget.RequestEntryCharacters, MaximumInputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputCharacters: PiPayloadBudget.RequestPayloadBytes) { ModelSupportsImages = definition.DeclaresImageInput },
-            new(SupportsMaxOutputTokens: true, MaxOutputTokens: maximum, MaximumPayloadBytes: PiPayloadBudget.RequestPayloadBytes, CacheRetention: summary ? "none" : CacheRetention), handler, plain ? null : definition.Raw);
+            new(SupportsMaxOutputTokens: true, MaxOutputTokens: maximum, MaximumPayloadBytes: PiPayloadBudget.RequestPayloadBytes, CacheRetention: summary ? "none" : CacheRetention), handler, plain ? null : metadata));
         return Own(responses);
     }
     /// <summary>cache-warmer.ts replay: the main route (same cache retention) with a one-token output cap.</summary>
@@ -744,22 +803,22 @@ internal sealed class LiveSessionConnection(LiveSessionSelection selection, Http
         switch (model.Api)
         {
             case "openai-completions":
-                return NativeProviderFactory.CreateCatalogCompletions(model, definition.BaseUrl, credential,
+                return BindWithThinkingFallback(definition.Raw, metadata => NativeProviderFactory.CreateCatalogCompletions(model, definition.BaseUrl, credential,
                     new(Reasoning: reasoning, MaximumMessages: PiRequestBudget.RequestMessages, MaximumEntryCharacters: PiPayloadBudget.RequestEntryCharacters, MaximumInputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputBytes: PiPayloadBudget.RequestPayloadBytes,
                         ToolDeclarations: new(MaximumMessages: PiRequestBudget.RequestMessages, MaximumEntryCharacters: PiPayloadBudget.RequestEntryCharacters, MaximumInputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputBytes: PiPayloadBudget.RequestPayloadBytes)) { ModelSupportsImages = definition.DeclaresImageInput },
                     new(MaxTokens: maximum, CacheRetention: summary ? CompletionsCacheRetention.None : CacheRetention == "long" ? CompletionsCacheRetention.Long : CompletionsCacheRetention.Short,
-                        MaximumPayloadBytes: PiPayloadBudget.RequestPayloadBytes) { Headers = headers, ThinkingBudgets = ThinkingBudgets }, definition.Raw, handler, thinkingProfile: !plain);
+                        MaximumPayloadBytes: PiPayloadBudget.RequestPayloadBytes) { Headers = headers, ThinkingBudgets = ThinkingBudgets }, metadata, handler, thinkingProfile: !plain));
             case "openai-responses":
-                return NativeProviderFactory.CreateCatalogResponses(model, definition.BaseUrl, credential,
+                return BindWithThinkingFallback(definition.Raw, metadata => NativeProviderFactory.CreateCatalogResponses(model, definition.BaseUrl, credential,
                     new(Reasoning: reasoning, MaximumMessages: PiRequestBudget.RequestMessages, MaximumEntryCharacters: PiPayloadBudget.RequestEntryCharacters, MaximumInputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputCharacters: PiPayloadBudget.RequestPayloadBytes) { ModelSupportsImages = definition.DeclaresImageInput },
                     new(SupportsMaxOutputTokens: true, MaxOutputTokens: maximum, MaximumPayloadBytes: PiPayloadBudget.RequestPayloadBytes, CacheRetention: summary ? "none" : CacheRetention) { Headers = headers },
-                    definition.Raw, handler, thinkingProfile: !plain);
+                    metadata, handler, thinkingProfile: !plain));
             case "anthropic-messages":
-                return NativeProviderFactory.CreateCatalogAnthropic(model, definition.BaseUrl, credential,
+                return BindWithThinkingFallback(definition.Raw, metadata => NativeProviderFactory.CreateCatalogAnthropic(model, definition.BaseUrl, credential,
                     AnthropicThinkingCompat(new(MaximumTokens: maximum, ModelReasoning: reasoning, ModelSupportsImages: definition.DeclaresImageInput,
                         ThinkingEnabled: false, MaximumMessages: PiRequestBudget.RequestMessages, MaximumEntryCharacters: PiPayloadBudget.RequestEntryCharacters, MaximumInputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputBytes: PiPayloadBudget.RequestPayloadBytes,
-                        CacheRetention: summary ? AnthropicCacheRetention.None : CacheRetention == "long" ? AnthropicCacheRetention.Long : AnthropicCacheRetention.Short) { ThinkingBudgets = ThinkingBudgets }, definition.Raw, plain),
-                    new(MaxTokens: maximum, Headers: headers, MaximumPayloadBytes: PiPayloadBudget.RequestPayloadBytes), definition.Raw, handler, thinkingProfile: !plain);
+                        CacheRetention: summary ? AnthropicCacheRetention.None : CacheRetention == "long" ? AnthropicCacheRetention.Long : AnthropicCacheRetention.Short) { ThinkingBudgets = ThinkingBudgets }, metadata, plain),
+                    new(MaxTokens: maximum, Headers: headers, MaximumPayloadBytes: PiPayloadBudget.RequestPayloadBytes), metadata, handler, thinkingProfile: !plain));
             case "google-generative-ai":
                 return NativeProviderFactory.CreateCatalogGoogle(model, credential, definition.Raw,
                     new PiSharp.AI.Protocols.GoogleGenerativeAI.GoogleGenerativeAIOptions(definition.Raw) { MaxTokens = maximum, Headers = headers, ThinkingBudgets = ThinkingBudgets }, handler);
@@ -882,7 +941,7 @@ internal sealed class LiveSessionConnection(LiveSessionSelection selection, Http
                     summaryLease = await AcquireResolvedAsync(connection.Selected, authentication, connection.Handler, maximum, summary, cancellationToken, Thinking, connection.ThinkingBudgets, connection.CacheRetention).ConfigureAwait(false);
                     transport = summaryLease.Transport;
                 }
-                enumerator = transport.StreamAsync(request, cancellationToken).GetAsyncEnumerator(cancellationToken);
+                enumerator = transport.StreamAsync(ClampRequestThinking(transport, request), cancellationToken).GetAsyncEnumerator(cancellationToken);
                 }
                 while (true)
                 {

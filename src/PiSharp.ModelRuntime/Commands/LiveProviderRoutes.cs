@@ -145,13 +145,13 @@ internal sealed class LiveProviderRoute
                 }, maximum, plain, handler, runtime.ThinkingBudgets);
             }
             default:
-                return NativeProviderFactory.CreateProviderRoute(model, definition.Raw, new ProviderRouteOptions(async token =>
+                return LiveSessionConnection.BindWithThinkingFallback(definition.Raw, metadata => NativeProviderFactory.CreateProviderRoute(model, metadata, new ProviderRouteOptions(async token =>
                 {
                     var auth = await CurrentAsync(token).ConfigureAwait(false);
                     var baseUrl = ProviderHeaderPolicies.ResolveCloudflareBaseUrl(auth.BaseUrl ?? definition.BaseUrl, auth.Environment);
                     return new ProviderRequestAuth(auth.ApiKey, baseUrl, auth.Headers);
                 })
-                { MaxTokens = maximum, CacheRetention = cacheRetention, ThinkingBudgets = runtime.ThinkingBudgets, Summary = summary, SummaryThinking = thinking, MaximumMessages = PiRequestBudget.RequestMessages }, handler);
+                { MaxTokens = maximum, CacheRetention = cacheRetention, ThinkingBudgets = runtime.ThinkingBudgets, Summary = summary, SummaryThinking = thinking, MaximumMessages = PiRequestBudget.RequestMessages }, handler));
         }
     }
 
