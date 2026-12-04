@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.7.0.3] - 2026-12-04
+
+Fixes unsupported thinking-level crashes on custom `openai-completions` models and improves `RpcHostFailed` crash diagnostics ([#83](https://github.com/jkelly/PiSharp/issues/83)).
+
+- Custom `models.json` `openai-completions` models with conflicting `thinkingLevelMap` metadata (such as `off: null` with `compat.supportsReasoningEffort: false`) degrade cleanly instead of crashing startup with `RpcHostFailed`.
+- Lazy, deferred, summary, and resolved live transports clamp requested thinking levels to the bound transport's supported capabilities.
+- Configuring thinking levels or reloading catalogs over a diverged branch model or narrowed model capabilities keeps the active model and clamps smoothly instead of failing.
+- Unhandled `RpcHostFailed` and `CleanupFailed` errors now record entries in `crashes.json` for `/bug`, and interactive mode flushes early startup host diagnostics to `stderr`.
+
 ## [1.7.0.2] - 2026-11-30
 
 PiSharp Desktop, an experimental Windows app for running agent threads and scheduled Agent Tasks on Pi Durable, ships as `PiSharp.Desktop-win-x64-1.7.0.2.zip` on the GitHub release. It is not a NuGet package. See the [desktop guide](https://pisharp.ai/docs/guides/desktop/).
