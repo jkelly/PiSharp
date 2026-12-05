@@ -79,12 +79,15 @@ internal sealed class RegistryModel
     internal ImmutableArray<string> Input { get; }
     internal double ContextWindow { get; }
     internal double MaxTokens { get; }
+    /// <summary>True when <see cref="ModelProviderComposer.ModelFromJson"/> synthesized the default 16,384 <c>maxTokens</c> and
+    /// <c>compat.supportsMaxOutputTokens = false</c> because the user's <c>models.json</c> entry omitted <c>maxTokens</c>.</summary>
+    internal bool DefaultedMaxTokens { get; }
     /// <summary>The verified shard row this entry is, byte-for-byte, when no layer changed it.</summary>
     internal FrozenCatalogModel? Pinned { get; }
 
-    private RegistryModel(JsonObject json, FrozenCatalogModel? pinned)
+    private RegistryModel(JsonObject json, FrozenCatalogModel? pinned, bool defaultedMaxTokens = false)
     {
-        this.json = json; Pinned = pinned;
+        this.json = json; Pinned = pinned; DefaultedMaxTokens = defaultedMaxTokens;
         Type = JsonTree.String(json, "type") switch
         {
             null or "chat" => CatalogModelType.Chat, "image" => CatalogModelType.Image, "classifier" => CatalogModelType.Classifier,
@@ -103,11 +106,13 @@ internal sealed class RegistryModel
 
     internal static RegistryModel FromCatalog(FrozenCatalogModel row) => new((JsonObject)JsonTree.From(row.Raw.Value)!, row);
     /// <summary>An entry from caller JSON (models.json, extensions, remote catalogs); the object is cloned.</summary>
-    internal static RegistryModel FromJson(JsonObject json) => new(JsonTree.CloneObject(json), null);
+    internal static RegistryModel FromJson(JsonObject json) => FromJson(json, false);
+    /// <summary>An entry from caller JSON with explicit <see cref="DefaultedMaxTokens"/> tracking.</summary>
+    internal static RegistryModel FromJson(JsonObject json, bool defaultedMaxTokens) => new(JsonTree.CloneObject(json), null, defaultedMaxTokens);
     /// <summary>A changed copy; the edit runs on a clone and the result is no longer pinned.</summary>
-    internal RegistryModel With(Action<JsonObject> edit)
+    internal RegistryModel With(Action<JsonObject> edit, bool? defaultedMaxTokens = null)
     {
-        var copy = JsonTree.CloneObject(json); edit(copy); return new(copy, null);
+        var copy = JsonTree.CloneObject(json); edit(copy); return new(copy, null, defaultedMaxTokens ?? DefaultedMaxTokens);
     }
     internal JsonObject CloneJson() => JsonTree.CloneObject(json);
     internal JsonObject? Compat => JsonTree.Object(json, "compat");

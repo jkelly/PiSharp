@@ -42,6 +42,8 @@ public sealed record CompletionsKeyAuthRequestOptions(double? MaxTokens = null, 
     public string? RequestModelId { get; init; }
     /// <summary>PiSharp-only: <c>service_tier</c> (OpenAI and OpenRouter: auto, default, flex, priority, fast, ultrafast); null omits it.</summary>
     public string? ServiceTier { get; init; }
+    /// <summary>PiSharp-only: whether to send <c>max_completion_tokens</c> / <c>max_tokens</c> (mirrors <c>compat.supportsMaxOutputTokens</c> on Responses/Codex). Default true; set false via <c>compat.supportsMaxOutputTokens: false</c> to omit it.</summary>
+    public bool SupportsMaxOutputTokens { get; init; } = true;
     /// <summary>Source StreamOptions.identity (Pi 1.5.0 identity.ts): the User-Agent and attribution headers, below the model,
     /// session and request headers. Null: a detailed User-Agent and no attribution.</summary>
     public ClientIdentity? Identity { get; init; }
@@ -252,7 +254,7 @@ public sealed class CompletionsKeyAuthRequestFactory
         if (_options.SupportsUsageInStreaming) Add("stream_options", JsonData.Parse("{\"include_usage\":true}"));
         if (_options.SupportsStore) Add("store", JsonData.Parse("false"));
         // Direct stream truthiness omits zero, but retains finite negative/fractional supplied values.
-        if (_options.MaxTokens is { } count && count != 0) Add(_options.MaxTokensField, Number(count, cancellationToken));
+        if (_options.SupportsMaxOutputTokens && _options.MaxTokens is { } count && count != 0) Add(_options.MaxTokensField, Number(count, cancellationToken));
         if (_options.Temperature is { } temperature) Add("temperature", Number(temperature, cancellationToken));
         if (tools.Value.GetArrayLength() != 0 || _options.RequiresToolsWithToolHistory == true && HasToolHistory(request)) Add("tools", tools);
         if (_zaiToolStream && tools.Value.GetArrayLength() != 0) Add("tool_stream", JsonData.Parse("true"));
@@ -448,6 +450,7 @@ public sealed class CompletionsKeyAuthRequestFactory
                 RequiresToolsWithToolHistory = _options.RequiresToolsWithToolHistory ?? requiresTools,
                 SupportsStore = Flag("supportsStore", !nonStandard), SupportsUsageInStreaming = Flag("supportsUsageInStreaming", true),
                 SupportsReasoningEffort = Flag("supportsReasoningEffort", !isGrok && !isZai && !isMoonshot && !isTogether && !isGateway && !isNvidia && !isAntLing),
+                SupportsMaxOutputTokens = Flag("supportsMaxOutputTokens", _options.SupportsMaxOutputTokens),
                 MaxTokensField = maxTokensField, SendSessionAffinityHeaders = Flag("sendSessionAffinityHeaders", isOpenRouter), SessionAffinityFormat = affinityFormat,
                 SupportsLongCacheRetention = Flag("supportsLongCacheRetention", !isTogether && !isWorkers && !isGateway && !isNvidia && !isAntLing),
                 ReasoningFormat = thinkingFormat == "openrouter" ? CompletionsReasoningFormat.OpenRouter : CompletionsReasoningFormat.OpenAI,

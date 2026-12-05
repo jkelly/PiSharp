@@ -61,29 +61,42 @@ internal static class ModelProviderComposer
     }
 
     /// <summary>Source applyModelOverride (chat models only).</summary>
-    internal static RegistryModel ApplyModelOverride(RegistryModel model, JsonObject @override) => model.With(json =>
+    internal static RegistryModel ApplyModelOverride(RegistryModel model, JsonObject @override)
     {
-        void Replace(string name) { if (Has(@override, name)) json[name] = @override[name]!.DeepClone(); }
-        JsonObject? Merge(string name) => Get(@override, name) is JsonObject value ? JsonTree.Spread(Get(json, name) as JsonObject, value) : null;
-        Replace("name"); Replace("reasoning");
-        if (Merge("thinkingLevelMap") is { } map) json["thinkingLevelMap"] = map;
-        Replace("input");
-        SetOrRemove(json, "inputLimits", MergeInputLimits(Get(json, "inputLimits") as JsonObject, Get(@override, "inputLimits") as JsonObject));
-        if (Get(@override, "cost") is JsonObject cost)
+        var overrideCompat = Get(@override, "compat") as JsonObject;
+        var overrideSetsSupportsMax = Has(overrideCompat, "supportsMaxOutputTokens");
+        var clearDefaultedMaxTokens = model.DefaultedMaxTokens && Has(@override, "maxTokens") && !overrideSetsSupportsMax;
+        var nextDefaultedMaxTokens = clearDefaultedMaxTokens || overrideSetsSupportsMax ? false : model.DefaultedMaxTokens;
+        return model.With(json =>
         {
-            var current = Get(json, "cost") as JsonObject;
-            var next = new JsonObject();
-            foreach (var field in new[] { "input", "output", "cacheRead", "cacheWrite", "imageOutput", "tiers" })
-                if ((Get(cost, field) ?? Get(current, field)) is { } value) next[field] = value.DeepClone();
-            json["cost"] = next;
-        }
-        if (Merge("promptCache") is { } cache) json["promptCache"] = cache;
-        Replace("contextWindow"); Replace("maxTokens");
-        if (Merge("samplingParams") is { } sampling) json["samplingParams"] = sampling;
-        SetOrRemove(json, "samplingParamsByThinkingLevel",
-            MergeSamplingByLevel(Get(json, "samplingParamsByThinkingLevel") as JsonObject, Get(@override, "samplingParamsByThinkingLevel") as JsonObject));
-        SetOrRemove(json, "compat", MergeCompat(Get(json, "compat") as JsonObject, Get(@override, "compat") as JsonObject));
-    });
+            void Replace(string name) { if (Has(@override, name)) json[name] = @override[name]!.DeepClone(); }
+            JsonObject? Merge(string name) => Get(@override, name) is JsonObject value ? JsonTree.Spread(Get(json, name) as JsonObject, value) : null;
+            Replace("name"); Replace("reasoning");
+            if (Merge("thinkingLevelMap") is { } map) json["thinkingLevelMap"] = map;
+            Replace("input");
+            SetOrRemove(json, "inputLimits", MergeInputLimits(Get(json, "inputLimits") as JsonObject, Get(@override, "inputLimits") as JsonObject));
+            if (Get(@override, "cost") is JsonObject cost)
+            {
+                var current = Get(json, "cost") as JsonObject;
+                var next = new JsonObject();
+                foreach (var field in new[] { "input", "output", "cacheRead", "cacheWrite", "imageOutput", "tiers" })
+                    if ((Get(cost, field) ?? Get(current, field)) is { } value) next[field] = value.DeepClone();
+                json["cost"] = next;
+            }
+            if (Merge("promptCache") is { } cache) json["promptCache"] = cache;
+            Replace("contextWindow"); Replace("maxTokens");
+            if (Merge("samplingParams") is { } sampling) json["samplingParams"] = sampling;
+            SetOrRemove(json, "samplingParamsByThinkingLevel",
+                MergeSamplingByLevel(Get(json, "samplingParamsByThinkingLevel") as JsonObject, Get(@override, "samplingParamsByThinkingLevel") as JsonObject));
+            var mergedCompat = MergeCompat(Get(json, "compat") as JsonObject, overrideCompat);
+            if (clearDefaultedMaxTokens && mergedCompat is not null)
+            {
+                mergedCompat.Remove("supportsMaxOutputTokens");
+                if (mergedCompat.Count == 0) mergedCompat = null;
+            }
+            SetOrRemove(json, "compat", mergedCompat);
+        }, nextDefaultedMaxTokens);
+    }
 
     /// <summary>Source findModelDefaults: the same chat id, else a model of the requested api, else an openai-completions model, else the
     /// first chat model.</summary>
@@ -112,11 +125,19 @@ internal static class ModelProviderComposer
         Copy("inputLimits");
         model["cost"] = Get(definition, "cost")?.DeepClone() ?? new JsonObject { ["input"] = 0, ["output"] = 0, ["cacheRead"] = 0, ["cacheWrite"] = 0 };
         Copy("promptCache");
+        var hasExplicitMaxTokens = Has(definition, "maxTokens");
         model["contextWindow"] = Get(definition, "contextWindow")?.DeepClone() ?? 128000;
         model["maxTokens"] = Get(definition, "maxTokens")?.DeepClone() ?? 16384;
         Copy("samplingParams"); Copy("samplingParamsByThinkingLevel");
-        if (MergeCompat(Get(config, "compat") as JsonObject, Get(definition, "compat") as JsonObject) is { } compat) model["compat"] = compat;
-        return RegistryModel.FromJson(model);
+        var compat = MergeCompat(Get(config, "compat") as JsonObject, Get(definition, "compat") as JsonObject);
+        var defaultedMaxTokens = !hasExplicitMaxTokens && api is "openai-completions" or "openai-responses" && !Has(compat, "supportsMaxOutputTokens");
+        if (defaultedMaxTokens)
+        {
+            compat ??= new JsonObject();
+            compat["supportsMaxOutputTokens"] = false;
+        }
+        if (compat is not null) model["compat"] = compat;
+        return RegistryModel.FromJson(model, defaultedMaxTokens);
     }
 
     /// <summary>Source applyModelsJson: the provider's base models with baseUrl/compat overrides, then custom models upserted by chat id.</summary>
