@@ -46,6 +46,7 @@ internal static partial class Program
         ("sync160.google-injected-http-handler-and-continuation-switch", Sync160GoogleInjectedHandler),
         ("sync160.completions-developer-role-default-on-the-route-and-simple-paths", Sync160DeveloperRoleRoutes),
         ("sync160.max-tokens-above-one-million-builds-on-every-request-path", Sync160LargeMaxTokens),
+        ("sync160.completions-supports-max-output-tokens-compat-omits-cap", Sync160CompletionsSupportsMaxOutputTokens),
     ];
 
     // ---------------------------------------------------------------- retry.ts
@@ -560,6 +561,72 @@ internal static partial class Program
             catch (AnthropicMessagesKeyAuthRequestException error) when (error.Failure == AnthropicMessagesKeyAuthRequestFailure.ResourceLimit) { }
         try { _ = new ResponsesKeyAuthRequestFactory(new("https://bounded.invalid/v1/responses"), responsesModel, new(false), new(MaxOutputTokens: large, MaximumOutputTokens: 1_000_000)); throw new InvalidOperationException("A Responses limit above the bound was admitted."); }
         catch (ResponsesKeyAuthRequestException error) when (error.Failure == ResponsesKeyAuthRequestFailure.ResourceLimit) { }
+    }
+
+    private static async Task Sync160CompletionsSupportsMaxOutputTokens()
+    {
+        const string baseUrl = "http://127.0.0.1:8080/v1";
+        var model = new ModelDescriptor("local-uncapped", "openai-completions", "local");
+
+        // Direct option without model metadata omits the token cap.
+        var direct = new CompletionsKeyAuthRequestFactory(new(baseUrl + "/chat/completions"), model, null, new CompletionsKeyAuthRequestOptions(MaxTokens: 4096) { SupportsMaxOutputTokens = false });
+        using (var http = direct.Create(new(model, [Ask], 1), Key))
+        using (var body = JsonDocument.Parse(await http.Content!.ReadAsStringAsync()))
+        {
+            Check(!body.RootElement.TryGetProperty("max_completion_tokens", out _), "SupportsMaxOutputTokens=false still sent max_completion_tokens.");
+            Check(!body.RootElement.TryGetProperty("max_tokens", out _), "SupportsMaxOutputTokens=false still sent max_tokens.");
+        }
+
+        // Model compat supportsMaxOutputTokens=false omits both max_completion_tokens and max_tokens across key factory, catalog route (regular + summary), and Simple factory.
+        foreach (var compat in new[] { """{"supportsMaxOutputTokens":false}""", """{"supportsMaxOutputTokens":false,"maxTokensField":"max_tokens"}""" })
+        {
+            var row = JsonData.Parse(Sync160CompletionsRow("local", "local-uncapped", baseUrl, compat, contextWindow: 131072, maxTokens: 16384));
+            var factory = new CompletionsKeyAuthRequestFactory(new(baseUrl + "/chat/completions"), model, null, new CompletionsKeyAuthRequestOptions(MaxTokens: 4096) { ModelMetadata = row });
+            using (var http = factory.Create(new(model, [Ask], 1), Key))
+            using (var body = JsonDocument.Parse(await http.Content!.ReadAsStringAsync()))
+            {
+                Check(!body.RootElement.TryGetProperty("max_completion_tokens", out _), "compat.supportsMaxOutputTokens=false still sent max_completion_tokens: " + body.RootElement);
+                Check(!body.RootElement.TryGetProperty("max_tokens", out _), "compat.supportsMaxOutputTokens=false still sent max_tokens: " + body.RootElement);
+            }
+
+            foreach (var thinkingProfile in new[] { true, false })
+            {
+                string? sent = null;
+                using var handler = new Handler(async request => { sent = await request.Content!.ReadAsStringAsync(); return Sync160Completion(); });
+                using var route = NativeProviderFactory.CreateCatalogCompletions(model, baseUrl, Key, new(Reasoning: true), new(MaxTokens: 4096), row, handler, thinkingProfile);
+                var result = await new ChatClient(route).CompleteAsync(new ChatRequest(model, [Ask], 1)).WaitAsync(Deadline);
+                Check(result.Message.StopReason == StopReason.Stop, "Catalog completions route failed: " + PiWireJson.WriteMessage(result.Message));
+                var node = JsonNode.Parse(sent!)!.AsObject();
+                Check(!node.ContainsKey("max_completion_tokens") && !node.ContainsKey("max_tokens"), "Catalog completions route sent a token cap when compat.supportsMaxOutputTokens=false: " + sent);
+            }
+
+            string? simpleSent = null;
+            using (var handler = new Handler(async request => { simpleSent = await request.Content!.ReadAsStringAsync(); return Sync160Completion(); }))
+            using (var client = new HttpClient(handler))
+            {
+                var simple = new CompletionsSimpleRequestFactory(client, new(baseUrl + "/chat/completions"), model, new CompletionsSimpleOptions(row) { ApiKey = Key });
+                StreamTerminalEvent? terminal = null;
+                await foreach (var frame in simple.StreamAsync(new(model, [Ask], 1))) if (frame is StreamTerminalEvent done) terminal = done;
+                Check(terminal is StreamDone, "Simple completions failed: " + PiWireJson.WriteMessage(terminal!.Message));
+                var node = JsonNode.Parse(simpleSent!)!.AsObject();
+                Check(!node.ContainsKey("max_completion_tokens") && !node.ContainsKey("max_tokens"), "Simple completions sent a token cap when compat.supportsMaxOutputTokens=false: " + simpleSent);
+            }
+        }
+
+        // Explicit compat.supportsMaxOutputTokens=true keeps the cap on the wire.
+        var cappedRow = JsonData.Parse(Sync160CompletionsRow("local", "local-uncapped", baseUrl, """{"supportsMaxOutputTokens":true}""", contextWindow: 131072, maxTokens: 16384));
+        using (var http = new CompletionsKeyAuthRequestFactory(new(baseUrl + "/chat/completions"), model, null, new CompletionsKeyAuthRequestOptions(MaxTokens: 4096) { ModelMetadata = cappedRow }).Create(new(model, [Ask], 1), Key))
+        using (var body = JsonDocument.Parse(await http.Content!.ReadAsStringAsync()))
+            Equal(4096, body.RootElement.GetProperty("max_completion_tokens").GetInt32());
+
+        // Non-boolean compat.supportsMaxOutputTokens is rejected.
+        var badRow = JsonData.Parse(Sync160CompletionsRow("local", "local-uncapped", baseUrl, """{"supportsMaxOutputTokens":"no"}""", contextWindow: 131072, maxTokens: 16384));
+        try
+        {
+            _ = new CompletionsKeyAuthRequestFactory(new(baseUrl + "/chat/completions"), model, null, new CompletionsKeyAuthRequestOptions(MaxTokens: 4096) { ModelMetadata = badRow });
+            throw new InvalidOperationException("Non-boolean compat.supportsMaxOutputTokens was admitted.");
+        }
+        catch (CompletionsRequestException error) when (error.Failure == CompletionsRequestFailure.InvalidConfiguration) { }
     }
 
     private static async Task Sync160CompletionsReasoningTokens()
