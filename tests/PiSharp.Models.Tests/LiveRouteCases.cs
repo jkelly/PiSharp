@@ -62,6 +62,7 @@ internal static partial class Program
         ("live.one-model-per-provider-against-fake-http", LiveEveryProvider),
         ("live.provider-api-routes-are-available-before-any-request", LiveUnsupported),
         ("live.models-json-custom-provider-headers-and-auth-header", LiveCustomProvider),
+        ("live.models-json-unset-max-tokens-omits-output-cap", LiveUnsetMaxTokens),
         ("live.models-json-key-and-headers-for-anthropic-azure-and-mistral", LiveConfiguredHeaders),
         ("live.cli-patterns-fallback-thinking-and-ambiguity", LivePatterns),
         ("live.scoped-models-and-settings-defaults", LiveScoped),
@@ -208,6 +209,65 @@ internal static partial class Program
         var missing = Throws<LiveSessionException>(() => refused.Connect(new LiveSessionRuntime(Env(), () => endpoint, ModelsPath: models)), "missing key");
         Equal("MissingLiveApiKey", missing.Code, "missing key code");
         Equal("Failed to resolve API key for provider \"lab\" from environment variable: LAB_KEY", missing.Message, "missing key message");
+    });
+
+    private static Task LiveUnsetMaxTokens() => WithTemp("live-unset-max-tokens", async root =>
+    {
+        var models = Path.Combine(root, "models.json");
+        await File.WriteAllTextAsync(models, """
+            {"providers":{
+              "local":{
+                "baseUrl":"http://127.0.0.1:8124/v1","apiKey":"local-key","api":"openai-completions",
+                "models":[
+                  {"id":"uncapped","reasoning":true,"input":["text"],"contextWindow":187648},
+                  {"id":"explicit-cap","reasoning":false,"input":["text"],"contextWindow":32768,"maxTokens":4096},
+                  {"id":"disabled-cap","reasoning":false,"input":["text"],"contextWindow":32768,"maxTokens":4096,"compat":{"supportsMaxOutputTokens":false}},
+                  {"id":"forced-default","reasoning":false,"input":["text"],"contextWindow":32768,"compat":{"supportsMaxOutputTokens":true}},
+                  {"id":"overridden-cap","reasoning":false,"input":["text"],"contextWindow":32768}
+                ],
+                "modelOverrides":{"overridden-cap":{"maxTokens":2048}}
+              },
+              "local-resp":{
+                "baseUrl":"http://127.0.0.1:8124/v1","apiKey":"local-key","api":"openai-responses",
+                "models":[{"id":"resp-uncapped","reasoning":false,"input":["text"],"contextWindow":128000}]
+              }
+            }}
+            """);
+        var endpoint = new LiveEndpoint(seen => Respond(seen, "m"));
+        var runtime = new LiveSessionRuntime(Env(), () => endpoint, ModelsPath: models);
+
+        async Task<JsonElement> SendBodyAsync(string provider, string id, bool useModelMaximum = true)
+        {
+            var selection = await new SettingsModelSelection(provider, id, null) { UseModelMaximumTokens = useModelMaximum }
+                .ResolveAsync(null, runtime, null, false, CancellationToken.None);
+            using var connection = selection.Connect(runtime);
+            Check(await Drive(connection.CreateTransport(), selection.Model) is StreamDone, $"{provider}/{id} completed");
+            return JsonDocument.Parse(endpoint.Snapshot()[^1].Body!).RootElement.Clone();
+        }
+
+        var uncapped = await SendBodyAsync("local", "uncapped");
+        Check(!uncapped.TryGetProperty("max_completion_tokens", out _) && !uncapped.TryGetProperty("max_tokens", out _),
+            "unset maxTokens omits max_completion_tokens and max_tokens: " + uncapped);
+
+        var uncappedLowBudget = await SendBodyAsync("local", "uncapped", useModelMaximum: false);
+        Check(!uncappedLowBudget.TryGetProperty("max_completion_tokens", out _) && !uncappedLowBudget.TryGetProperty("max_tokens", out _),
+            "unset maxTokens omits output cap even when useModelMaximum is false: " + uncappedLowBudget);
+
+        var explicitCap = await SendBodyAsync("local", "explicit-cap");
+        Equal(4096, explicitCap.GetProperty("max_completion_tokens").GetInt32(), "explicit maxTokens still sends cap");
+
+        var disabledCap = await SendBodyAsync("local", "disabled-cap");
+        Check(!disabledCap.TryGetProperty("max_completion_tokens", out _) && !disabledCap.TryGetProperty("max_tokens", out _),
+            "compat.supportsMaxOutputTokens: false omits cap even when maxTokens is set: " + disabledCap);
+
+        var forcedDefault = await SendBodyAsync("local", "forced-default");
+        Equal(16384, forcedDefault.GetProperty("max_completion_tokens").GetInt32(), "compat.supportsMaxOutputTokens: true keeps default 16384");
+
+        var overriddenCap = await SendBodyAsync("local", "overridden-cap");
+        Equal(2048, overriddenCap.GetProperty("max_completion_tokens").GetInt32(), "modelOverrides maxTokens re-enables output cap");
+
+        var respUncapped = await SendBodyAsync("local-resp", "resp-uncapped");
+        Check(!respUncapped.TryGetProperty("max_output_tokens", out _), "unset maxTokens on openai-responses omits max_output_tokens: " + respUncapped);
     });
 
     private static async Task LivePatterns()

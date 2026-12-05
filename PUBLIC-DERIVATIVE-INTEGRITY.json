@@ -6523,8 +6523,8 @@
       "originalSha256": "842f9fec74a14796fc22c66524e3ecf97f2a568216189c7a99a424d01c58e7ea"
     },
     {
-      "currentSha256": "b4ee97177fbc20c805471aec5bba40eea44c378026b56821936a352143bc5091",
-      "currentBytes": 61766,
+      "currentSha256": "887c830b98aa1a43b365d185fa20db597335b0301f6ef4c920a6a2b406c06ed9",
+      "currentBytes": 62233,
       "originalBytes": 54271,
       "path": "src/PiSharp.AI/Protocols/OpenAICompletions/CompletionsKeyAuthRequestFactory.cs",
       "originalSha256": "afd7554db4b7ce515f0376eb575892b71702cdff3a72339c1c5d248542ac2bc5"

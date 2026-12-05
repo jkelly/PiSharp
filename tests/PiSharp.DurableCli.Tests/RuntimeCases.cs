@@ -293,7 +293,7 @@ internal static partial class Program
         {
             await using var agent = new TestAgent("models", models: """
                 {"providers":{"lab":{"baseUrl":"http://127.0.0.1:8123/v1","apiKey":"${LAB_KEY}","api":"openai-completions","authHeader":true,"headers":{"X-Team":"red"},
-                  "models":[{"id":"lab-coder","reasoning":false,"input":["text"],"contextWindow":32768,"maxTokens":4096}]}}}
+                  "models":[{"id":"lab-coder","reasoning":false,"input":["text"],"contextWindow":32768,"maxTokens":4096},{"id":"lab-uncapped","reasoning":false,"input":["text"],"contextWindow":128000}]}}}
                 """);
             // auth.json's stored key owns openai.
             File.WriteAllText(Path.Combine(agent.AgentDir, "auth.json"), """{"openai":{"type":"api_key","key":"sk-stored-openai"}}""");
@@ -301,6 +301,7 @@ internal static partial class Program
             var runtime = agent.Runtime(() => endpoint, TestAgent.Env(("LAB_KEY", "lab-secret")));
             await using var models = await DurableModels.CreateAsync(runtime);
             var lab = models.GetModel("lab", "lab-coder")!;
+            var uncapped = models.GetModel("lab", "lab-uncapped")!;
             Equal("lab-coder", lab.Name, "models.json name defaults to the id");
             Check(models.GetAvailableSnapshot().Any(model => model.Provider == "lab") && models.GetAvailableSnapshot().Any(model => model.Provider == "openai"),
                 "available: models.json and stored auth");
@@ -312,6 +313,17 @@ internal static partial class Program
             Equal("http://127.0.0.1:8123/v1/chat/completions", seen.Url, "custom base URL");
             Equal("Bearer lab-secret", seen.Headers["Authorization"], "models.json key from the environment");
             Equal("red", seen.Headers["X-Team"], "models.json header");
+            // A custom model without maxTokens omits max_completion_tokens / max_tokens on both regular and summary requests.
+            answer = await models.CompleteSimpleAsync(uncapped, messages, null, CancellationToken.None);
+            Equal(StopReason.Stop, answer.StopReason, "uncapped answered");
+            using (var body = System.Text.Json.JsonDocument.Parse(endpoint.Snapshot()[^1].Body!))
+                Check(!body.RootElement.TryGetProperty("max_completion_tokens", out _) && !body.RootElement.TryGetProperty("max_tokens", out _),
+                    "uncapped main request omits max tokens: " + body.RootElement);
+            answer = await models.CompleteSimpleAsync(uncapped, messages, new DurableStreamOptions { MaxTokens = 1000, CacheRetention = "none" }, CancellationToken.None);
+            Equal(StopReason.Stop, answer.StopReason, "uncapped summary answered");
+            using (var body = System.Text.Json.JsonDocument.Parse(endpoint.Snapshot()[^1].Body!))
+                Check(!body.RootElement.TryGetProperty("max_completion_tokens", out _) && !body.RootElement.TryGetProperty("max_tokens", out _),
+                    "uncapped summary request omits max tokens: " + body.RootElement);
             var openai = models.GetModel("openai", models.GetAvailableSnapshot().First(model => model.Provider == "openai").Id)!;
             answer = await models.CompleteSimpleAsync(openai, messages, new DurableStreamOptions { SessionId = "s1" }, CancellationToken.None);
             Equal(StopReason.Stop, answer.StopReason, "openai answered: " + answer.ExtraProperties);
