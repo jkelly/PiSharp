@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.0.5] - 2026-12-05
+
+Omits `max_completion_tokens` / `max_tokens` / `max_output_tokens` on custom `models.json` OpenAI models when `maxTokens` is unset and honors `compat.supportsMaxOutputTokens` on `openai-completions` ([#89](https://github.com/jkelly/PiSharp/pull/89)).
+
+- Added `compat.supportsMaxOutputTokens` support to `CompletionsKeyAuthRequestOptions` and `CompletionsKeyAuthRequestFactory` so setting `compat.supportsMaxOutputTokens: false` omits `max_completion_tokens` / `max_tokens` across regular, compaction summary, and Simple `openai-completions` requests.
+- Automatically synthesized `compat.supportsMaxOutputTokens = false` for custom `models.json` `openai-completions` and `openai-responses` entries that omit `maxTokens` (while retaining the `16384` metadata default for catalog and compaction calculations).
+- Preserved explicit output limits when `maxTokens` is configured directly or via `modelOverrides`, when `compat.supportsMaxOutputTokens: true` is specified, and for built-in catalog models and `anthropic-messages`.
+
 ## [1.7.0.4] - 2026-12-04
 
 Fixes `openai-completions` turns terminating mid-stream past 4,096 streamed chunks and preserves transport retry classification across compaction summarization calls ([#86](https://github.com/jkelly/PiSharp/pull/86)).
