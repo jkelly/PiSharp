@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
   "product": "PiSharp",
-  "version": "1.7.0.2",
-  "proposedReleaseTag": "v1.7.0.2",
+  "version": "1.7.0.5",
+  "proposedReleaseTag": "v1.7.0.5",
   "upstream": {
     "repository": "https://github.com/earendil-works/pi",
     "tag": "v1.7.0",
     "commit": "fb0fe823539f6d04850f6e34748c01f01f212e1f"
   },
   "versionMeaning": "Upstream porting baseline, not a claim of complete behavioral parity.",
-  "productAndPackageVersion": "1.7.0.2",
+  "productAndPackageVersion": "1.7.0.5",
   "assemblyIdentityPolicy": {
-    "defaultSdkDerivedVersion": "1.7.0.2",
+    "defaultSdkDerivedVersion": "1.7.0.5",
     "fixedSupervisorAssembly": "PiSharp.ExtensionHost",
     "fixedSupervisorAssemblyVersion": "1.0.0.0",
     "fixedSupervisorReason": "Retain the exact existing approved system-import identity; no loader guard is relaxed."
@@ -21,7 +21,7 @@
     "versionSpecificPackageConsumptionQualified": false,
     "fullProviderParity": false,
     "completeNativeGateReady": true,
-    "status": "Released 2026-11-30 from source d5f83427c6907e61d959d7a8138400bd8a951ac7 (PRs #79 and #81). The tagged release workflow passed with all gates (run 46492217669, attempt 3: 39 jobs succeeded, 3 skipped). Attempt 1 stopped before publication on a macOS Chord timing test (terminal.160.scope-variant-follows-rebind) that passes on rerun; attempt 2 pushed 18 packages before the PiSharp.Cli upload hit the 300-second push timeout; attempt 3 pushed the remaining 13 with --skip-duplicate and created the GitHub release. GitHub published 31 package assets and the experimental PiSharp.Desktop-win-x64-1.7.0.2.zip; all 31 packages are on NuGet. No separate post-publication consumer verification was run. Explicit platform and provider limitations remain; no complete upstream, provider or all-platform parity is claimed."
+    "status": "Released 2026-12-05 from source 9d36f3da0513b2992b5753cf714dbe916963d4df (PRs #89 and #90). The tagged release workflow passed on attempt 1 with all gates (run 47555970178: 39 jobs succeeded). GitHub published 31 package assets and the experimental PiSharp.Desktop-win-x64-1.7.0.5.zip; all 31 packages are on NuGet. No separate post-publication consumer verification was run. Explicit platform and provider limitations remain; no complete upstream, provider or all-platform parity is claimed."
   },
   "releaseCandidate": {
     "branch": "main",
@@ -55,20 +55,20 @@
       "PiSharp.Env.Daemon (separate NativeAOT artifact)",
       "PiSharp.Evals (repository tool)"
     ],
-    "notes": "docs/release-notes/1.7.0.2.md",
-    "changelog": "website/src/content/changelog/1.7.0.2.md",
+    "notes": "docs/release-notes/1.7.0.5.md",
+    "changelog": "website/src/content/changelog/1.7.0.5.md",
     "reviewedUpstreamThrough": "fb0fe823539f6d04850f6e34748c01f01f212e1f"
   },
   "publication": {
     "tagCreated": true,
     "binaryReleasePublished": true,
     "nugetPackagesPublished": true,
-    "publishedOn": "2026-11-30",
-    "publishedAt": "2026-11-30T20:01:28Z",
-    "tagCommit": "d5f83427c6907e61d959d7a8138400bd8a951ac7",
-    "releaseRun": "46492217669",
-    "desktopAsset": "PiSharp.Desktop-win-x64-1.7.0.2.zip",
-    "evidence": "docs/release-notes/1.7.0.2.md"
+    "publishedOn": "2026-12-05",
+    "publishedAt": "2026-12-05T19:25:12Z",
+    "tagCommit": "9d36f3da0513b2992b5753cf714dbe916963d4df",
+    "releaseRun": "47555970178",
+    "desktopAsset": "PiSharp.Desktop-win-x64-1.7.0.5.zip",
+    "evidence": "docs/release-notes/1.7.0.5.md"
   },
   "previousReleases": [
     {
@@ -858,6 +858,51 @@
       "publishedOn": "2026-11-29",
       "tagCommit": "045c5375581be512e32af2e625472631e1d6cc1f",
       "releaseRun": "46205607764"
+    },
+    {
+      "version": "1.7.0.2",
+      "tag": "v1.7.0.2",
+      "upstreamTag": "v1.7.0",
+      "upstreamCommit": "fb0fe823539f6d04850f6e34748c01f01f212e1f",
+      "tagCreated": true,
+      "githubReleasePublished": true,
+      "nugetPackagesPublished": true,
+      "publishedOn": "2026-11-30",
+      "publishedAt": "2026-11-30T20:01:28Z",
+      "tagCommit": "d5f83427c6907e61d959d7a8138400bd8a951ac7",
+      "releaseRun": "46492217669",
+      "desktopAsset": "PiSharp.Desktop-win-x64-1.7.0.2.zip",
+      "evidence": "docs/release-notes/1.7.0.2.md"
+    },
+    {
+      "version": "1.7.0.3",
+      "tag": "v1.7.0.3",
+      "upstreamTag": "v1.7.0",
+      "upstreamCommit": "fb0fe823539f6d04850f6e34748c01f01f212e1f",
+      "tagCreated": true,
+      "githubReleasePublished": true,
+      "nugetPackagesPublished": true,
+      "publishedOn": "2026-12-04",
+      "publishedAt": "2026-12-04T17:42:02Z",
+      "tagCommit": "e668c87fd6c684adb9bf576dbb85f58656cdf268",
+      "releaseRun": "47378510955",
+      "desktopAsset": "PiSharp.Desktop-win-x64-1.7.0.3.zip",
+      "evidence": "docs/release-notes/1.7.0.3.md"
+    },
+    {
+      "version": "1.7.0.4",
+      "tag": "v1.7.0.4",
+      "upstreamTag": "v1.7.0",
+      "upstreamCommit": "fb0fe823539f6d04850f6e34748c01f01f212e1f",
+      "tagCreated": true,
+      "githubReleasePublished": true,
+      "nugetPackagesPublished": true,
+      "publishedOn": "2026-12-05",
+      "publishedAt": "2026-12-05T01:48:11Z",
+      "tagCommit": "11147f93a03242924ac054f92af883c50beaa7e0",
+      "releaseRun": "47459070573",
+      "desktopAsset": "PiSharp.Desktop-win-x64-1.7.0.4.zip",
+      "evidence": "docs/release-notes/1.7.0.4.md"
     }
   ],
   "historicalArtifacts": "Earlier private versions and their qualification receipts retain their original identities; no artifact is renamed or relabeled."

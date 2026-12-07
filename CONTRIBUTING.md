@@ -1,6 +1,6 @@
 # Contributing to PiSharp
 
-This checkout targets Pi and Pi Durable 1.7.0. PiSharp 1.7.0.2, the published package, tracks the same release. Use the source lock when checking a port and the public release record when documenting a NuGet install. [Source lock](compatibility/target.lock.json) · [Release record](compatibility/public-release.json) · [1.7.0 compatibility notes](docs/decisions/0018-pi-1.7.0-sync.md)
+This checkout targets Pi and Pi Durable 1.7.0. PiSharp 1.7.0.5, the published package, tracks the same release. Use the source lock when checking a port and the public release record when documenting a NuGet install. [Source lock](compatibility/target.lock.json) · [Release record](compatibility/public-release.json) · [1.7.0 compatibility notes](docs/decisions/0018-pi-1.7.0-sync.md)
 
 The contributor guides cover [building](https://pisharp.ai/docs/contribute/build/), [testing](https://pisharp.ai/docs/contribute/testing/) and [porting](https://pisharp.ai/docs/contribute/porting/).
 

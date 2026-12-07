@@ -40,7 +40,19 @@ Releases are prepared on a `release/<version>` branch, such as `release/1.5.0`, 
 
 A separate commit then re-seals the derivative integrity table, because `Directory.Build.props`, `README.md`, `THIRD-PARTY-NOTICES.md` and other files above are pinned there. See [Derivative integrity pins](/docs/contribute/porting/#derivative-integrity-pins).
 
-### Published release 1.7.0.2
+### Published release 1.7.0.5
+
+The 1.7.0.5 patch adds `compat.supportsMaxOutputTokens` support to `openai-completions` and stops sending output token caps on custom `models.json` OpenAI models when `maxTokens` is unset, on the Pi and Pi Durable 1.7.0 baseline. The tagged workflow passed on attempt 1 from commit `9d36f3da0513b2992b5753cf714dbe916963d4df` with all gates and published the 31 NuGet packages and `PiSharp.Desktop-win-x64-1.7.0.5.zip`. [Release and assets](https://github.com/jkelly/PiSharp/releases/tag/v1.7.0.5) · [Tagged workflow](https://github.com/jkelly/PiSharp/actions/runs/47555970178)
+
+### Earlier release: 1.7.0.4
+
+The 1.7.0.4 patch raises `OpenAICompletionsWireOptions` stream chunk defaults and preserves transport retry classification across durable and classic compaction summaries. The tagged workflow passed on attempt 1 from commit `11147f93a03242924ac054f92af883c50beaa7e0` with all gates and published the 31 NuGet packages and `PiSharp.Desktop-win-x64-1.7.0.4.zip`. [Release and assets](https://github.com/jkelly/PiSharp/releases/tag/v1.7.0.4) · [Tagged workflow](https://github.com/jkelly/PiSharp/actions/runs/47459070573)
+
+### Earlier release: 1.7.0.3
+
+The 1.7.0.3 patch fixes unsupported thinking-level crashes on custom `openai-completions` models and records `RpcHostFailed`/`CleanupFailed` crashes for `/bug`. The tagged workflow passed on attempt 2 from commit `e668c87fd6c684adb9bf576dbb85f58656cdf268` with all gates and published the 31 NuGet packages and `PiSharp.Desktop-win-x64-1.7.0.3.zip`. [Release and assets](https://github.com/jkelly/PiSharp/releases/tag/v1.7.0.3) · [Tagged workflow](https://github.com/jkelly/PiSharp/actions/runs/47378510955)
+
+### Earlier release: 1.7.0.2
 
 The 1.7.0.2 patch adds the experimental PiSharp Desktop app and `pisharp durable tasks`, on the same Pi and Pi Durable 1.7.0 baseline. It is the first release whose GitHub release carries `PiSharp.Desktop-win-x64-1.7.0.2.zip` next to the 31 packages. The tagged workflow published from commit `d5f83427c6907e61d959d7a8138400bd8a951ac7` with all gates. It took three attempts: a macOS Chord timing test failed once and passed on rerun, then the `PiSharp.Cli` upload hit the 300-second `dotnet nuget push` timeout after 18 packages, and the third attempt pushed the remaining 13 with `--skip-duplicate`. [Release and assets](https://github.com/jkelly/PiSharp/releases/tag/v1.7.0.2) · [Tagged workflow](https://github.com/jkelly/PiSharp/actions/runs/46492217669)
 
