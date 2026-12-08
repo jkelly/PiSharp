@@ -85,7 +85,39 @@ internal static class DeskContext
             if (Strings(found["scriptTools"]) is { } scripts) text.AppendLine("Script tools: " + List(scripts));
         }
 
-        text.Append("To see or change the app itself (its projects, threads, Agent Tasks and MCP servers), use the desk_* tools; to look up how ")
+        if (desk.LocalLlama.Document.Models.Count > 0)
+        {
+            try
+            {
+                var snap = await desk.LocalLlama.SnapshotAsync(cancellationToken).WaitAsync(TimeSpan.FromMilliseconds(500), cancellationToken).ConfigureAwait(false);
+                if (snap.Gpu.Devices.Count > 0)
+                {
+                    var gpus = string.Join(", ", snap.Gpu.Devices.Select(d => $"{d.Name} ({d.TotalMiB / 1024.0:0.#} GB)"));
+                    text.AppendLine(CultureInfo.InvariantCulture, $"GPUs: {gpus}");
+                }
+                var models = string.Join(", ", snap.Models.Select(m => $"{m.Config.Id} [{m.Runtime.State}]"));
+                text.AppendLine(CultureInfo.InvariantCulture, $"Local GGUF models (provider local-llama): {models}");
+            }
+            catch (Exception error) when (error is not OutOfMemoryException and not OperationCanceledException)
+            {
+                // Best effort: omit if GPU probe timed out.
+            }
+        }
+
+        if (desk.Network.Document.Peers.Count > 0)
+        {
+            var peerText = string.Join(", ", desk.Network.Document.Peers.Select(p =>
+            {
+                var st = desk.Network.StatusOf(p.Id);
+                var state = st.Online ? "online" : "offline";
+                return st.GpuTotalMiB > 0
+                    ? $"{p.Name} ({p.Slug}, {state}, {st.GpuTotalMiB / 1024.0:0.#} GB GPU)"
+                    : $"{p.Name} ({p.Slug}, {state})";
+            }));
+            text.AppendLine(CultureInfo.InvariantCulture, $"Network peers (use peer_* tools): {peerText}");
+        }
+
+        text.Append("To see or change the app itself (its projects, threads, Agent Tasks and MCP servers), use the desk_* tools; to check live GPU VRAM or load/unload local GGUF models, use desk_gpu_status, desk_llama_list_models, desk_llama_load_model and desk_llama_unload_model; to look up how ")
             .Append("PiSharp Desktop works, use search_app_docs. The desk_* tools that change the app always ask the user first.");
         return text.ToString();
     }

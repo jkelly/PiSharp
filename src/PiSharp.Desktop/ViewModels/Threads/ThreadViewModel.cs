@@ -34,7 +34,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
         Thread = thread;
         Project = project;
         Composer = new ComposerViewModel(this, catalog, thread);
-        RightPanel = new RightPanelViewModel(thread.WorktreePath ?? thread.Cwd ?? project?.Path ?? "", thread.WorktreePath is null ? null : thread.BaseBranch);
+        RightPanel = new RightPanelViewModel(thread.WorktreePath ?? thread.Cwd ?? project?.Path ?? "",
+            thread.WorktreePath is null ? null : thread.BaseBranch,
+            services.Host.IsRemote, services.Host.ActiveHostName);
         Tools = new ThreadToolsViewModel(services, thread.SessionId, thread.ProjectId);
     }
 
@@ -381,22 +383,49 @@ public sealed partial class ComposerViewModel : ObservableObject
     {
         this.thread = thread;
         Picker.Load(catalog, record.Model);
-        Picker.Changed += selected => _ = thread.ConfigureAsync(new JsonObject
+        thinkingChoices = Choices.ThinkingFor(Picker.Model);
+        thinking = Choices.ClampThinking("medium", thinkingChoices);
+        Picker.PropertyChanged += (_, e) =>
         {
-            ["model"] = new JsonObject { ["provider"] = selected.Provider, ["modelId"] = selected.ModelId },
-        });
+            if (e.PropertyName == nameof(ModelPicker.Model))
+                ThinkingChoices = Choices.ThinkingFor(Picker.Model);
+        };
+        Picker.Changed += selected =>
+        {
+            var next = Choices.ThinkingFor(Picker.Model);
+            ThinkingChoices = next;
+            var patch = new JsonObject
+            {
+                ["model"] = new JsonObject { ["provider"] = selected.Provider, ["modelId"] = selected.ModelId },
+            };
+            if (!next.Any(c => string.Equals(c.Value, Thinking.Value, StringComparison.Ordinal)))
+            {
+                var clamped = Choices.ClampThinking(Thinking.Value, next);
+                Quietly(() => Thinking = clamped);
+                patch["thinkingLevel"] = clamped.Value;
+            }
+            _ = thread.ConfigureAsync(patch);
+        };
         access = Choices.AccessOf(record.AccessMode);
     }
 
     public ModelPicker Picker { get; } = new();
-    public IReadOnlyList<Choice> ThinkingChoices => Choices.Thinking;
+
+    /// <summary>Updates the model picker when accounts or custom providers change, preserving the thread's current model.</summary>
+    public void RefreshCatalog(DeskModelCatalog catalog)
+    {
+        Picker.Reload(catalog);
+        ThinkingChoices = Choices.ThinkingFor(Picker.Model);
+    }
+
+    [ObservableProperty] private IReadOnlyList<Choice> thinkingChoices;
     public IReadOnlyList<Choice> AccessChoices => Choices.Access;
     public ObservableCollection<string> Attachments { get; } = [];
     public ObservableCollection<QueuedMessage> Queue { get; } = [];
 
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(SendCommand))] private string text = "";
     [ObservableProperty] private bool isRunning;
-    [ObservableProperty] private Choice thinking = Choices.ThinkingOf("medium");
+    [ObservableProperty] private Choice thinking;
     [ObservableProperty] private Choice access;
     [ObservableProperty] private bool planMode;
     [ObservableProperty] private bool isModelMenuOpen;
@@ -405,12 +434,12 @@ public sealed partial class ComposerViewModel : ObservableObject
     [ObservableProperty] private string contextText = "";
     [ObservableProperty] private bool sending;
 
-    public string ThinkingLabel => "Thinking: " + Thinking.Label.ToLowerInvariant();
+    public string ThinkingLabel => "Thinking: " + (Thinking?.Label ?? "Medium").ToLowerInvariant();
 
     partial void OnThinkingChanged(Choice value)
     {
         OnPropertyChanged(nameof(ThinkingLabel));
-        if (!quiet) _ = thread.ConfigureAsync(new JsonObject { ["thinkingLevel"] = value.Value });
+        if (!quiet && value is not null) _ = thread.ConfigureAsync(new JsonObject { ["thinkingLevel"] = value.Value });
     }
 
     partial void OnAccessChanged(Choice value)

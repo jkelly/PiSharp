@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Text.Json.Nodes;
 using PiSharp.Desktop.Services;
+using PiSharp.Desktop.ViewModels;
 using PiSharp.Desktop.ViewModels.Threads;
 using PiSharp.Durable.Client;
 
@@ -314,6 +315,97 @@ internal static partial class Program
             var calls = host.Calls;
             Equal("DELETE /v1/sessions/s-1/agents/1/inbox/31", calls[0].Method + " " + calls[0].Path, "removing a queued message");
             Equal("POST /v1/sessions/s-1/agents/1/abort", calls[1].Method + " " + calls[1].Path, "stop");
+        }),
+
+        Case("thread.thinking-levels-follow-selected-model-and-clamp", async () =>
+        {
+            Equal("off,minimal,low,medium,high,xhigh,max", string.Join(",", Choices.Thinking.Select(c => c.Value)), "all 7 canonical thinking levels");
+            Equal("Off,Minimal,Low,Medium,High,Extra high,Max", string.Join(",", Choices.Thinking.Select(c => c.Label)), "all 7 thinking labels");
+            Equal("medium", Choices.ThinkingOf(null).Value, "default thinking is medium");
+            Equal("xhigh", Choices.ThinkingOf("xhigh").Value, "recognizes xhigh");
+            Equal("max", Choices.ThinkingOf("max").Value, "recognizes max");
+            Equal("minimal", Choices.ThinkingOf("minimal").Value, "recognizes minimal");
+
+            var opus = new DeskModel { Id = "claude-opus-5-5", Name = "Claude Opus 5.5", Reasoning = true, ThinkingLevels = ["low", "medium", "high", "xhigh", "max"] };
+            var gpt54 = new DeskModel { Id = "gpt-5.4", Name = "GPT-5.4", Reasoning = true, ThinkingLevels = ["off", "low", "medium", "high", "xhigh"] };
+            var gemma = new DeskModel { Id = "gemma-4", Name = "Gemma 4", Reasoning = true, ThinkingLevels = ["minimal", "high"] };
+            var plain = new DeskModel { Id = "gpt-4o", Name = "GPT-4o", Reasoning = false, ThinkingLevels = ["off"] };
+            var legacy = new DeskModel { Id = "old-host", Name = "Old Host", Reasoning = true, ThinkingLevels = null };
+
+            Equal("low,medium,high,xhigh,max", string.Join(",", Choices.ThinkingFor(opus).Select(c => c.Value)), "opus levels");
+            Equal("off,low,medium,high,xhigh", string.Join(",", Choices.ThinkingFor(gpt54).Select(c => c.Value)), "gpt-5.4 levels");
+            Equal("minimal,high", string.Join(",", Choices.ThinkingFor(gemma).Select(c => c.Value)), "gemma-4 levels");
+            Equal("off", string.Join(",", Choices.ThinkingFor(plain).Select(c => c.Value)), "non-reasoning levels");
+            Equal("off,minimal,low,medium,high,xhigh,max", string.Join(",", Choices.ThinkingFor(legacy).Select(c => c.Value)), "legacy host fallback");
+
+            var catalog = new DeskModelCatalog
+            {
+                Providers =
+                [
+                    new DeskProvider { Id = "anthropic", Name = "Anthropic", Connected = true, Models = [opus] },
+                    new DeskProvider { Id = "openai", Name = "OpenAI", Connected = true, Models = [gpt54, plain] },
+                    new DeskProvider { Id = "google", Name = "Google", Connected = true, Models = [gemma] },
+                ],
+                Default = new ModelRef("anthropic", "claude-opus-5-5"),
+            };
+
+            await using var host = await FakeHost.StartAsync();
+            var services = await host.ServicesAsync();
+            var threadRecord = new DeskThread { SessionId = Session, AgentId = 1, ProjectId = "p1", Name = "Effort", Cwd = @"C:\repo", Model = new ModelRef("anthropic", "claude-opus-5-5") };
+            var thread = new ThreadViewModel(services, threadRecord, null, catalog);
+            Equal("low,medium,high,xhigh,max", string.Join(",", thread.Composer.ThinkingChoices.Select(c => c.Value)), "composer loads opus levels");
+
+            // Agent SSE reports "max": composer reflects it without patching.
+            var snap = Snapshot([User(1, "Hi")]);
+            snap["snapshot"]!["agent"]!["thinkingLevel"] = "max";
+            thread.ApplyFrame(snap);
+            Equal("max", thread.Composer.Thinking.Value, "composer reads max from agent state");
+            Equal("Thinking: max", thread.Composer.ThinkingLabel, "chip label");
+            Equal(0, host.Calls.Count, "snapshot update does not send PATCH");
+
+            // Picking xhigh patches thinkingLevel.
+            thread.Composer.PickThinkingCommand.Execute(Choices.ThinkingOf("xhigh"));
+            await WaitUntilAsync(() => Task.FromResult(host.Calls.Count == 1), "xhigh patch sent", TimeSpan.FromSeconds(5));
+            Equal("xhigh", host.Calls[0].Body?["thinkingLevel"]?.GetValue<string>(), "patched xhigh");
+
+            // Pick max, then switch to GPT-5.4 (supports up to xhigh) -> clamps to xhigh in one atomic PATCH.
+            thread.Composer.PickThinkingCommand.Execute(Choices.ThinkingOf("max"));
+            await WaitUntilAsync(() => Task.FromResult(host.Calls.Count == 2), "max patch sent", TimeSpan.FromSeconds(5));
+            thread.Composer.Picker.Pick(catalog.Providers[1], gpt54);
+            await WaitUntilAsync(() => Task.FromResult(host.Calls.Count == 3), "model switch patch sent", TimeSpan.FromSeconds(5));
+            Equal("off,low,medium,high,xhigh", string.Join(",", thread.Composer.ThinkingChoices.Select(c => c.Value)), "composer updated to gpt-5.4 levels");
+            Equal("xhigh", thread.Composer.Thinking.Value, "max clamped to xhigh on gpt-5.4");
+            Equal("gpt-5.4", host.Calls[2].Body?["model"]?["modelId"]?.GetValue<string>(), "patched model");
+            Equal("xhigh", host.Calls[2].Body?["thinkingLevel"]?.GetValue<string>(), "patched clamped thinkingLevel alongside model");
+
+            // Switch to non-reasoning model -> clamps to off.
+            thread.Composer.Picker.Pick(catalog.Providers[1], plain);
+            await WaitUntilAsync(() => Task.FromResult(host.Calls.Count == 4), "plain model switch patch sent", TimeSpan.FromSeconds(5));
+            Equal("off", string.Join(",", thread.Composer.ThinkingChoices.Select(c => c.Value)), "plain model only offers off");
+            Equal("off", thread.Composer.Thinking.Value, "clamped to off");
+            Equal("off", host.Calls[3].Body?["thinkingLevel"]?.GetValue<string>(), "patched off");
+
+            // NewThreadViewModel remembers preferred max across model switches.
+            services.Preferences.DefaultProvider = "anthropic";
+            services.Preferences.DefaultModel = "claude-opus-5-5";
+            services.Preferences.DefaultThinking = "max";
+            var dialog = new NewThreadViewModel(services, [new DeskProject { Id = "p1", Name = "Repo", Path = @"C:\repo" }], catalog, null, _ => { });
+            Equal("low,medium,high,xhigh,max", string.Join(",", dialog.ThinkingChoices.Select(c => c.Value)), "new thread dialog opus levels");
+            Equal("max", dialog.Thinking.Value, "new thread dialog starts at max");
+            dialog.Picker.Pick(catalog.Providers[1], plain);
+            Equal("off", dialog.Thinking.Value, "new thread dialog clamps to off on plain model");
+            dialog.Picker.Pick(catalog.Providers[0], opus);
+            Equal("max", dialog.Thinking.Value, "new thread dialog restores preferred max on opus");
+            Equal("max", dialog.Request().ThinkingLevel, "request sends max");
+
+            // SettingsViewModel dynamically tracks DefaultPicker.Model levels.
+            var settings = new SettingsViewModel(services, catalog, _ => { });
+            Equal("low,medium,high,xhigh,max", string.Join(",", settings.ThinkingChoices.Select(c => c.Value)), "settings opus levels");
+            Equal("max", settings.DefaultThinking.Value, "settings starts at max");
+            settings.DefaultPicker.Pick(catalog.Providers[2], gemma);
+            Equal("minimal,high", string.Join(",", settings.ThinkingChoices.Select(c => c.Value)), "settings gemma levels");
+            Equal("high", settings.DefaultThinking.Value, "settings clamps max to high on gemma");
+            Equal("high", services.Preferences.DefaultThinking, "settings persisted clamped preference");
         }),
     ];
 }

@@ -27,7 +27,7 @@ public static class DurableWire
     public const int DefaultPort = 4780;
 
     /// <summary>Thinking levels, weakest first.</summary>
-    public static IReadOnlyList<string> ThinkingLevels { get; } = ["off", "minimal", "low", "medium", "high", "xhigh"];
+    public static IReadOnlyList<string> ThinkingLevels { get; } = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
     /// <summary>camelCase, null fields left out.</summary>
     public static JsonSerializerOptions Options { get; } = new(JsonSerializerDefaults.Web)

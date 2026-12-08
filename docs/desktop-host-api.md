@@ -56,7 +56,7 @@ All JSON is camelCase. Times are Unix milliseconds (UTC). Every route needs `Aut
 | `GET /v1/desk/approvals` | `[Approval]` |
 | `POST /v1/desk/approvals/{id}` | `{ choice: "allow-once" \| "always" \| "deny", reason? }` → `204`. `always` adds a grant for this thread (a task run: for the task). |
 | `GET /v1/desk/events` | SSE. Events: `approvals` (data `[Approval]`), `threads` (data `[Thread]`), `status` (data status), `tasks` (data `{ taskId?, runId? }`, see section 3). One snapshot of each is sent on connect. |
-| `GET /v1/desk/models` | `{ providers: [{ id, name, logoKey, connected, models: [{ id, name, reasoning, contextWindow, inputPrice?, outputPrice? }] }], default: { provider, modelId } \| null }` |
+| `GET /v1/desk/models` | `{ providers: [{ id, name, logoKey, connected, models: [{ id, name, reasoning, contextWindow, inputPrice?, outputPrice?, thinkingLevels? }] }], default: { provider, modelId } \| null }` |
 | `GET /v1/desk/settings/tools` / `PUT` | Workbench `ToolsSettings` JSON: `{ workingDirectory, approvalMode: "ask" \| "allowList" \| "auto", allowList: [ToolAllowRule] }` |
 | `GET /v1/desk/accounts` | `[{ id, provider, label, kind: "apiKey" \| "oauth" \| "environment" \| "ambient", status, masked?, plan? }]` |
 | `POST /v1/desk/accounts/api-key` | `{ provider, key, label? }` → account |
@@ -620,3 +620,93 @@ The settings live in `<data>\computer.json`. Every change raises a `computer` de
 - **Host tests** (`ComputerCases.cs`): the switch and live install, the image and scale, each mode and grant, every guard, stop, and the settings' checks.
 - **Library tests** (`PiSharp.Desktop.Computer.Tests`): the key parser, the scale and coordinate math, the input plans and the PNG encoder.
 - **App tests:** the routes, the chip, Settings, the cards, the banner and hotkey, the task editor and the views' XAML.
+
+## 7. Custom providers (`/v1/desk/custom-providers`)
+
+Manages the host data folder's `models.json` (`CustomProviderService` and `CustomProviderTester` from `PiSharp.Agents.Workbench`) and notifies connected Desktop windows with a `models` event on `/v1/desk/events` (data `{}`) whenever custom providers, built-in overrides, or accounts change. API keys typed for custom providers are stored encrypted in the credential vault (Windows DPAPI) and never written to `models.json`.
+
+| Route | Body and answer |
+| --- | --- |
+| `GET /v1/desk/custom-providers` | `{ path, exists, valid, error?, saved?, size, offline, cliModelsPath?, hasCliModels, apis[], editableCompat, providers[], overrides[], ignored[] }`. Each provider row has `{ provider, keySource ("none" \| "stored" \| "env" \| "unsupported"), keyHint?, variableSet?, lastTest? }`. |
+| `GET /v1/desk/custom-providers/{id}` | Editable `CustomProviderDraft` (masked key hint only; never returns secrets), or `404`. |
+| `POST /v1/desk/custom-providers` | Body: `CustomProviderDraft` (creates or updates/renames a provider; supports `openai-completions`, `openai-responses`, `azure-openai-responses`, `anthropic-messages`, `google-generative-ai`, `mistral-conversations`, `pi-messages`, per-model `api`/`baseUrl`/`omitMaxTokens`, and `compat` including `supportsMaxOutputTokens`, `apiKeyHeader`, `azureApiVersion`, `thinkingTokenBudgetField`). Answers the saved provider row and raises a `models` event. |
+| `DELETE /v1/desk/custom-providers/{id}` | Removes the custom provider and its stored vault keys. Answers `204` and raises a `models` event. |
+| `POST /v1/desk/custom-providers/{id}/duplicate` | Duplicates the provider as `<id>-2` (without copying stored keys or secret headers). Answers the new provider row and raises a `models` event. |
+| `POST /v1/desk/custom-providers/test` | Body: unsaved `CustomProviderDraft`. Runs a free `GET /models` check (honoring `api-key` for Azure or `compat.apiKeyHeader`) and returns `{ ok, message, supported, statusCode?, latencyMs?, endpoint?, models[], discoveredModels[], embeddings[], testedAt }`. `discoveredModels[]` includes parsed metadata (`contextWindow`, `images`, `reasoning`, `status`) from llama.cpp and compatible endpoints. |
+| `POST /v1/desk/custom-providers/{id}/test` | Tests a saved provider and records its last test result. |
+| `POST /v1/desk/custom-providers/preview` | Body: `CustomProviderDraft`. Validates and returns `{ json?, valid, error? }`. |
+| `GET /v1/desk/custom-providers/export` | Returns `{ path, fileName, json }` (redacted `models.json`). |
+| `POST /v1/desk/custom-providers/import` | Body: `{ json?, fromCli?, replace? }`. Imports or merges a `models.json` text (or `~/.pi/agent/models.json` when `fromCli: true`), moving literal keys into the encrypted vault. Answers `{ providers, overrides, keys, warnings[] }` and raises a `models` event. |
+| `GET /v1/desk/custom-providers/variable/{name}` | Answers `{ name, set }` (whether the environment variable is set on the host; never its value). |
+| `POST /v1/desk/custom-providers/overrides` | Body: `{ provider, model, json?, field?, value? }`. Saves a built-in `modelOverrides` entry and raises a `models` event. |
+| `POST /v1/desk/custom-providers/overrides/remove` | Body: `{ provider, model }`. Removes a built-in model override (`204`, or `404`) and raises a `models` event. |
+
+### Built-in account settings (`POST /v1/desk/accounts/api-key`)
+
+`POST /v1/desk/accounts/api-key` also accepts an optional `settings` object (`{ [name]: string | null }`) forwarded to the credential vault (for example `AZURE_OPENAI_BASE_URL`, `AZURE_OPENAI_RESOURCE_NAME`, `AZURE_OPENAI_API_VERSION`, `AZURE_OPENAI_DEPLOYMENT_NAME_MAP`, or a custom `baseUrl`). Every account change (add, sign-in completion, remove) raises a `models` event on `/v1/desk/events`.
+
+## 8. Local GGUF models & GPU memory manager (`/v1/desk/local-models`)
+
+Manages local `.gguf` model files persisted in `<data>\local-models.json`, inspects GGUF v2/v3 headers directly in-process, monitors live GPU VRAM (NVIDIA NVML → `nvidia-smi` fallback → Windows DXGI fallback + system RAM), estimates and self-calibrates per-model VRAM footprints, spawns managed `llama-server` child processes (assigned to a Windows Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`), supports multi-model GPU co-residency when free VRAM suffices, and performs serialized admission + LRU idle eviction (`auto-evict-idle` or `never-evict`) with active-request leasing.
+
+Configured local models appear in `/v1/desk/models` under provider `local-llama` (`Local llama.cpp (GGUF)`), require no API key, and auto-load on demand when a thread sends a turn. Every runtime/config/GPU change raises a `local-llama` event on `/v1/desk/events` (data `{}`), and model list/catalog changes also raise `models`.
+
+| Route | Body and answer |
+| --- | --- |
+| `GET /v1/desk/local-models` | `{ settings, binary, gpu, models[] }`. Includes live per-GPU VRAM (`totalMiB`, `usedMiB`, `freeMiB`, `processes[]`), detected `llama-server` path/version, and each model's `{ config, runtime, estimate, fit }`. |
+| `PUT /v1/desk/local-models/settings` | `{ serverBinaryPath, evictionPolicy ("auto-evict-idle" \| "never-evict"), vramReserveMiB, idleUnloadMinutes, startupTimeoutSeconds }`. Answers the saved settings. |
+| `POST /v1/desk/local-models/inspect` | Body: `{ modelPath, mmprojPath?, config? }`. Reads the GGUF header (summed across multi-shard splits, detecting companion `mmproj*.gguf` and reasoning chat templates), computes VRAM breakdown (`weightsMiB`, `mmprojMiB`, `kvCacheMiB`, `computeOverheadMiB`, `totalMiB`), and evaluates live GPU fit (`loaded` \| `fits` \| `fits_with_eviction` \| `busy` \| `insufficient` + `wouldEvict[]`). |
+| `POST /v1/desk/local-models` | Body: `{ originalId?, config }` (or flat `LocalLlamaModelConfig`). Validates context size against the GGUF's `contextLength`, saves to `local-models.json`, and answers the model's status row. |
+| `DELETE /v1/desk/local-models/{id}` | Unloads (if loaded) and removes the model configuration (`204`, or `404`). |
+| `PUT /v1/desk/local-models/{id}/pin` | Body: `{ pinned }`. Pins or unpins a model so auto-eviction skips it. |
+| `POST /v1/desk/local-models/{id}/load` | Body: `{ forceEvict? }`. Runs GPU VRAM admission, evicts idle non-pinned models in LRU order if needed and allowed, launches `llama-server`, records self-calibrated PID VRAM, and answers `{ model, evictedModels[], gpu }`. Answers `409 Conflict` when GPU memory cannot fit the model. |
+| `POST /v1/desk/local-models/{id}/unload` | Body: `{ force? }`. Stops the model's `llama-server` process and frees its GPU VRAM. Answers `{ unloaded }`. |
+| `POST /v1/desk/local-models/unload-idle` | Unloads all currently loaded idle, non-pinned local models. Answers `{ unloaded[] }`. |
+| `GET /v1/desk/local-models/{id}/logs` | Answers `{ lines[] }` (recent `llama-server` stdout/stderr ring buffer). |
+
+### Agent tools (`desk_gpu_status`, `desk_llama_*`)
+
+The `desk` extension exposes four tools (auto-allowed without approval prompts so agents can inspect GPU VRAM and load/unload already-configured local models autonomously):
+- `desk_gpu_status` — live per-GPU VRAM, system RAM, and currently loaded local GGUF models.
+- `desk_llama_list_models` — all configured local models with quantization, context size, runtime state, VRAM estimate, and fit analysis (`wouldEvict[]`).
+- `desk_llama_load_model` — `{ id, forceEvict? }` loads a configured local model with GPU memory checks and optional idle LRU eviction.
+- `desk_llama_unload_model` — `{ id?, allIdle?, force? }` unloads one model or all idle non-pinned models to reclaim VRAM.
+
+### Tests
+
+Set `PISHARP_DESKTOP_LLAMA_FAKE=<gpu-spec.json>` to replace real GPU telemetry and `llama-server` child processes with deterministic in-process fakes (`FakeGpuMonitor` + `FakeLlamaServerRunner`) for host integration tests (`LocalModelsCases.cs`).
+
+## 9. Networked PiSharp instances (`/v1/desk/network`)
+
+Connects PiSharp Desktop instances across a LAN, Tailscale/VPN, or remote URL over pinned-TLS HTTPS, supporting both **PiSharp Desktop Hosts** (`desktop-host`) and headless **`pisharp durable serve`** instances (`durable-device`). Network listening is off by default; local loopback HTTP (`127.0.0.1:4795`) remains unchanged.
+
+- **Pinned TLS:** Enabling network connections generates a self-signed ECDSA P-256 certificate (`<data>\network-cert.pfx`, ACL-restricted, passphrase encrypted via Data Protection) and listens on HTTPS (default `0.0.0.0:4796`). Peers pin its SHA-256 fingerprint during pairing (or use standard OS CA trust / plain HTTP over SSH tunnels).
+- **Scoped peer tokens:** Pairing mints revocable per-client tokens (`dpi_peer_…`, SHA-256 hashed in `<data>\network.json`) with explicit scopes (`observe`, `control`, `delegate`, `gpu`). Root-only endpoints (`/v1/desk/stop`, `/autostart`, `/accounts`, `/custom-providers`, `/settings`, `/network`, `/mcp`, `/computer`) never accept peer tokens.
+- **LAN discovery:** Optional zero-dependency UDP multicast beacons on `239.255.77.80:4797` (TTL=1 local subnet, no secrets).
+- **Shared remote GPU pool:** Paired Desktop Hosts with `gpu` scope expose `POST /v1/desk/local-models/{id}/v1/chat/completions` (running full `LocalLlamaManager` VRAM checks, co-residency, auto-load, and LRU eviction on the GPU host). Client hosts surface those models in `/v1/desk/models` under provider `peer-<slug>` (`Remote GPU · <PeerName>`).
+- **Multi-host proxy & CLI adapter:** `/v1/desk/network/peers/{id}/proxy/{**rest}` forwards HTTP + SSE streams to paired Desktop Hosts using DPAPI-stored peer tokens, and adapts headless `pisharp durable serve` instances (`/v1/device`, `/v1/tree`, `/v1/sessions`, `/v1/events`) into `/v1/desk/*` responses for the Desktop UI.
+- **Events:** Every setting, pairing, discovery, client, or peer status change raises a `network` event on `/v1/desk/events` (data `{}`); remote GPU model changes also raise `models`.
+
+| Route | Body and answer |
+| --- | --- |
+| `GET /v1/desk/network` | Full `NetworkSnapshot` (settings, listener state, TLS SHA-256 fingerprint, local IPs, firewall command, active pairing offer, paired clients, LAN discovered peers, connected peers with live status & GPU summary). |
+| `PUT /v1/desk/network/settings` | Updates `NetworkSettings` (`enabled`, `displayName`, `bindAddress`, `httpsPort`, `lanDiscoveryEnabled`, `discoveryPort`, `shareGpuModels`, `allowRemoteDelegation`). |
+| `POST /v1/desk/network/pair/start` | Body: `{ scopes[] }`. Opens a 5-minute single-use 6-digit pairing code + `pisharp-pair://` link (max 5 failed attempts). |
+| `POST /v1/desk/network/pair/cancel` | Closes the active pairing offer (`204`). |
+| `POST /v1/desk/network/pair` | Public handshake (no bearer token required while pairing is open): `{ code, clientName, deviceId?, requestedScopes? }` → `{ token, clientId, deviceId, name, version, kind, scopes[] }`. |
+| `POST /v1/desk/network/clients/{id}/revoke` | Immediately revokes a paired client token (`204`). |
+| `DELETE /v1/desk/network/clients/{id}` | Removes a paired client entry (`204`). |
+| `POST /v1/desk/network/peers/pair` | Body: `{ url \| pairString, code?, certFingerprint?, name?, useRemoteGpuModels?, autoAllowDelegation? }`. Pairs over pinned HTTPS and saves the peer token encrypted with DPAPI. |
+| `POST /v1/desk/network/peers/manual` | Body: `{ url, token, name?, tlsMode?, certFingerprint?, useRemoteGpuModels?, autoAllowDelegation? }`. Connects to a headless `pisharp durable serve` or token-authenticated Desktop Host. |
+| `PATCH /v1/desk/network/peers/{id}` | Updates `name`, `useRemoteGpuModels`, or `autoAllowDelegation`. |
+| `DELETE /v1/desk/network/peers/{id}` | Disconnects and removes a peer (`204`). |
+| `POST /v1/desk/network/peers/{id}/test` | Probes reachability, refreshes remote GPU/model list, and answers the updated `PeerView`. |
+| `* /v1/desk/network/peers/{id}/proxy/{**rest}` | Multi-host HTTP + SSE proxy (or headless durable-device adapter) for the Desktop Host Switcher. |
+
+### Cross-machine agent tools (`desk.network` extension)
+
+- Read / remote GPU (`Allow`): `peer_list`, `peer_status`, `peer_read_thread`, `peer_llama_load_model`, `peer_llama_unload_model`.
+- Delegation (`AlwaysAsk` by default; auto-allowed only when configured peers opt in to `autoAllowDelegation`): `peer_start_thread`, `peer_send_message`, `peer_run_task`.
+
+
+

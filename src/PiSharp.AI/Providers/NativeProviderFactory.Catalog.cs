@@ -34,8 +34,15 @@ public static partial class NativeProviderFactory
             throw new ArgumentException("Invalid explicit native API key.");
     }
 
-    /// <summary>The upstream client endpoint for a catalog base URL: <c>{baseUrl}{suffix}</c> without a doubled slash.</summary>
-    public static Uri CatalogEndpoint(string baseUrl, string suffix) => new(baseUrl.TrimEnd('/') + suffix);
+    /// <summary>The upstream client endpoint for a catalog base URL: <c>{baseUrl}{suffix}</c> without a doubled slash, preserving any
+    /// query string (such as Azure deployment <c>?api-version=...</c>).</summary>
+    public static Uri CatalogEndpoint(string baseUrl, string suffix)
+    {
+        var query = baseUrl.IndexOf('?');
+        return query < 0
+            ? new Uri(baseUrl.TrimEnd('/') + suffix)
+            : new Uri(baseUrl[..query].TrimEnd('/') + suffix + baseUrl[query..]);
+    }
 
     /// <summary>openai-completions for any catalog provider: <c>{baseUrl}/chat/completions</c>, compatibility from the model row.</summary>
     /// <param name="thinkingProfile">False for the metadata-free summary binding (the fixed factories' <c>modelMetadata: null</c>).</param>
@@ -58,6 +65,10 @@ public static partial class NativeProviderFactory
         ValidateCatalog(model, endpoint, explicitApiKey, "openai-responses", modelMetadata);
         var metadata = thinkingProfile ? modelMetadata : null;
         var effective = ResponsesCacheOptionsForModel(requestOptions, metadata);
+        if (effective.ApiKeyHeaderName is null && modelMetadata.Value.TryGetProperty("compat", out var rawCompat) &&
+            rawCompat.ValueKind == System.Text.Json.JsonValueKind.Object &&
+            rawCompat.TryGetProperty("apiKeyHeader", out var rawKeyHeader) && rawKeyHeader.ValueKind == System.Text.Json.JsonValueKind.String)
+            effective = effective with { ApiKeyHeaderName = rawKeyHeader.GetString() };
         projectionOptions = ResponsesProjectionOptionsForModel(projectionOptions, metadata);
         var profile = metadata is null ? null : new NativeThinkingProfile(model, metadata, projectionOptions.Reasoning);
         effective = effective with { ThinkingLevelMap = profile?.Map ?? effective.ThinkingLevelMap };

@@ -1,0 +1,235 @@
+<!-- Settings › Local models: live GPU VRAM gauge cards, llama-server binary status & engine settings,
+     and configured local GGUF model rows with Load/Unload/Pin/Edit/Logs/Remove actions. -->
+<UserControl x:Class="PiSharp.Desktop.Views.LocalModels.LocalModelsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:PiSharp.Desktop.Controls"
+             xmlns:lm="clr-namespace:PiSharp.Desktop.ViewModels.LocalModels">
+  <UserControl.Resources>
+    <Style x:Key="Row" TargetType="Border">
+      <Setter Property="Padding" Value="16,12" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style x:Key="SmallChip" TargetType="Border" BasedOn="{StaticResource Chip}">
+      <Setter Property="Height" Value="20" />
+      <Setter Property="Padding" Value="7,0" />
+      <Setter Property="Margin" Value="6,0,0,0" />
+      <Setter Property="TextElement.FontSize" Value="11.5" />
+    </Style>
+    <Style x:Key="SmallStatus" TargetType="Border" BasedOn="{StaticResource StatusChip}">
+      <Setter Property="Height" Value="20" />
+      <Setter Property="Padding" Value="7,0" />
+      <Setter Property="Margin" Value="6,0,0,0" />
+      <Setter Property="TextElement.FontSize" Value="11.5" />
+    </Style>
+  </UserControl.Resources>
+
+  <StackPanel MaxWidth="880" HorizontalAlignment="Left" Margin="28,22,28,48">
+    <!-- Header -->
+    <DockPanel>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+        <Button Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE72C;" Content="Refresh" Command="{Binding LoadCommand}" Margin="0,0,8,0"
+                IsEnabled="{Binding Busy, Converter={x:Static c:Not.Instance}}" />
+        <Button Style="{StaticResource BtnSm}" Content="Unload idle" Command="{Binding UnloadIdleCommand}" Margin="0,0,8,0"
+                Visibility="{Binding HasLoadedModels, Converter={StaticResource Vis}}" />
+        <Button Style="{StaticResource BtnPrimary}" c:Ui.Glyph="&#xE710;" Content="Add GGUF model…" Command="{Binding AddModelCommand}" />
+      </StackPanel>
+      <TextBlock Text="Local models (GGUF)" Style="{StaticResource H2}" VerticalAlignment="Center" />
+    </DockPanel>
+    <TextBlock Style="{StaticResource MutedText}" Margin="0,6,0,14" TextWrapping="Wrap"
+               Text="Load local .gguf models directly with llama.cpp. PiSharp tracks live GPU VRAM, co-locates models when memory allows, and automatically evicts idle non-pinned models when another model is requested." />
+
+    <!-- Error / Notice -->
+    <Border Style="{StaticResource CalloutDanger}" Padding="12,8" Margin="0,0,0,12" Visibility="{Binding Error, Converter={StaticResource Present}}">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Style="{StaticResource IconBtnSm}" Content="&#xE711;" ToolTip="Dismiss" Command="{Binding DismissErrorCommand}" />
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" />
+      </DockPanel>
+    </Border>
+    <TextBlock Text="{Binding Notice}" Style="{StaticResource FaintText}" Margin="0,0,0,12" TextWrapping="Wrap"
+               Visibility="{Binding Notice, Converter={StaticResource Present}}" />
+
+    <!-- Live GPU Memory Monitor -->
+    <DockPanel Margin="0,0,0,8">
+      <TextBlock DockPanel.Dock="Right" Text="{Binding RamSummary}" Style="{StaticResource FaintText}" FontSize="12" VerticalAlignment="Center"
+                 Visibility="{Binding RamSummary, Converter={StaticResource Present}}" />
+      <TextBlock Text="GPU memory" Style="{StaticResource H3}" VerticalAlignment="Center" />
+    </DockPanel>
+
+    <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+      <StackPanel>
+        <TextBlock Text="{Binding GpuSourceSummary}" Style="{StaticResource MutedText}" Margin="16,12"
+                   Visibility="{Binding HasGpu, Converter={StaticResource Vis}, ConverterParameter=not}" />
+        <ItemsControl ItemsSource="{Binding GpuCards}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type lm:GpuCardViewModel}">
+              <Border Style="{StaticResource Row}">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,6">
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding UsageSummary}" FontFamily="{StaticResource FontMono}" FontSize="12" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding Subtitle}" Style="{StaticResource FaintText}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </DockPanel>
+                  <!-- Stacked VRAM bar: PiSharp (Ok) | Other apps (Info) | Free (Surface2) -->
+                  <Border Height="10" CornerRadius="5" Background="{DynamicResource Surface2}" BorderBrush="{DynamicResource Border}" BorderThickness="1" ClipToBounds="True">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="{Binding PiSharpStar}" />
+                        <ColumnDefinition Width="{Binding OtherStar}" />
+                        <ColumnDefinition Width="{Binding FreeStar}" />
+                      </Grid.ColumnDefinitions>
+                      <Border Grid.Column="0" Background="{DynamicResource Ok}" />
+                      <Border Grid.Column="1" Background="{DynamicResource Info}" Opacity="0.6" />
+                    </Grid>
+                  </Border>
+                  <DockPanel Margin="0,6,0,0">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                      <Border Width="8" Height="8" CornerRadius="4" Background="{DynamicResource Ok}" Margin="0,0,4,0" VerticalAlignment="Center" />
+                      <TextBlock Text="PiSharp" Style="{StaticResource FaintText}" FontSize="11.5" Margin="0,0,10,0" />
+                      <Border Width="8" Height="8" CornerRadius="4" Background="{DynamicResource Info}" Opacity="0.6" Margin="0,0,4,0" VerticalAlignment="Center" />
+                      <TextBlock Text="Other apps" Style="{StaticResource FaintText}" FontSize="11.5" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding BreakdownSummary}" Style="{StaticResource FaintText}" FontSize="11.5" VerticalAlignment="Center" />
+                  </DockPanel>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+
+    <!-- llama-server binary status & engine settings -->
+    <Border Style="{StaticResource Card}" Padding="16,12" Margin="0,0,0,20">
+      <StackPanel>
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" Content="Engine settings" Command="{Binding ToggleGlobalSettingsCommand}" />
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Border Style="{StaticResource StatusChip}" Tag="{Binding BinaryTone}" Height="20" Padding="7,0" Margin="0,0,10,0">
+              <TextBlock Text="{Binding BinaryBadge}" FontSize="11.5" VerticalAlignment="Center" />
+            </Border>
+            <TextBlock Text="{Binding BinarySummary}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" />
+          </StackPanel>
+        </DockPanel>
+
+        <StackPanel Margin="0,14,0,0" Visibility="{Binding ShowGlobalSettings, Converter={StaticResource Vis}}">
+          <TextBlock Text="llama-server executable path (leave blank to auto-detect from PATH)" Style="{StaticResource Label}" />
+          <DockPanel Margin="0,0,0,12">
+            <Button DockPanel.Dock="Right" Style="{StaticResource BtnSm}" Content="Browse…" Command="{Binding BrowseBinaryCommand}" Margin="8,0,0,0" />
+            <TextBox Style="{StaticResource InputMono}" Text="{Binding ServerBinaryPath, UpdateSourceTrigger=PropertyChanged}"
+                     c:Ui.Placeholder="Auto-detect llama-server.exe or pick path…" />
+          </DockPanel>
+
+          <Grid Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="12" />
+              <ColumnDefinition Width="130" />
+              <ColumnDefinition Width="12" />
+              <ColumnDefinition Width="140" />
+              <ColumnDefinition Width="12" />
+              <ColumnDefinition Width="130" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+              <TextBlock Text="VRAM eviction policy" Style="{StaticResource Label}" />
+              <ComboBox ItemsSource="{Binding EvictionPolicies}" SelectedItem="{Binding EvictionPolicy}" DisplayMemberPath="Label" />
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <TextBlock Text="VRAM reserve (MiB)" Style="{StaticResource Label}" />
+              <TextBox Style="{StaticResource InputMono}" Text="{Binding VramReserveText, UpdateSourceTrigger=PropertyChanged}" />
+            </StackPanel>
+            <StackPanel Grid.Column="4">
+              <TextBlock Text="Idle unload (min, 0=off)" Style="{StaticResource Label}" />
+              <TextBox Style="{StaticResource InputMono}" Text="{Binding IdleUnloadText, UpdateSourceTrigger=PropertyChanged}" />
+            </StackPanel>
+            <StackPanel Grid.Column="6">
+              <TextBlock Text="Startup timeout (s)" Style="{StaticResource Label}" />
+              <TextBox Style="{StaticResource InputMono}" Text="{Binding StartupTimeoutText, UpdateSourceTrigger=PropertyChanged}" />
+            </StackPanel>
+          </Grid>
+
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmPrimary}" Content="Save engine settings" Command="{Binding SaveSettingsCommand}" />
+            <TextBlock Text="{Binding EvictionPolicy.Description}" Style="{StaticResource FaintText}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
+          </DockPanel>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <!-- Configured Local GGUF Models -->
+    <TextBlock Text="Configured GGUF models" Style="{StaticResource H3}" Margin="0,0,0,8" />
+    <Border Style="{StaticResource Card}">
+      <StackPanel>
+        <TextBlock Text="No local GGUF models yet. Click “Add GGUF model…” to pick a .gguf file and configure its context size and GPU offload."
+                   Style="{StaticResource MutedText}" Margin="16,14" TextWrapping="Wrap"
+                   Visibility="{Binding HasModels, Converter={StaticResource Vis}, ConverterParameter=not}" />
+        <ItemsControl ItemsSource="{Binding Models}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type lm:LocalModelCardViewModel}">
+              <Border Style="{StaticResource Row}">
+                <StackPanel>
+                  <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                      <Button Style="{StaticResource BtnSmPrimary}" Content="Load" Command="{Binding LoadCommand}" Margin="0,0,6,0"
+                              Visibility="{Binding IsLoaded, Converter={StaticResource Vis}, ConverterParameter=not}"
+                              IsEnabled="{Binding CanLoad}" />
+                      <Button Style="{StaticResource BtnSm}" Content="Unload" Command="{Binding UnloadCommand}" Margin="0,0,6,0"
+                              Visibility="{Binding IsLoaded, Converter={StaticResource Vis}}"
+                              IsEnabled="{Binding CanUnload}" />
+                      <Button Style="{StaticResource BtnSmGhost}" Content="{Binding PinLabel}" Command="{Binding TogglePinCommand}" Margin="0,0,6,0"
+                              ToolTip="Pinned models are protected from automatic idle LRU eviction." />
+                      <Button Style="{StaticResource BtnSm}" Content="Edit" Command="{Binding EditCommand}" Margin="0,0,6,0" />
+                      <Button Style="{StaticResource IconBtn}" Content="&#xE712;" ToolTip="More" Click="OnMenu">
+                        <Button.ContextMenu>
+                          <ContextMenu>
+                            <MenuItem Header="Edit settings…" Command="{Binding EditCommand}" />
+                            <MenuItem Header="View llama-server logs…" Command="{Binding LogsCommand}" />
+                            <MenuItem Header="Toggle pin" Command="{Binding TogglePinCommand}" />
+                            <Separator />
+                            <MenuItem Header="Remove…" Command="{Binding RemoveCommand}" Foreground="{DynamicResource Danger}" />
+                          </ContextMenu>
+                        </Button.ContextMenu>
+                      </Button>
+                    </StackPanel>
+
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                      <WrapPanel>
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center" />
+                        <Border Style="{StaticResource SmallStatus}" Tag="{Binding StateTone}">
+                          <TextBlock Text="{Binding StateLabel}" VerticalAlignment="Center" />
+                        </Border>
+                        <Border Style="{StaticResource SmallChip}"><TextBlock Text="{Binding Quantization}" FontFamily="{StaticResource FontMono}" VerticalAlignment="Center" /></Border>
+                        <Border Style="{StaticResource SmallChip}"><TextBlock Text="{Binding ContextSummary}" FontFamily="{StaticResource FontMono}" VerticalAlignment="Center" /></Border>
+                        <Border Style="{StaticResource SmallChip}"><TextBlock Text="{Binding GpuLayersSummary}" VerticalAlignment="Center" /></Border>
+                        <Border Style="{StaticResource SmallChip}" Visibility="{Binding HasVision, Converter={StaticResource Vis}}"><TextBlock Text="Vision" VerticalAlignment="Center" /></Border>
+                        <Border Style="{StaticResource SmallChip}" Visibility="{Binding IsReasoning, Converter={StaticResource Vis}}"><TextBlock Text="Reasoning" VerticalAlignment="Center" /></Border>
+                        <Border Style="{StaticResource SmallStatus}" Tag="warn" Visibility="{Binding Pinned, Converter={StaticResource Vis}}"><TextBlock Text="Pinned" VerticalAlignment="Center" /></Border>
+                      </WrapPanel>
+                      <TextBlock Text="{Binding ModelPath}" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource Faint}"
+                                 TextTrimming="CharacterEllipsis" Margin="0,4,0,0" ToolTip="{Binding ModelPath}" />
+                      <WrapPanel Margin="0,4,0,0">
+                        <TextBlock Text="{Binding VramSummary}" Style="{StaticResource MutedText}" FontSize="12" VerticalAlignment="Center" />
+                        <Border Style="{StaticResource SmallStatus}" Tag="{Binding FitTone}" Visibility="{Binding HasFitBadge, Converter={StaticResource Vis}}">
+                          <TextBlock Text="{Binding FitBadge}" VerticalAlignment="Center" />
+                        </Border>
+                      </WrapPanel>
+                    </StackPanel>
+                  </DockPanel>
+
+                  <TextBlock Text="{Binding FitReason}" Style="{StaticResource FaintText}" FontSize="11.5" Margin="0,6,0,0" TextWrapping="Wrap"
+                             Visibility="{Binding HasFitReason, Converter={StaticResource Vis}}" />
+                  <Border Style="{StaticResource CalloutDanger}" Padding="10,6" Margin="0,8,0,0" Visibility="{Binding HasError, Converter={StaticResource Vis}}">
+                    <TextBlock Text="{Binding RuntimeError}" Foreground="{DynamicResource Danger}" FontSize="12" TextWrapping="Wrap" />
+                  </Border>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

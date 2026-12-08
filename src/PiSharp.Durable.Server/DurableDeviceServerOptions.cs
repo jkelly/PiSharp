@@ -31,4 +31,7 @@ public sealed record DurableDeviceServerOptions
 
     /// <summary>Changes the server's logging after its defaults: for example, to write it to a file instead of the console.</summary>
     public Action<ILoggingBuilder>? ConfigureLogging { get; init; }
+
+    /// <summary>Optional secondary token authenticator (e.g. scoped network peer tokens). Returning true admits the request.</summary>
+    public Func<string, Microsoft.AspNetCore.Http.HttpContext, bool>? AuthorizeToken { get; init; }
 }

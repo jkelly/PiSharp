@@ -10,6 +10,7 @@
 // (DeskMcpEndpoint.cs), which calls RunAsync with no session.
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using PiSharp.Desktop.Host.LocalLlama;
 using PiSharp.Durable;
 using PiSharp.Durable.Client;
 using PiSharp.Durable.Hosting;
@@ -19,7 +20,7 @@ using Chord = PiSharp.Durable.Chord;
 namespace PiSharp.Desktop.Host;
 
 /// <summary>One desk tool: its name, description, JSON Schema and whether it changes the app.</summary>
-internal sealed record DeskToolSpec(string Name, string Description, string Schema, bool Writes);
+internal sealed record DeskToolSpec(string Name, string Description, string Schema, bool Writes, bool UnsafeReplay = false);
 
 /// <summary>The <c>desk</c> extension.</summary>
 internal static class SelfTools
@@ -51,6 +52,14 @@ internal static class SelfTools
             """{"type":"object","properties":{"projectId":{"type":"string"}}}""", false),
         new("search_app_docs", "Search PiSharp Desktop's own documentation (the app, the host and its API, the tools, MCP servers, skills and Agent Tasks). Returns the best matching sections.",
             """{"type":"object","required":["query"],"properties":{"query":{"type":"string","description":"Words to look for."},"limit":{"type":"integer","minimum":1,"maximum":20,"description":"At most this many sections (default 5)."}}}""", false),
+        new("desk_gpu_status", "Live GPU VRAM usage (per-GPU total/used/free MiB, system RAM, per-process VRAM) and currently loaded local GGUF llama.cpp models.",
+            NoArguments, false),
+        new("desk_llama_list_models", "List all configured local GGUF llama.cpp models with their quantization, context size, runtime state, estimated VRAM, and live GPU fit analysis (including which idle models would be evicted if loaded).",
+            NoArguments, false),
+        new("desk_llama_load_model", "Load a configured local GGUF llama.cpp model into GPU memory after checking free VRAM. Automatically evicts idle non-pinned models if needed and allowed by the eviction policy (or forceEvict: true).",
+            """{"type":"object","required":["id"],"properties":{"id":{"type":"string","description":"The configured local model ID."},"forceEvict":{"type":"boolean","description":"Override eviction policy: true allows evicting idle non-pinned models, false forbids eviction."}}}""", false, UnsafeReplay: true),
+        new("desk_llama_unload_model", "Unload a loaded local GGUF llama.cpp model to free its GPU VRAM (or pass allIdle: true to unload every idle non-pinned model).",
+            """{"type":"object","properties":{"id":{"type":"string","description":"The local model ID to unload (omit when allIdle is true)."},"allIdle":{"type":"boolean","description":"When true, unload all idle non-pinned local models."},"force":{"type":"boolean","description":"Force unload even if requests are active (default false)."}}}""", false, UnsafeReplay: true),
         new("desk_create_task", "Create an Agent Task. The arguments are the task: name, target ({kind: \"prompt\", prompt}), cwd, and optionally projectId, model, schedule, triggers, chain, approvals, workspace, overlap, missed, timeoutMinutes and budgetUsd (docs: search_app_docs \"AgentTask\"). schedule is null or one of {kind: \"cron\", expression (5 fields), timeZone (\"local\" or an IANA/Windows id)}, {kind: \"once\", at} or {kind: \"interval\", everyMinutes, anchorAt}; every time (at, anchorAt) is Unix milliseconds (UTC), not an ISO string. Always asks the user.",
             """{"type":"object","required":["name","target","cwd"],"properties":{"name":{"type":"string"},"target":{"type":"object","description":"{kind: \"prompt\", prompt} or {kind: \"job\", jobId, input}."},"cwd":{"type":"string","description":"An absolute folder."},"projectId":{"type":"string"},"model":{"type":"object","properties":{"provider":{"type":"string"},"modelId":{"type":"string"}}},"thinkingLevel":{"type":"string"},"enabled":{"type":"boolean"},"workspace":{"type":"object"},"schedule":{"type":"object","description":"{kind: \"cron\", expression, timeZone}, {kind: \"once\", at} or {kind: \"interval\", everyMinutes}."},"triggers":{"type":"array","items":{"type":"object"}},"chain":{"type":"object"},"approvals":{"type":"object","description":"{mode: \"auto-allow\" | \"ask\" | \"deny\", allow: [{tool, prefix?}]}."},"overlap":{"type":"string","enum":["skip","queue","parallel"]},"missed":{"type":"string","enum":["run-once","skip"]},"timeoutMinutes":{"type":"integer"},"budgetUsd":{"type":"number"}}}""", true),
         new("desk_update_task", "Change an Agent Task: give taskId and the top-level fields to replace (as PATCH /v1/tasks/{id}). Always asks the user.",
@@ -83,8 +92,8 @@ internal static class SelfTools
             Name = spec.Name,
             Description = spec.Description,
             Parameters = (Chord.JsonObjectValue)Chord.JsonValue.Parse(spec.Schema),
-            // A read can run again after a restart; a change must not happen twice.
-            Replay = spec.Writes ? ToolReplay.Unsafe : ToolReplay.Safe,
+            // A read can run again after a restart; a change or model load/unload must not happen twice.
+            Replay = spec.Writes || spec.UnsafeReplay ? ToolReplay.Unsafe : ToolReplay.Safe,
             Execute = async (arguments, _, context) =>
             {
                 var input = JsonNode.Parse(arguments.ToJson()) as JsonObject ?? [];
@@ -107,8 +116,9 @@ internal static class SelfTools
     };
 
     /// <summary>Failures that are answered with their message (the routes' error kinds).</summary>
-    internal static bool IsDeskFailure(Exception error) => error is DeskException or DurableHostException or KeyNotFoundException or ArgumentException
-        or FormatException or JsonException or InvalidOperationException or InvalidDataException or IOException or UnauthorizedAccessException;
+    internal static bool IsDeskFailure(Exception error) => error is DeskException or DurableHostException or InsufficientVramException or KeyNotFoundException
+        or FileNotFoundException or ArgumentException or FormatException or JsonException or InvalidOperationException or InvalidDataException
+        or IOException or UnauthorizedAccessException;
 
     /// <summary>Runs desk tool <paramref name="name"/> with <paramref name="arguments"/> and answers its JSON text. <paramref name="sessionId"/>
     /// is the calling session, or null for an outside MCP client.</summary>
@@ -126,6 +136,10 @@ internal static class SelfTools
             "desk_task_runs" => TaskRuns(desk, arguments),
             "desk_list_mcp_servers" => await DeskTools.McpAsync(desk, "list", Pick(arguments, "projectId"), cancellationToken).ConfigureAwait(false),
             "search_app_docs" => SearchDocs(arguments),
+            "desk_gpu_status" => await GpuStatusAsync(desk, cancellationToken).ConfigureAwait(false),
+            "desk_llama_list_models" => await ListLocalModelsAsync(desk, cancellationToken).ConfigureAwait(false),
+            "desk_llama_load_model" => await LoadLocalModelAsync(desk, arguments, cancellationToken).ConfigureAwait(false),
+            "desk_llama_unload_model" => await UnloadLocalModelAsync(desk, arguments, cancellationToken).ConfigureAwait(false),
             "desk_create_task" => Scrub((await desk.Host.CreateTaskAsync(Without(arguments), cancellationToken).ConfigureAwait(false)).ToJson()),
             "desk_update_task" => Scrub((await desk.Host.UpdateTaskAsync(Required(arguments, "taskId"), Without(arguments, "taskId"), null, cancellationToken)
                 .ConfigureAwait(false)).ToJson()),
@@ -232,6 +246,56 @@ internal static class SelfTools
         {
             ["doc"] = section.Doc, ["heading"] = section.Heading, ["text"] = section.Text,
         })]);
+    }
+
+    private static async Task<JsonNode> GpuStatusAsync(Desk desk, CancellationToken cancellationToken)
+    {
+        var snap = await desk.LocalLlama.SnapshotAsync(cancellationToken).ConfigureAwait(false);
+        return new JsonObject
+        {
+            ["gpu"] = DeskJson.ToNode(snap.Gpu),
+            ["binary"] = DeskJson.ToNode(snap.Binary),
+            ["settings"] = DeskJson.ToNode(snap.Settings),
+            ["loadedModels"] = new JsonArray([.. snap.Models
+                .Where(m => m.Runtime.State is "loaded" or "loading")
+                .Select(m => (JsonNode)new JsonObject
+                {
+                    ["id"] = m.Config.Id,
+                    ["name"] = m.Config.Name,
+                    ["state"] = m.Runtime.State,
+                    ["actualVramMiB"] = m.Runtime.ActualVramMiB,
+                    ["estimatedVramMiB"] = m.Estimate.TotalMiB,
+                    ["activeRequests"] = m.Runtime.ActiveRequests,
+                    ["pinned"] = m.Config.Pinned,
+                })]),
+        };
+    }
+
+    private static async Task<JsonNode> ListLocalModelsAsync(Desk desk, CancellationToken cancellationToken)
+    {
+        var snap = await desk.LocalLlama.SnapshotAsync(cancellationToken).ConfigureAwait(false);
+        return DeskJson.ToNode(snap);
+    }
+
+    private static async Task<JsonNode> LoadLocalModelAsync(Desk desk, JsonObject arguments, CancellationToken cancellationToken)
+    {
+        var id = Required(arguments, "id");
+        var forceEvict = Bool(arguments, "forceEvict");
+        var loaded = await desk.LocalLlama.LoadModelAsync(id, forceEvict, cancellationToken).ConfigureAwait(false);
+        return DeskJson.ToNode(loaded);
+    }
+
+    private static async Task<JsonNode> UnloadLocalModelAsync(Desk desk, JsonObject arguments, CancellationToken cancellationToken)
+    {
+        if (Bool(arguments, "allIdle") == true)
+        {
+            var unloaded = await desk.LocalLlama.UnloadIdleModelsAsync(cancellationToken).ConfigureAwait(false);
+            return new JsonObject { ["unloaded"] = new JsonArray([.. unloaded.Select(id => JsonValue.Create(id))]) };
+        }
+        var id = Required(arguments, "id");
+        var force = Bool(arguments, "force") == true;
+        var ok = await desk.LocalLlama.UnloadModelAsync(id, force, cancellationToken).ConfigureAwait(false);
+        return new JsonObject { ["id"] = id, ["unloaded"] = ok };
     }
 
     /// <summary>A task's JSON without anything that looks like a credential (tasks hold none; trigger credentials are issued separately).</summary>

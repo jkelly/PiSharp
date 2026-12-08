@@ -154,7 +154,9 @@ internal static partial class Program
             Equal("echo", detail.Config.Model?.ModelId, "config model");
             var config = (await server.Patch($"/v1/sessions/{id}/agents/reviewer/config", new JsonObject { ["thinkingLevel"] = "high", ["instructions"] = "Be brief." }))!;
             Equal("high", config["thinkingLevel"]!.GetValue<string>(), "thinking");
-            await FailsAsync(() => server.Patch($"/v1/sessions/{id}/agents/reviewer/config", new JsonObject { ["thinkingLevel"] = "max" }), "invalid", "a bad level");
+            var maxConfig = (await server.Patch($"/v1/sessions/{id}/agents/reviewer/config", new JsonObject { ["thinkingLevel"] = "max" }))!;
+            Equal("max", maxConfig["thinkingLevel"]!.GetValue<string>(), "max thinking");
+            await FailsAsync(() => server.Patch($"/v1/sessions/{id}/agents/reviewer/config", new JsonObject { ["thinkingLevel"] = "turbo" }), "invalid", "a bad level");
             await FailsAsync(() => server.Get($"/v1/sessions/{id}/agents/nobody"), "not_found", "an unknown agent");
             Equal("Lead,branch,reviewer", string.Join(",", (await server.Get($"/v1/sessions/{id}/agents"))!.AsArray().Select(agent => agent!["name"]!.GetValue<string>()).Order(StringComparer.Ordinal)),
                 "agents");

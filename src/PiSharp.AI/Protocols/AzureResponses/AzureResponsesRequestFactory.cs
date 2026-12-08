@@ -22,6 +22,7 @@ public sealed class AzureResponsesRequestFactory
     private readonly ResponsesTranscriptProjector _projector;
     private readonly JsonElement _metadata;
     private readonly string _promptCacheKeyMode;
+    private readonly bool _supportsMaxOutputTokens;
     private readonly ImmutableDictionary<string, string?> _headers;
     public Uri Endpoint { get; }
     public string DeploymentName { get; }
@@ -60,6 +61,7 @@ public sealed class AzureResponsesRequestFactory
                 throw Fail(AzureResponsesFailure.UnsupportedOptions);
             foreach (var configured in options.ConfigurationValues.Values) if (configured is not null) Bound(configured);
             var compat = _metadata.TryGetProperty("compat", out var supplied) ? supplied : default;
+            _supportsMaxOutputTokens = Flag(compat, "supportsMaxOutputTokens", true);
             _projector = new(options.Projection with
             {
                 Reasoning = _metadata.GetProperty("reasoning").GetBoolean(),
@@ -73,7 +75,8 @@ public sealed class AzureResponsesRequestFactory
             });
             DeploymentName = Truthy(options.AzureDeploymentName) ?? DeploymentMap(Value("AZURE_OPENAI_DEPLOYMENT_NAME_MAP")) ?? model.Id;
             Bound(DeploymentName); ValidateUnicode(DeploymentName);
-            var version = Truthy(options.AzureApiVersion) ?? Truthy(Value("AZURE_OPENAI_API_VERSION")) ?? "v1"; Bound(version); ValidateUnicode(version);
+            var compatVersion = compat.ValueKind == JsonValueKind.Object ? String(compat, "azureApiVersion") : null;
+            var version = Truthy(options.AzureApiVersion) ?? Truthy(Value("AZURE_OPENAI_API_VERSION")) ?? Truthy(compatVersion) ?? "v1"; Bound(version); ValidateUnicode(version);
             var baseUrl = Truthy(EcmaTrimOrNull(options.AzureBaseUrl)) ?? Truthy(EcmaTrimOrNull(Value("AZURE_OPENAI_BASE_URL")));
             var resource = Truthy(options.AzureResourceName) ?? Truthy(Value("AZURE_OPENAI_RESOURCE_NAME"));
             // Any resource name goes into the URL text as Pi's buildDefaultBaseUrl puts it (owner decision 14).
@@ -106,7 +109,7 @@ public sealed class AzureResponsesRequestFactory
         var root = new JsonObject { ["model"] = DeploymentName, ["input"] = JsonNode.Parse(input.ToString()), ["stream"] = true };
         if (_promptCacheKeyMode != "disabled" && (_options.SessionId ?? request.SessionId) is { } session) { Bound(session); ValidateUnicode(session); root["prompt_cache_key"] = string.Concat(session.EnumerateRunes().Take(64).Select(rune => rune.ToString())); }
         root["store"] = false;
-        if (_options.MaxTokens is { } cap && cap != 0) root["max_output_tokens"] = Math.Max(cap, 16);
+        if (_supportsMaxOutputTokens && _options.MaxTokens is { } cap && cap != 0) root["max_output_tokens"] = Math.Max(cap, 16);
         if (_options.Temperature is { } temperature) root["temperature"] = temperature;
         if (tools.Value.GetArrayLength() > 0) root["tools"] = JsonNode.Parse(tools.ToString());
         if (_options.ToolChoice is { } choice) root["tool_choice"] = JsonNode.Parse(choice.ToString());

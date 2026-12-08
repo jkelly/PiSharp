@@ -37,8 +37,17 @@ internal sealed record HostArguments
     /// <summary>Stop when this process exits.</summary>
     public int? ParentProcessId { get; init; }
 
+    /// <summary>Optional override forcing the network HTTPS listener on or off (tests / headless).</summary>
+    public bool? NetworkEnabled { get; init; }
+
+    /// <summary>Optional override for the network HTTPS bind address (e.g. 127.0.0.1 or 0.0.0.0).</summary>
+    public string? BindAddress { get; init; }
+
+    /// <summary>Optional override for the network HTTPS port (0 picks an ephemeral port).</summary>
+    public int? HttpsPort { get; init; }
+
     /// <summary>The usage line.</summary>
-    public const string Usage = "Usage: PiSharp.Desktop.Host [--data <dir>] [--port <n>] [--faux] [--faux-metered] [--no-autostart] [--exit-when-parent-exits <pid>]";
+    public const string Usage = "Usage: PiSharp.Desktop.Host [--data <dir>] [--port <n>] [--https-port <n>] [--bind <addr>] [--network-enabled] [--faux] [--faux-metered] [--no-autostart] [--exit-when-parent-exits <pid>]";
 
     /// <summary>Reads <paramref name="args"/>.</summary>
     /// <exception cref="ArgumentException">An unknown argument or a missing or bad value.</exception>
@@ -51,6 +60,9 @@ internal sealed record HostArguments
         var metered = false;
         var noAutostart = false;
         int? parent = null;
+        bool? networkEnabled = null;
+        string? bindAddress = null;
+        int? httpsPort = null;
         for (var index = 0; index < args.Count; index++)
         {
             var arg = args[index];
@@ -72,6 +84,13 @@ internal sealed record HostArguments
                     parent = int.TryParse(pid, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
                         ? id : throw new ArgumentException($"--exit-when-parent-exits takes a process id, not {pid}.");
                     break;
+                case "--network-enabled": networkEnabled = true; break;
+                case "--bind": bindAddress = Value(); break;
+                case "--https-port":
+                    var httpsText = Value();
+                    httpsPort = int.TryParse(httpsText, NumberStyles.None, CultureInfo.InvariantCulture, out var hport) && hport is >= 0 and <= 65535
+                        ? hport : throw new ArgumentException($"--https-port takes 0 to 65535, not {httpsText}.");
+                    break;
                 default: throw new ArgumentException($"Unknown argument {arg}. {Usage}");
             }
         }
@@ -87,6 +106,9 @@ internal sealed record HostArguments
             FauxMetered = metered,
             NoAutostart = noAutostart,
             ParentProcessId = parent,
+            NetworkEnabled = networkEnabled,
+            BindAddress = bindAddress,
+            HttpsPort = httpsPort,
         };
     }
 }

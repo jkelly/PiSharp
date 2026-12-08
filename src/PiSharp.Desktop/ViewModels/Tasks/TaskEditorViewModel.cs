@@ -40,6 +40,8 @@ public sealed partial class TaskEditorViewModel : ObservableObject
     private readonly ITaskNavigation navigation;
     private readonly bool loading;
     private string baseline = "";
+    private string preferredThinking = "medium";
+    private bool syncingThinking;
     private CancellationTokenSource? previewCancel;
 
     public TaskEditorViewModel(AppServices services, ITaskNavigation navigation, AgentTaskInfo? task, IReadOnlyList<AgentTaskInfo> tasks)
@@ -55,11 +57,17 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         TimeZones = Zones(task?.Schedule?.TimeZone);
         timeZone = TimeZones[0];
         intervalUnit = IntervalUnits[1];
+        thinkingChoices = Choices.Thinking;
         thinking = Choices.ThinkingOf("medium");
         chainAfter = ChainTasks[0];
         chainOn = ChainOnChoices[0];
         Picker.Load(navigation.Catalog, null);
         Load(task);
+        Picker.PropertyChanged += (_, e) =>
+        {
+            if (!loading && e.PropertyName == nameof(ModelPicker.Model))
+                SyncThinkingChoices(preserveCurrent: false);
+        };
         loading = false;
         baseline = Json().ToJsonString();
         PropertyChanged += OnAnyChange;
@@ -91,8 +99,63 @@ public sealed partial class TaskEditorViewModel : ObservableObject
     [ObservableProperty] private string cwd = "";
 
     public ModelPicker Picker { get; } = new();
-    public IReadOnlyList<Choice> ThinkingChoices => Choices.Thinking;
+
+    /// <summary>Updates the model picker when accounts or custom providers change, preserving the task's current selection.</summary>
+    public void RefreshCatalog(DeskModelCatalog catalog)
+    {
+        Picker.Reload(catalog);
+        SyncThinkingChoices(preserveCurrent: true);
+    }
+
+    [ObservableProperty] private IReadOnlyList<Choice> thinkingChoices;
     [ObservableProperty] private Choice thinking;
+
+    partial void OnThinkingChanged(Choice value)
+    {
+        if (!loading && !syncingThinking && value is not null) preferredThinking = value.Value;
+    }
+
+    private void SyncThinkingChoices(bool preserveCurrent)
+    {
+        var next = Choices.ThinkingFor(Picker.Model);
+        Choice target;
+        if (preserveCurrent)
+        {
+            target = Choices.ThinkingOf(preferredThinking);
+            if (!next.Any(c => string.Equals(c.Value, target.Value, StringComparison.Ordinal)))
+            {
+                var merged = new List<Choice>(next.Count + 1);
+                var inserted = false;
+                var targetIndex = -1;
+                for (var i = 0; i < Choices.Thinking.Count; i++)
+                    if (string.Equals(Choices.Thinking[i].Value, target.Value, StringComparison.Ordinal)) { targetIndex = i; break; }
+                foreach (var item in next)
+                {
+                    if (!inserted && targetIndex >= 0)
+                    {
+                        var itemIndex = -1;
+                        for (var i = 0; i < Choices.Thinking.Count; i++)
+                            if (string.Equals(Choices.Thinking[i].Value, item.Value, StringComparison.Ordinal)) { itemIndex = i; break; }
+                        if (itemIndex > targetIndex) { merged.Add(target); inserted = true; }
+                    }
+                    merged.Add(item);
+                }
+                if (!inserted) merged.Add(target);
+                next = merged;
+            }
+        }
+        else
+        {
+            target = Choices.ClampThinking(preferredThinking, next);
+        }
+        syncingThinking = true;
+        try
+        {
+            ThinkingChoices = next;
+            Thinking = target;
+        }
+        finally { syncingThinking = false; }
+    }
 
     public IReadOnlyList<PromptVariable> Variables { get; } =
     [
@@ -267,7 +330,8 @@ public sealed partial class TaskEditorViewModel : ObservableObject
             BaseBranch = Project?.Branch ?? "main";
             if (services.Preferences.DefaultProvider is { } provider && services.Preferences.DefaultModel is { } model)
                 Picker.Load(navigation.Catalog, new ModelRef(provider, model));
-            Thinking = Choices.ThinkingOf(services.Preferences.DefaultThinking);
+            preferredThinking = services.Preferences.DefaultThinking;
+            SyncThinkingChoices(preserveCurrent: false);
             return;
         }
         TaskId = task.Id;
@@ -285,7 +349,8 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         Cwd = task.Cwd ?? Project?.Path ?? "";
         Picker.Load(navigation.Catalog, task.Model is { } wire ? new ModelRef(wire.Provider, wire.ModelId) : null);
         if (task.Model is null) Picker.Model = null;
-        Thinking = Choices.ThinkingOf(task.ThinkingLevel);
+        preferredThinking = task.ThinkingLevel ?? "medium";
+        SyncThinkingChoices(preserveCurrent: true);
         WorkspaceMode = task.Workspace?.Mode ?? "in-place";
         BaseBranch = task.Workspace?.BaseBranch ?? Project?.Branch ?? "main";
         BranchTemplate = task.Workspace?.BranchTemplate ?? "task/{task}-{run}";
@@ -366,7 +431,7 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         ["cwd"] = Cwd.Trim(),
         ["projectId"] = Project?.Id,
         ["model"] = Picker.Selected is { } model ? new JsonObject { ["provider"] = model.Provider, ["modelId"] = model.ModelId } : null,
-        ["thinkingLevel"] = Thinking.Value,
+        ["thinkingLevel"] = Thinking?.Value ?? preferredThinking,
         ["workspace"] = WorkspaceJson(),
         ["schedule"] = ScheduleJson(out _),
         ["triggers"] = TriggersJson(),

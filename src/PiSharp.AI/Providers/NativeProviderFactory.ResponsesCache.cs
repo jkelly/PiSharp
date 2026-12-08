@@ -57,6 +57,9 @@ public static partial class NativeProviderFactory
                 cacheKeyMode = cacheMode.ValueKind == JsonValueKind.String ? cacheMode.GetString() : throw new InvalidOperationException();
                 if (cacheKeyMode is not ("auto" or "enabled" or "disabled")) throw new InvalidOperationException();
             }
+            string? apiKeyHeader = null;
+            if (compat.ValueKind == JsonValueKind.Object && compat.TryGetProperty("apiKeyHeader", out var keyHeaderNode) && keyHeaderNode.ValueKind != JsonValueKind.Null)
+                apiKeyHeader = keyHeaderNode.ValueKind == JsonValueKind.String ? keyHeaderNode.GetString() : throw new InvalidOperationException();
             return result with
             {
                 PromptCacheKeyMode = result.PromptCacheKeyMode ?? cacheKeyMode,
@@ -70,7 +73,8 @@ public static partial class NativeProviderFactory
                 SupportsExplicitPromptCacheMode = Flag("supportsExplicitPromptCacheMode", false),
                 // Pi 1.5.0 getCompat: supportsMidConvoEffort defaults to false.
                 SupportsMidConversationEffort = Flag("supportsMidConvoEffort", false),
-                ModelBaseUrl = metadata.Value.TryGetProperty("baseUrl", out var baseUrl) && baseUrl.ValueKind == JsonValueKind.String ? baseUrl.GetString() : null
+                ModelBaseUrl = metadata.Value.TryGetProperty("baseUrl", out var baseUrl) && baseUrl.ValueKind == JsonValueKind.String ? baseUrl.GetString() : null,
+                ApiKeyHeaderName = result.ApiKeyHeaderName ?? apiKeyHeader
             };
         }
         catch (InvalidOperationException)

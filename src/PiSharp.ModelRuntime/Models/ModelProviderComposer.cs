@@ -130,7 +130,7 @@ internal static class ModelProviderComposer
         model["maxTokens"] = Get(definition, "maxTokens")?.DeepClone() ?? 16384;
         Copy("samplingParams"); Copy("samplingParamsByThinkingLevel");
         var compat = MergeCompat(Get(config, "compat") as JsonObject, Get(definition, "compat") as JsonObject);
-        var defaultedMaxTokens = !hasExplicitMaxTokens && api is "openai-completions" or "openai-responses" && !Has(compat, "supportsMaxOutputTokens");
+        var defaultedMaxTokens = !hasExplicitMaxTokens && api is "openai-completions" or "openai-responses" or "azure-openai-responses" && !Has(compat, "supportsMaxOutputTokens");
         if (defaultedMaxTokens)
         {
             compat ??= new JsonObject();

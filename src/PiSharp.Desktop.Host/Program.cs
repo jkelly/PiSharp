@@ -6,6 +6,7 @@
 // the device's /v1 API and /v1/desk on http://127.0.0.1:<port> with one bearer token, then writes host.json. A clean stop (POST
 // /v1/desk/stop, Ctrl+C, the parent of --exit-when-parent-exits exiting) deletes host.json and closes the device.
 using System.Diagnostics;
+using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
@@ -14,6 +15,8 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using PiSharp.Desktop.Host.LocalLlama;
+using PiSharp.Desktop.Host.Network;
 using PiSharp.Durable;
 using PiSharp.Durable.Hosting;
 using PiSharp.Durable.Hosting.Testing;
@@ -79,11 +82,28 @@ internal static class HostProgram
         var token = folder.EnsureToken();
 
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory, Args = [] });
-        builder.WebHost.UseUrls($"http://127.0.0.1:{arguments.Port}");
+        var bootNetEnabled = false;
+        var bootBindAddress = "0.0.0.0";
+        var bootHttpsPort = NetworkSettings.DefaultHttpsPort;
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
             kestrel.AddServerHeader = false;
             kestrel.Limits.MaxRequestBodySize = 1024 * 1024;
+            kestrel.Listen(IPAddress.Loopback, arguments.Port);
+
+            var netStore = kestrel.ApplicationServices.GetRequiredService<NetworkStore>();
+            var netSettings = netStore.Current.Settings;
+            bootNetEnabled = arguments.NetworkEnabled ?? netSettings.Enabled;
+            bootBindAddress = !string.IsNullOrWhiteSpace(arguments.BindAddress) ? arguments.BindAddress! : netSettings.BindAddress;
+            bootHttpsPort = arguments.HttpsPort ?? netSettings.HttpsPort;
+            if (bootNetEnabled)
+            {
+                var cert = kestrel.ApplicationServices.GetRequiredService<NetworkCertStore>().EnsureCertificate();
+                var ip = bootBindAddress is "*" or "+" or "0.0.0.0" or ""
+                    ? IPAddress.Any
+                    : IPAddress.TryParse(bootBindAddress, out var parsed) ? parsed : IPAddress.Any;
+                kestrel.Listen(ip, bootHttpsPort, listen => listen.UseHttps(cert));
+            }
         });
         builder.Services.Configure<HostOptions>(host => host.ShutdownTimeout = TimeSpan.FromSeconds(5));
         builder.Logging.ClearProviders();
@@ -113,6 +133,7 @@ internal static class HostProgram
             {
                 Token = token,
                 OnError = error => log.LogWarning(error, "A device stream update failed."),
+                AuthorizeToken = desk.Network.AuthorizeDurableApi,
             });
             app.MapDeskApi(desk, token, lifetime);
 
@@ -126,9 +147,22 @@ internal static class HostProgram
             }
 
             await app.StartAsync().ConfigureAwait(false);
-            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses.FirstOrDefault()
+            var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses ?? [];
+            var httpAddress = addresses.FirstOrDefault(a => a.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                ?? addresses.FirstOrDefault()
                 ?? throw new InvalidOperationException("The server has no address.");
-            var url = new Uri(address).GetLeftPart(UriPartial.Authority).Replace("localhost", "127.0.0.1", StringComparison.Ordinal);
+            var url = new Uri(httpAddress).GetLeftPart(UriPartial.Authority).Replace("localhost", "127.0.0.1", StringComparison.Ordinal);
+            var httpsAddress = addresses.FirstOrDefault(a => a.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
+            if (httpsAddress is not null)
+            {
+                var httpsUri = new Uri(httpsAddress.Replace("[::]", "0.0.0.0", StringComparison.Ordinal));
+                desk.Network.SetListenerState(true, httpsAddress, httpsUri.Port, bootNetEnabled, bootBindAddress, bootHttpsPort);
+                log.LogInformation("Network HTTPS listener active on {HttpsUrl} (cert {Fingerprint}).", httpsAddress, desk.Network.CertFingerprint);
+            }
+            else
+            {
+                desk.Network.SetListenerState(false, null, 0, bootNetEnabled, bootBindAddress, bootHttpsPort);
+            }
             folder.WriteDiscovery(new HostDiscovery(url, Environment.ProcessId, DataFolder.Version, desk.StartedAt, folder.Root));
             log.LogInformation("Listening on {Url}.", url);
             Console.Out.WriteLine($"PiSharp Desktop host listening on {url}");
@@ -173,9 +207,40 @@ internal static class HostProgram
             provider, provider.GetService<ILogger<SignInFlows>>()));
         services.AddSingleton<ISignInFlows>(provider => provider.GetRequiredService<SignInFlows>());
 
-        // Custom providers (CustomProvidersModule): the models.json store, which the router and catalog read.
+        // Custom providers (CustomProvidersModule): the models.json store, service and tester.
         services.AddSingleton(provider => new CustomProviderStore(provider.GetRequiredService<WebAgentOptions>(), provider.GetService<ILogger<CustomProviderStore>>()));
         services.AddSingleton<ICustomProviderSource>(provider => provider.GetRequiredService<CustomProviderStore>());
+        services.AddSingleton(provider => new CustomProviderService(provider.GetRequiredService<CustomProviderStore>(), provider.GetRequiredService<IAccountStore>(),
+            provider.GetRequiredService<ICredentialVault>(), provider.GetRequiredService<CredentialsOptions>(), provider.GetService<ILogger<CustomProviderService>>()));
+        services.AddSingleton(provider => new CustomProviderTester(provider.GetRequiredService<CustomProviderService>(), provider.GetRequiredService<ICredentialVault>(),
+            provider.GetRequiredService<CredentialsOptions>()));
+
+        // Local GGUF models + GPU memory manager (local-models.json).
+        services.AddSingleton(_ => new LocalLlamaStore(folder.Root));
+        var fakeLlamaPath = Environment.GetEnvironmentVariable("PISHARP_DESKTOP_LLAMA_FAKE");
+        if (!string.IsNullOrWhiteSpace(fakeLlamaPath) && File.Exists(fakeLlamaPath))
+        {
+            var fakeGpu = new FakeGpuMonitor(fakeLlamaPath);
+            services.AddSingleton<IGpuMonitor>(fakeGpu);
+            services.AddSingleton<ILlamaServerRunner>(_ => new FakeLlamaServerRunner(fakeGpu));
+        }
+        else
+        {
+            services.AddSingleton<IGpuMonitor, CompositeGpuMonitor>();
+            services.AddSingleton<ILlamaServerRunner, LlamaServerProcessRunner>();
+        }
+        services.AddSingleton<LocalLlamaManager>();
+
+        // Networked PiSharp peers, pinned TLS certs, pairing, and LAN discovery (network.json).
+        services.AddSingleton(provider => new NetworkCertStore(folder.Root, provider.GetRequiredService<IDataProtectionProvider>()));
+        services.AddSingleton(provider => new NetworkStore(folder.Root, provider.GetRequiredService<IDataProtectionProvider>()));
+        services.AddSingleton<PairingService>();
+        var fakeNetPath = Environment.GetEnvironmentVariable("PISHARP_DESKTOP_NETWORK_FAKE");
+        if (!string.IsNullOrWhiteSpace(fakeNetPath))
+            services.AddSingleton<ILanDiscovery>(_ => new FakeLanDiscoveryService(fakeNetPath));
+        else
+            services.AddSingleton<ILanDiscovery, UdpLanDiscoveryService>();
+        services.AddSingleton<NetworkManager>();
 
         // Routing (RoutingModule), or the faux models and catalog (the core's fallbacks with --faux).
         if (arguments.Faux)
@@ -183,7 +248,10 @@ internal static class HostProgram
             services.AddSingleton(_ => FauxModelCatalog.CreateModels());
             services.AddSingleton<IDurableModels>(provider => arguments.FauxMetered
                 ? new MeteredFauxDurableModels(provider.GetRequiredService<FauxDurableModels>()) : provider.GetRequiredService<FauxDurableModels>());
-            services.AddSingleton<IModelCatalog, FauxModelCatalog>();
+            services.AddSingleton<FauxModelCatalog>();
+            services.AddSingleton<IModelCatalog>(provider => new PeerModelCatalog(
+                new LocalLlamaCatalog(provider.GetRequiredService<FauxModelCatalog>(), provider.GetRequiredService<LocalLlamaManager>()),
+                provider.GetRequiredService<NetworkManager>()));
         }
         else
         {
@@ -193,7 +261,9 @@ internal static class HostProgram
                 provider.GetRequiredService<ICredentialVault>(), provider.GetRequiredService<CredentialsOptions>(), provider.GetRequiredService<RoutingOptions>(),
                 provider.GetService<ILogger<AccountRouter>>(), provider.GetService<ICustomProviderSource>()));
             services.AddSingleton(provider => new WebDurableModels(provider.GetRequiredService<RuntimeModelCatalog>(), provider.GetRequiredService<AccountRouter>()));
-            services.AddSingleton<IModelCatalog>(provider => provider.GetRequiredService<RuntimeModelCatalog>());
+            services.AddSingleton<IModelCatalog>(provider => new PeerModelCatalog(
+                new LocalLlamaCatalog(provider.GetRequiredService<RuntimeModelCatalog>(), provider.GetRequiredService<LocalLlamaManager>()),
+                provider.GetRequiredService<NetworkManager>()));
             services.AddSingleton<IDurableModels>(provider => provider.GetRequiredService<WebDurableModels>());
         }
 

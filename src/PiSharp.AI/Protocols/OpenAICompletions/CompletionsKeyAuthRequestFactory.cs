@@ -44,6 +44,9 @@ public sealed record CompletionsKeyAuthRequestOptions(double? MaxTokens = null, 
     public string? ServiceTier { get; init; }
     /// <summary>PiSharp-only: whether to send <c>max_completion_tokens</c> / <c>max_tokens</c> (mirrors <c>compat.supportsMaxOutputTokens</c> on Responses/Codex). Default true; set false via <c>compat.supportsMaxOutputTokens: false</c> to omit it.</summary>
     public bool SupportsMaxOutputTokens { get; init; } = true;
+    /// <summary>PiSharp-only: optional HTTP header name (such as <c>api-key</c> for Azure OpenAI / APIM gateways) to carry the API key
+    /// instead of <c>Authorization: Bearer</c>. Null keeps the default <c>Authorization: Bearer</c> header.</summary>
+    public string? ApiKeyHeaderName { get; init; }
     /// <summary>Source StreamOptions.identity (Pi 1.5.0 identity.ts): the User-Agent and attribution headers, below the model,
     /// session and request headers. Null: a detailed User-Agent and no attribution.</summary>
     public ClientIdentity? Identity { get; init; }
@@ -93,6 +96,7 @@ public sealed class CompletionsKeyAuthRequestFactory
             _options.SessionAffinityFormat is not ("openai" or "openai-nosession" or "openrouter") ||
             _options.ReasoningFormat is { } format && !Enum.IsDefined(format)) throw Fail(CompletionsRequestFailure.InvalidConfiguration);
         if (_options.RequestModelId is { } requestModel && !Identity(requestModel)) throw Fail(CompletionsRequestFailure.InvalidConfiguration);
+        if (_options.ApiKeyHeaderName is { } configuredKeyHeader) ValidateApiKeyHeaderName(configuredKeyHeader);
         if (endpoint.AbsoluteUri.Length > _options.MaximumEndpointCharacters || expectedModel.Id.Length > _options.MaximumModelCharacters ||
             _options.RequestModelId?.Length > _options.MaximumModelCharacters ||
             expectedModel.Provider.Length > _options.MaximumModelCharacters || Math.Abs(_options.MaxTokens ?? 0) > _options.MaximumTokenMagnitude ||
@@ -271,10 +275,13 @@ public sealed class CompletionsKeyAuthRequestFactory
                 // Source Object.assign invokes Object.prototype.__proto__'s setter. It creates no own JSON field.
                 if (property.Name != "__proto__") Add(property.Name, JsonData.FromElement(property.Value));
             }
-        var headers = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
-        { ["authorization"] = "Bearer " + explicitApiKey, ["content-type"] = "application/json" };
+        var headers = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase) { ["content-type"] = "application/json" };
+        if (_options.ApiKeyHeaderName is { Length: > 0 } keyHeader) headers[keyHeader] = explicitApiKey;
+        else headers["authorization"] = "Bearer " + explicitApiKey;
         foreach (var pair in _headers) headers[pair.Key] = pair.Value?.Trim(' ', '\t');
-        CheckHeaders(headers, includeAuthorization: true);
+        CheckHeaders(headers, includeAuthorization: _options.ApiKeyHeaderName is null);
+        if (_options.ApiKeyHeaderName is { Length: > 0 } requiredKeyHeader && !headers.ContainsKey(requiredKeyHeader))
+            throw Fail(CompletionsRequestFailure.ResourceLimit);
         using var buffer = new MemoryStream((int)bytes);
         using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = CompletionsJson.Output.Encoder }))
         {
@@ -373,8 +380,10 @@ public sealed class CompletionsKeyAuthRequestFactory
                 return value.GetString()!;
             }
             var provider = Required("provider"); var id = Required("id"); var baseUrl = Required("baseUrl");
+            var queryIndex = baseUrl.IndexOf('?');
+            var expectedUrl = queryIndex < 0 ? baseUrl.TrimEnd('/') + "/chat/completions" : baseUrl[..queryIndex].TrimEnd('/') + "/chat/completions" + baseUrl[queryIndex..];
             if (provider != _model.Provider || id != _model.Id || Required("api") != _model.Api ||
-                !Uri.TryCreate(baseUrl.TrimEnd('/') + "/chat/completions", UriKind.Absolute, out var endpoint) || endpoint != _endpoint)
+                !Uri.TryCreate(expectedUrl, UriKind.Absolute, out var endpoint) || endpoint != _endpoint)
                 throw Fail(CompletionsRequestFailure.InvalidConfiguration);
             if (model.TryGetProperty("type", out var type) && (type.ValueKind != JsonValueKind.String || type.GetString() != "chat"))
                 throw Fail(CompletionsRequestFailure.UnsupportedContent);
@@ -442,6 +451,8 @@ public sealed class CompletionsKeyAuthRequestFactory
                 throw Fail(CompletionsRequestFailure.InvalidConfiguration);
             var cacheKeyMode = Text("promptCacheKeyMode", "auto");
             if (cacheKeyMode is not ("auto" or "enabled" or "disabled")) throw Fail(CompletionsRequestFailure.InvalidConfiguration);
+            var apiKeyHeader = Text("apiKeyHeader", null);
+            if (apiKeyHeader is not null) ValidateApiKeyHeaderName(apiKeyHeader);
             var requiresTools = Flag("requiresToolsWithToolHistory", false);
             var requiresContent = Flag("requiresNonNullAssistantContent", false);
             var options = _options with
@@ -451,6 +462,7 @@ public sealed class CompletionsKeyAuthRequestFactory
                 SupportsStore = Flag("supportsStore", !nonStandard), SupportsUsageInStreaming = Flag("supportsUsageInStreaming", true),
                 SupportsReasoningEffort = Flag("supportsReasoningEffort", !isGrok && !isZai && !isMoonshot && !isTogether && !isGateway && !isNvidia && !isAntLing),
                 SupportsMaxOutputTokens = Flag("supportsMaxOutputTokens", _options.SupportsMaxOutputTokens),
+                ApiKeyHeaderName = _options.ApiKeyHeaderName ?? apiKeyHeader,
                 MaxTokensField = maxTokensField, SendSessionAffinityHeaders = Flag("sendSessionAffinityHeaders", isOpenRouter), SessionAffinityFormat = affinityFormat,
                 SupportsLongCacheRetention = Flag("supportsLongCacheRetention", !isTogether && !isWorkers && !isGateway && !isNvidia && !isAntLing),
                 ReasoningFormat = thinkingFormat == "openrouter" ? CompletionsReasoningFormat.OpenRouter : CompletionsReasoningFormat.OpenAI,
@@ -798,6 +810,14 @@ public sealed class CompletionsKeyAuthRequestFactory
     }
     private static void HeaderName(string value)
     { if (value.Length == 0 || value.Any(character => !(char.IsAsciiLetterOrDigit(character) || "!#$%&'*+-.^_`|~".Contains(character)))) throw Fail(CompletionsRequestFailure.InvalidConfiguration); }
+    private static void ValidateApiKeyHeaderName(string value)
+    {
+        HeaderName(value);
+        if (value.Equals("host", StringComparison.OrdinalIgnoreCase) || value.Equals("content-length", StringComparison.OrdinalIgnoreCase) ||
+            value.Equals("content-type", StringComparison.OrdinalIgnoreCase) || value.Equals("transfer-encoding", StringComparison.OrdinalIgnoreCase) ||
+            value.Equals("connection", StringComparison.OrdinalIgnoreCase))
+            throw Fail(CompletionsRequestFailure.InvalidConfiguration);
+    }
     private static void HeaderValue(string value)
     { if (value.Any(character => character is not '\t' && (character is < ' ' or > '~'))) throw Fail(CompletionsRequestFailure.InvalidConfiguration); }
     private static CompletionsRequestException Fail(CompletionsRequestFailure failure) => CompletionsJson.Fail(failure);

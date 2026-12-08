@@ -138,7 +138,7 @@ internal sealed class LiveSessionSelection
         "azure" => api is "azure-openai-responses" or "openai-completions",
         // IMPL-A1: per-request auth routes (Bedrock SigV4, Codex OAuth, Copilot tokens, Cloudflare ids).
         _ when LiveProviderRoute.Handles(provider) => LiveProviderRoute.SupportsApi(provider, api),
-        _ => api is "openai-completions" or "openai-responses" or "anthropic-messages" or "google-generative-ai" or "pi-messages" or "mistral-conversations"
+        _ => api is "openai-completions" or "openai-responses" or "azure-openai-responses" or "anthropic-messages" or "google-generative-ai" or "pi-messages" or "mistral-conversations"
     };
     internal FrozenCatalogModel Definition { get; }
     internal ModelDescriptor Model { get; }
@@ -813,6 +813,10 @@ internal sealed class LiveSessionConnection(LiveSessionSelection selection, Http
                     new(Reasoning: reasoning, MaximumMessages: PiRequestBudget.RequestMessages, MaximumEntryCharacters: PiPayloadBudget.RequestEntryCharacters, MaximumInputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputCharacters: PiPayloadBudget.RequestPayloadBytes) { ModelSupportsImages = definition.DeclaresImageInput },
                     new(SupportsMaxOutputTokens: true, MaxOutputTokens: maximum, MaximumPayloadBytes: PiPayloadBudget.RequestPayloadBytes, CacheRetention: summary ? "none" : CacheRetention) { Headers = headers },
                     metadata, handler, thinkingProfile: !plain));
+            case "azure-openai-responses":
+                return BindWithThinkingFallback(definition.Raw, metadata => NativeProviderFactory.CreateCatalogAzureResponses(model, credential, metadata,
+                    new(Reasoning: reasoning, MaximumMessages: PiRequestBudget.RequestMessages, MaximumEntryCharacters: PiPayloadBudget.RequestEntryCharacters, MaximumInputCharacters: PiPayloadBudget.RequestPayloadBytes, MaximumOutputCharacters: PiPayloadBudget.RequestPayloadBytes) { ModelSupportsImages = definition.DeclaresImageInput },
+                    maximum, Azure, handler, fixedReasoningOff: plain, headers: headers));
             case "anthropic-messages":
                 return BindWithThinkingFallback(definition.Raw, metadata => NativeProviderFactory.CreateCatalogAnthropic(model, definition.BaseUrl, credential,
                     AnthropicThinkingCompat(new(MaximumTokens: maximum, ModelReasoning: reasoning, ModelSupportsImages: definition.DeclaresImageInput,

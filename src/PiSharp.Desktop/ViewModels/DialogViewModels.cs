@@ -24,6 +24,8 @@ public sealed partial class NewThreadViewModel : OverlayViewModel
 {
     private readonly AppServices services;
     private readonly Action<DeskThread> created;
+    private string preferredThinking;
+    private bool clampingThinking;
 
     public NewThreadViewModel(AppServices services, IReadOnlyList<DeskProject> projects, DeskModelCatalog catalog, DeskProject? project,
         Action<DeskThread> created)
@@ -34,7 +36,13 @@ public sealed partial class NewThreadViewModel : OverlayViewModel
         foreach (var each in projects) Projects.Add(each);
         var prefs = services.Preferences;
         Picker.Load(catalog, prefs.DefaultProvider is { } provider && prefs.DefaultModel is { } model ? new ModelRef(provider, model) : null);
-        thinking = Choices.ThinkingOf(prefs.DefaultThinking);
+        preferredThinking = prefs.DefaultThinking;
+        thinkingChoices = Choices.ThinkingFor(Picker.Model);
+        thinking = Choices.ClampThinking(preferredThinking, thinkingChoices);
+        Picker.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ModelPicker.Model)) SyncThinkingChoices();
+        };
         access = Choices.AccessOf(prefs.DefaultAccess);
         useWorktree = prefs.DefaultWorkspace == "worktree";
         SelectedProject = project ?? Projects.FirstOrDefault();
@@ -42,7 +50,15 @@ public sealed partial class NewThreadViewModel : OverlayViewModel
 
     public ObservableCollection<DeskProject> Projects { get; } = [];
     public ModelPicker Picker { get; } = new();
-    public IReadOnlyList<Choice> ThinkingChoices => Choices.Thinking;
+
+    /// <summary>Updates the model picker when the catalog refreshes, preserving the selected model and updating its thinking levels.</summary>
+    public void RefreshCatalog(DeskModelCatalog catalog)
+    {
+        Picker.Reload(catalog);
+        SyncThinkingChoices();
+    }
+
+    [ObservableProperty] private IReadOnlyList<Choice> thinkingChoices;
     public IReadOnlyList<Choice> AccessChoices => Choices.Access;
 
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(StartCommand))] private DeskProject? selectedProject;
@@ -68,6 +84,24 @@ public sealed partial class NewThreadViewModel : OverlayViewModel
         OnPropertyChanged(nameof(InPlaceText));
         if (value is { IsGitRepository: false }) UseWorktree = false;
         BaseBranch = value?.Branch ?? "";
+    }
+
+    partial void OnThinkingChanged(Choice value)
+    {
+        if (!clampingThinking && value is not null) preferredThinking = value.Value;
+    }
+
+    private void SyncThinkingChoices()
+    {
+        var next = Choices.ThinkingFor(Picker.Model);
+        var target = Choices.ClampThinking(preferredThinking, next);
+        clampingThinking = true;
+        try
+        {
+            ThinkingChoices = next;
+            Thinking = target;
+        }
+        finally { clampingThinking = false; }
     }
 
     partial void OnAccessChanged(Choice value) => OnPropertyChanged(nameof(Hint));
@@ -96,7 +130,7 @@ public sealed partial class NewThreadViewModel : OverlayViewModel
         BaseBranch = UseWorktree && BaseBranch.Trim().Length > 0 ? BaseBranch.Trim() : null,
         Branch = UseWorktree && Branch.Trim().Length > 0 ? Branch.Trim() : null,
         Model = Picker.Selected,
-        ThinkingLevel = Thinking.Value,
+        ThinkingLevel = Thinking?.Value ?? preferredThinking,
         AccessMode = Access.Value,
         PlanMode = PlanMode ? true : null,
         FirstMessage = FirstMessage.Trim().Length > 0 ? FirstMessage.Trim() : null,

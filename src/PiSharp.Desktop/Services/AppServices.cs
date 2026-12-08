@@ -46,6 +46,7 @@ public interface IShell
 {
     string? PickFolder(string? start);
     IReadOnlyList<string> PickFiles();
+    string? PickFile(string title, string filter, string? initialDirectory = null);
     string? SaveFile(string suggestedName, string filter);
     void Open(string pathOrUrl);
     bool Confirm(string title, string text);
@@ -60,6 +61,8 @@ public sealed class NullShell : IShell
     public List<string> Opened { get; } = [];
     public string? PickFolder(string? start) => null;
     public IReadOnlyList<string> PickFiles() => [];
+    public string? PickedFile { get; set; }
+    public string? PickFile(string title, string filter, string? initialDirectory = null) => PickedFile;
     public string? SaveFile(string suggestedName, string filter) => null;
     public void Open(string pathOrUrl) => Opened.Add(pathOrUrl);
     public bool Confirm(string title, string text)

@@ -8,7 +8,13 @@
                     xmlns:v="clr-namespace:PiSharp.Desktop.Views"
                     xmlns:tv="clr-namespace:PiSharp.Desktop.Views.Tasks"
                     xmlns:ovm="clr-namespace:PiSharp.Desktop.ViewModels.Tools"
-                    xmlns:ov="clr-namespace:PiSharp.Desktop.Views.Tools">
+                    xmlns:ov="clr-namespace:PiSharp.Desktop.Views.Tools"
+                    xmlns:pvm="clr-namespace:PiSharp.Desktop.ViewModels.Providers"
+                    xmlns:pv="clr-namespace:PiSharp.Desktop.Views.Providers"
+                    xmlns:lmvm="clr-namespace:PiSharp.Desktop.ViewModels.LocalModels"
+                    xmlns:lmv="clr-namespace:PiSharp.Desktop.Views.LocalModels"
+                    xmlns:nvm="clr-namespace:PiSharp.Desktop.ViewModels.Network"
+                    xmlns:nv="clr-namespace:PiSharp.Desktop.Views.Network">
   <DataTemplate DataType="{x:Type vm:WelcomeViewModel}"><v:WelcomeView /></DataTemplate>
   <DataTemplate DataType="{x:Type th:ThreadViewModel}"><v:ThreadView /></DataTemplate>
   <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><v:SettingsView /></DataTemplate>
@@ -23,6 +29,15 @@
   <DataTemplate DataType="{x:Type ovm:McpServerEditorViewModel}"><ov:McpServerDialog /></DataTemplate>
   <DataTemplate DataType="{x:Type ovm:McpImportViewModel}"><ov:McpImportDialog /></DataTemplate>
   <DataTemplate DataType="{x:Type ovm:McpLogsViewModel}"><ov:McpLogsDialog /></DataTemplate>
+  <DataTemplate DataType="{x:Type pvm:CustomProvidersPageViewModel}"><pv:CustomProvidersView /></DataTemplate>
+  <DataTemplate DataType="{x:Type pvm:CustomProviderEditorViewModel}"><pv:CustomProviderEditorDialog /></DataTemplate>
+  <DataTemplate DataType="{x:Type pvm:CustomProviderImportViewModel}"><pv:CustomProviderImportDialog /></DataTemplate>
+  <DataTemplate DataType="{x:Type lmvm:LocalModelsPageViewModel}"><lmv:LocalModelsView /></DataTemplate>
+  <DataTemplate DataType="{x:Type lmvm:LocalModelEditorViewModel}"><lmv:LocalModelEditorDialog /></DataTemplate>
+  <DataTemplate DataType="{x:Type lmvm:LocalModelLogsViewModel}"><lmv:LocalModelLogsDialog /></DataTemplate>
+  <DataTemplate DataType="{x:Type nvm:NetworkSettingsViewModel}"><nv:NetworkSettingsView /></DataTemplate>
+  <DataTemplate DataType="{x:Type nvm:PairHostDialogViewModel}"><nv:PairHostDialog /></DataTemplate>
+  <DataTemplate DataType="{x:Type nvm:AddPeerDialogViewModel}"><nv:AddPeerDialog /></DataTemplate>
 
   <!-- The right panel's placeholder until PiSharp.Desktop.Panels provides DiffPanel, TerminalPanel and GitPanel. -->
   <DataTemplate DataType="{x:Type th:PanelPlaceholder}">

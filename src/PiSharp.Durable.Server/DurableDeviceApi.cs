@@ -40,7 +40,7 @@ public static partial class DurableDeviceApi
                 ? header[7..].Trim() : http.Request.Headers["X-DPI-Token"].ToString();
             try
             {
-                if (!DeviceTokens.Matches(presented, tokenHash))
+                if (!DeviceTokens.Matches(presented, tokenHash) && options.AuthorizeToken?.Invoke(presented, http) != true)
                 {
                     var credential = host.AuthenticateTriggerCredential(presented);
                     if (credential is null) return Error(DurableErrorCodes.Unauthorized, "A valid bearer token is required.");

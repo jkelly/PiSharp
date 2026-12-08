@@ -15,7 +15,13 @@ public static class Choices
 {
     public static IReadOnlyList<Choice> Thinking { get; } =
     [
-        new("off", "Off"), new("low", "Low"), new("medium", "Medium"), new("high", "High"),
+        new("off", "Off"),
+        new("minimal", "Minimal"),
+        new("low", "Low"),
+        new("medium", "Medium"),
+        new("high", "High"),
+        new("xhigh", "Extra high"),
+        new("max", "Max"),
     ];
 
     /// <summary>The access modes, as the Workbench approval modes: <c>ask</c>, <c>allowList</c>, <c>auto</c>.</summary>
@@ -26,7 +32,45 @@ public static class Choices
         new("auto", "Full access", "Nothing asks. The command guard still blocks destructive commands"),
     ];
 
-    public static Choice ThinkingOf(string? value) => Thinking.FirstOrDefault(choice => choice.Value == value) ?? Thinking[2];
+    public static Choice ThinkingOf(string? value) =>
+        Thinking.FirstOrDefault(choice => string.Equals(choice.Value, value, StringComparison.Ordinal))
+        ?? Thinking[3];
+
+    /// <summary>The thinking choices supported by <paramref name="model"/>, or all canonical levels when the host did not report them.</summary>
+    public static IReadOnlyList<Choice> ThinkingFor(DeskModel? model)
+    {
+        if (model?.ThinkingLevels is not { Count: > 0 } listed) return Thinking;
+        var result = new List<Choice>(listed.Count);
+        foreach (var choice in Thinking)
+            if (listed.Contains(choice.Value, StringComparer.Ordinal)) result.Add(choice);
+        foreach (var raw in listed)
+            if (!string.IsNullOrWhiteSpace(raw) && result.All(c => !string.Equals(c.Value, raw, StringComparison.Ordinal)))
+                result.Add(new Choice(raw, raw));
+        return result.Count > 0 ? result : [Thinking[0]];
+    }
+
+    /// <summary>Clamps <paramref name="level"/> to <paramref name="available"/> following Pi's clampThinkingLevel rule: exact match,
+    /// else nearest supported level above, else nearest below, else first available.</summary>
+    public static Choice ClampThinking(string? level, IReadOnlyList<Choice> available)
+    {
+        if (available.Count == 0) return Thinking[0];
+        if (level is not null && available.FirstOrDefault(c => string.Equals(c.Value, level, StringComparison.Ordinal)) is { } exact)
+            return exact;
+        var requested = -1;
+        if (level is not null)
+        {
+            for (var index = 0; index < Thinking.Count; index++)
+                if (string.Equals(Thinking[index].Value, level, StringComparison.Ordinal)) { requested = index; break; }
+        }
+        if (requested < 0) return available[0];
+        for (var index = requested; index < Thinking.Count; index++)
+            if (available.FirstOrDefault(c => string.Equals(c.Value, Thinking[index].Value, StringComparison.Ordinal)) is { } above)
+                return above;
+        for (var index = requested - 1; index >= 0; index--)
+            if (available.FirstOrDefault(c => string.Equals(c.Value, Thinking[index].Value, StringComparison.Ordinal)) is { } below)
+                return below;
+        return available[0];
+    }
 
     public static Choice AccessOf(string? value) => Access.FirstOrDefault(choice => choice.Value == value) ?? Access[0];
 }
@@ -53,14 +97,17 @@ public sealed partial class ModelPicker : ObservableObject
 
     public string? LogoKey => Provider?.LogoKey ?? Provider?.Id;
 
-    /// <summary>"$5 / $25" per million tokens, or empty.</summary>
+    /// <summary>"$5 / $25" per million tokens, or empty for free/local/unpriced models.</summary>
     public static string Price(DeskModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
-        return model.InputPrice is { } input && model.OutputPrice is { } output
+        return model.InputPrice is { } input && model.OutputPrice is { } output && (input > 0 || output > 0)
             ? $"${input.ToString("0.##", CultureInfo.InvariantCulture)} / ${output.ToString("0.##", CultureInfo.InvariantCulture)}"
             : "";
     }
+
+    /// <summary>Reloads <paramref name="catalog"/> while keeping the current selection when still available.</summary>
+    public void Reload(DeskModelCatalog catalog) => Load(catalog, Selected);
 
     /// <summary>Fills the lists and selects <paramref name="current"/>, else the catalog's default, else the first connected model.</summary>
     public void Load(DeskModelCatalog catalog, ModelRef? current)

@@ -50,7 +50,7 @@ internal static partial class Program
     private static HttpResponseMessage Respond(Seen seen, string model)
     {
         string? body = seen.Url.Contains("/chat/completions", StringComparison.Ordinal) ? CompletionsSse :
-            seen.Url.EndsWith("/responses", StringComparison.Ordinal) ? ResponsesSse :
+            seen.Url.Contains("/responses", StringComparison.Ordinal) ? ResponsesSse :
             seen.Url.Contains("/v1/messages", StringComparison.Ordinal) ? MessagesSse(model) : null;
         return body is null
             ? new(HttpStatusCode.BadRequest) { Content = new StringContent("{\"error\":{\"message\":\"authored fake endpoint\"}}", Encoding.UTF8, "application/json") }
@@ -63,6 +63,7 @@ internal static partial class Program
         ("live.provider-api-routes-are-available-before-any-request", LiveUnsupported),
         ("live.models-json-custom-provider-headers-and-auth-header", LiveCustomProvider),
         ("live.models-json-unset-max-tokens-omits-output-cap", LiveUnsetMaxTokens),
+        ("live.models-json-custom-azure-and-apikey-header", LiveCustomAzureAndApiKeyHeader),
         ("live.models-json-key-and-headers-for-anthropic-azure-and-mistral", LiveConfiguredHeaders),
         ("live.cli-patterns-fallback-thinking-and-ambiguity", LivePatterns),
         ("live.scoped-models-and-settings-defaults", LiveScoped),
@@ -268,6 +269,72 @@ internal static partial class Program
 
         var respUncapped = await SendBodyAsync("local-resp", "resp-uncapped");
         Check(!respUncapped.TryGetProperty("max_output_tokens", out _), "unset maxTokens on openai-responses omits max_output_tokens: " + respUncapped);
+    });
+
+    private static Task LiveCustomAzureAndApiKeyHeader() => WithTemp("live-custom-azure", async root =>
+    {
+        var models = Path.Combine(root, "models.json");
+        await File.WriteAllTextAsync(models, """
+            {"providers":{
+              "my-azure-resp":{
+                "baseUrl":"https://myres.openai.azure.com/openai/v1",
+                "apiKey":"$AZ_RESP_KEY",
+                "api":"azure-openai-responses",
+                "compat":{"azureApiVersion":"2025-04-01-preview"},
+                "models":[
+                  {"id":"gpt-5-dep","reasoning":true,"input":["text","image"],"contextWindow":200000},
+                  {"id":"gpt-5-capped","reasoning":false,"input":["text"],"contextWindow":200000,"maxTokens":4096}
+                ]
+              },
+              "my-azure-chat":{
+                "baseUrl":"https://myres.openai.azure.com/openai/deployments/gpt4-dep?api-version=2024-10-21",
+                "apiKey":"$AZ_CHAT_KEY",
+                "api":"openai-completions",
+                "compat":{"apiKeyHeader":"api-key"},
+                "models":[{"id":"gpt4-dep","reasoning":false,"input":["text"],"contextWindow":128000}]
+              },
+              "my-apim-resp":{
+                "baseUrl":"https://gateway.example.test/openai/v1",
+                "apiKey":"$APIM_KEY",
+                "api":"openai-responses",
+                "compat":{"apiKeyHeader":"Ocp-Apim-Subscription-Key"},
+                "models":[{"id":"gpt-5","reasoning":false,"input":["text"],"contextWindow":128000,"maxTokens":2048}]
+              }
+            }}
+            """);
+        var endpoint = new LiveEndpoint(seen => Respond(seen, "m"));
+        var runtime = new LiveSessionRuntime(Env(("AZ_RESP_KEY", "az-resp-secret"), ("AZ_CHAT_KEY", "az-chat-secret"), ("APIM_KEY", "apim-secret")),
+            () => endpoint, ModelsPath: models);
+
+        async Task<Seen> SendAsync(string provider, string id)
+        {
+            var selection = await new SettingsModelSelection(provider, id, null) { UseModelMaximumTokens = true }
+                .ResolveAsync(null, runtime, null, false, CancellationToken.None);
+            using var connection = selection.Connect(runtime);
+            Check(await Drive(connection.CreateTransport(), selection.Model) is StreamDone, $"{provider}/{id} completed");
+            return endpoint.Snapshot()[^1];
+        }
+
+        var azUncapped = await SendAsync("my-azure-resp", "gpt-5-dep");
+        Equal("https://myres.openai.azure.com/openai/v1/responses?api-version=2025-04-01-preview", azUncapped.Url, "custom azure-openai-responses URL");
+        Equal("az-resp-secret", azUncapped.Headers["api-key"], "custom azure-openai-responses api-key header");
+        Check(!azUncapped.Headers.ContainsKey("authorization"), "custom azure-openai-responses omits Authorization");
+        var azUncappedBody = JsonDocument.Parse(azUncapped.Body!).RootElement;
+        Check(!azUncappedBody.TryGetProperty("max_output_tokens", out _), "omitted maxTokens on custom azure-openai-responses omits max_output_tokens");
+
+        var azCapped = await SendAsync("my-azure-resp", "gpt-5-capped");
+        var azCappedBody = JsonDocument.Parse(azCapped.Body!).RootElement;
+        Equal(4096, azCappedBody.GetProperty("max_output_tokens").GetInt32(), "explicit maxTokens on custom azure-openai-responses sends max_output_tokens");
+
+        var azChat = await SendAsync("my-azure-chat", "gpt4-dep");
+        Equal("https://myres.openai.azure.com/openai/deployments/gpt4-dep/chat/completions?api-version=2024-10-21", azChat.Url, "deployment URL preserves api-version query");
+        Equal("az-chat-secret", azChat.Headers["api-key"], "compat.apiKeyHeader sends api-key on openai-completions");
+        Check(!azChat.Headers.ContainsKey("authorization"), "compat.apiKeyHeader omits Authorization on openai-completions");
+
+        var apimResp = await SendAsync("my-apim-resp", "gpt-5");
+        Equal("https://gateway.example.test/openai/v1/responses", apimResp.Url, "APIM openai-responses URL");
+        Equal("apim-secret", apimResp.Headers["Ocp-Apim-Subscription-Key"], "compat.apiKeyHeader sends custom header on openai-responses");
+        Check(!apimResp.Headers.ContainsKey("authorization"), "compat.apiKeyHeader omits Authorization on openai-responses");
     });
 
     private static async Task LivePatterns()

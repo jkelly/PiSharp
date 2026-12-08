@@ -40,6 +40,14 @@ public sealed class WpfShell : IShell
         return dialog.ShowDialog(Application.Current?.MainWindow) == true ? dialog.FileNames : [];
     }
 
+    public string? PickFile(string title, string filter, string? initialDirectory = null)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Multiselect = false, Title = title, Filter = filter };
+        if (!string.IsNullOrWhiteSpace(initialDirectory) && Directory.Exists(initialDirectory))
+            dialog.InitialDirectory = initialDirectory;
+        return dialog.ShowDialog(Application.Current?.MainWindow) == true ? dialog.FileName : null;
+    }
+
     public string? SaveFile(string suggestedName, string filter)
     {
         var dialog = new Microsoft.Win32.SaveFileDialog { FileName = suggestedName, Filter = filter };

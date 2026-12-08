@@ -1,0 +1,102 @@
+<!-- Connect Peer dialog: Tab 1 pairs with another PiSharp Desktop Host (6-digit code or pisharp-pair:// link);
+     Tab 2 connects manually to headless `pisharp durable serve` or token-authenticated servers. -->
+<UserControl x:Class="PiSharp.Desktop.Views.Network.AddPeerDialog"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:PiSharp.Desktop.Controls"
+             Width="620">
+  <Border Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" CornerRadius="14" Effect="{StaticResource ShadowLg}">
+    <DockPanel>
+      <StackPanel DockPanel.Dock="Top">
+        <DockPanel Margin="18,14,14,8">
+          <Button DockPanel.Dock="Right" Style="{StaticResource IconBtn}" Content="&#xE711;" Command="{Binding CancelCommand}" />
+          <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </DockPanel>
+        <Border BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="18,0">
+          <StackPanel Orientation="Horizontal">
+            <RadioButton Style="{StaticResource Tab}" GroupName="AddPeerTab" Content="Pair Desktop Host (6-digit code)" Command="{Binding SetTabCommand}" CommandParameter="pair"
+                         IsChecked="{Binding IsPairTab, Mode=OneWay}" />
+            <RadioButton Style="{StaticResource Tab}" GroupName="AddPeerTab" Content="Manual URL &amp; Token (Durable CLI / Proxy)" Command="{Binding SetTabCommand}" CommandParameter="manual"
+                         IsChecked="{Binding IsManualTab, Mode=OneWay}" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+      <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="18,12,18,14">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button Style="{StaticResource Btn}" Content="Cancel" Command="{Binding CancelCommand}" Margin="0,0,8,0"
+                    IsEnabled="{Binding Busy, Converter={x:Static c:Not.Instance}}" />
+            <Button Style="{StaticResource BtnPrimary}" Content="Connect" Command="{Binding ConnectCommand}" IsDefault="True"
+                    IsEnabled="{Binding Busy, Converter={x:Static c:Not.Instance}}" />
+          </StackPanel>
+          <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"
+                     Visibility="{Binding Error, Converter={StaticResource Present}}" />
+        </DockPanel>
+      </Border>
+
+      <StackPanel Margin="18,14,18,18">
+        <!-- TAB 1: PAIR DESKTOP HOST -->
+        <StackPanel Visibility="{Binding IsPairTab, Converter={StaticResource Vis}}">
+          <TextBlock Text="Remote host URL or pisharp-pair:// link" Style="{StaticResource Label}" />
+          <TextBox x:Name="First" Style="{StaticResource InputMono}" Text="{Binding UrlOrPairString, UpdateSourceTrigger=PropertyChanged}"
+                   c:Ui.Placeholder="https://192.168.1.50:4796 or pisharp-pair://..." Margin="0,0,0,12" />
+
+          <Grid Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="180" />
+              <ColumnDefinition Width="12" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+              <TextBlock Text="6-digit pairing code" Style="{StaticResource Label}" />
+              <TextBox Style="{StaticResource InputMono}" Text="{Binding Code, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="123456" />
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <TextBlock Text="Display name (optional)" Style="{StaticResource Label}" />
+              <TextBox Style="{StaticResource Input}" Text="{Binding DisplayName, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="RTX 4090 Workstation" />
+            </StackPanel>
+          </Grid>
+
+          <TextBlock Text="TLS certificate SHA-256 fingerprint (auto-pinned if blank)" Style="{StaticResource Label}" />
+          <TextBox Style="{StaticResource InputMono}" Text="{Binding CertFingerprint, UpdateSourceTrigger=PropertyChanged}"
+                   c:Ui.Placeholder="AA:BB:CC:... (optional)" Margin="0,0,0,12" />
+        </StackPanel>
+
+        <!-- TAB 2: MANUAL URL + TOKEN -->
+        <StackPanel Visibility="{Binding IsManualTab, Converter={StaticResource Vis}}">
+          <TextBlock Text="PiSharp server URL (pisharp durable serve, Tailscale, Caddy, or SSH tunnel)" Style="{StaticResource Label}" />
+          <TextBox Style="{StaticResource InputMono}" Text="{Binding ManualUrl, UpdateSourceTrigger=PropertyChanged}"
+                   c:Ui.Placeholder="https://buildbox.ts.net or http://127.0.0.1:14780" Margin="0,0,0,12" />
+
+          <TextBlock Text="Device bearer token" Style="{StaticResource Label}" />
+          <TextBox Style="{StaticResource InputMono}" Text="{Binding ManualToken, UpdateSourceTrigger=PropertyChanged}"
+                   c:Ui.Placeholder="Paste token from pisharp durable token" Margin="0,0,0,12" />
+
+          <Grid Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="12" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+              <TextBlock Text="TLS verification" Style="{StaticResource Label}" />
+              <ComboBox ItemsSource="{Binding TlsModes}" SelectedItem="{Binding TlsMode}" DisplayMemberPath="Label" />
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <TextBlock Text="Display name (optional)" Style="{StaticResource Label}" />
+              <TextBox Style="{StaticResource Input}" Text="{Binding ManualName, UpdateSourceTrigger=PropertyChanged}" c:Ui.Placeholder="Linux Build Box" />
+            </StackPanel>
+          </Grid>
+
+          <TextBlock Text="Pinned TLS SHA-256 fingerprint (optional)" Style="{StaticResource Label}" />
+          <TextBox Style="{StaticResource InputMono}" Text="{Binding ManualFingerprint, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12" />
+        </StackPanel>
+
+        <!-- Shared toggles -->
+        <CheckBox Content="Expose this peer's local GGUF GPU models in my model picker" IsChecked="{Binding UseRemoteGpuModels}" Margin="0,0,0,6" />
+        <CheckBox Content="Auto-allow agent delegation (peer_start_thread / peer_send_message without asking)" IsChecked="{Binding AutoAllowDelegation}" />
+      </StackPanel>
+    </DockPanel>
+  </Border>
+</UserControl>
