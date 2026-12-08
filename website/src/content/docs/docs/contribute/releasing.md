@@ -40,7 +40,11 @@ Releases are prepared on a `release/<version>` branch, such as `release/1.5.0`, 
 
 A separate commit then re-seals the derivative integrity table, because `Directory.Build.props`, `README.md`, `THIRD-PARTY-NOTICES.md` and other files above are pinned there. See [Derivative integrity pins](/docs/contribute/porting/#derivative-integrity-pins).
 
-### Published release 1.7.0.5
+### Published release 1.7.0.6
+
+The 1.7.0.6 patch adds custom provider management, a local GGUF runner with GPU memory management, networked PiSharp peering with remote GPU sharing, and full per-model effort/thinking levels (`off` through `max`) to PiSharp Desktop and the durable stack, on the Pi and Pi Durable 1.7.0 baseline. The tagged workflow passed on attempt 1 from commit `c61c19dbadf1cb08cc23e52c1c4b61b44c733a57` with all gates and published the 31 NuGet packages and `PiSharp.Desktop-win-x64-1.7.0.6.zip`. [Release and assets](https://github.com/jkelly/PiSharp/releases/tag/v1.7.0.6) · [Tagged workflow](https://github.com/jkelly/PiSharp/actions/runs/47977785652)
+
+### Earlier release: 1.7.0.5
 
 The 1.7.0.5 patch adds `compat.supportsMaxOutputTokens` support to `openai-completions` and stops sending output token caps on custom `models.json` OpenAI models when `maxTokens` is unset, on the Pi and Pi Durable 1.7.0 baseline. The tagged workflow passed on attempt 1 from commit `9d36f3da0513b2992b5753cf714dbe916963d4df` with all gates and published the 31 NuGet packages and `PiSharp.Desktop-win-x64-1.7.0.5.zip`. [Release and assets](https://github.com/jkelly/PiSharp/releases/tag/v1.7.0.5) · [Tagged workflow](https://github.com/jkelly/PiSharp/actions/runs/47555970178)
 

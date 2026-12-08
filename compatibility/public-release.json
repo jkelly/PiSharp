@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
   "product": "PiSharp",
-  "version": "1.7.0.5",
-  "proposedReleaseTag": "v1.7.0.5",
+  "version": "1.7.0.6",
+  "proposedReleaseTag": "v1.7.0.6",
   "upstream": {
     "repository": "https://github.com/earendil-works/pi",
     "tag": "v1.7.0",
     "commit": "fb0fe823539f6d04850f6e34748c01f01f212e1f"
   },
   "versionMeaning": "Upstream porting baseline, not a claim of complete behavioral parity.",
-  "productAndPackageVersion": "1.7.0.5",
+  "productAndPackageVersion": "1.7.0.6",
   "assemblyIdentityPolicy": {
-    "defaultSdkDerivedVersion": "1.7.0.5",
+    "defaultSdkDerivedVersion": "1.7.0.6",
     "fixedSupervisorAssembly": "PiSharp.ExtensionHost",
     "fixedSupervisorAssemblyVersion": "1.0.0.0",
     "fixedSupervisorReason": "Retain the exact existing approved system-import identity; no loader guard is relaxed."
@@ -21,7 +21,7 @@
     "versionSpecificPackageConsumptionQualified": false,
     "fullProviderParity": false,
     "completeNativeGateReady": true,
-    "status": "Released 2026-12-05 from source 9d36f3da0513b2992b5753cf714dbe916963d4df (PRs #89 and #90). The tagged release workflow passed on attempt 1 with all gates (run 47555970178: 39 jobs succeeded). GitHub published 31 package assets and the experimental PiSharp.Desktop-win-x64-1.7.0.5.zip; all 31 packages are on NuGet. No separate post-publication consumer verification was run. Explicit platform and provider limitations remain; no complete upstream, provider or all-platform parity is claimed."
+    "status": "Released 2026-12-08 from source c61c19dbadf1cb08cc23e52c1c4b61b44c733a57 (PRs #91 and #92). The tagged release workflow passed on attempt 1 with all gates (run 47977785652: 39 jobs succeeded). GitHub published 31 package assets and the experimental PiSharp.Desktop-win-x64-1.7.0.6.zip; all 31 packages are on NuGet. No separate post-publication consumer verification was run. Explicit platform and provider limitations remain; no complete upstream, provider or all-platform parity is claimed."
   },
   "releaseCandidate": {
     "branch": "main",
@@ -55,20 +55,20 @@
       "PiSharp.Env.Daemon (separate NativeAOT artifact)",
       "PiSharp.Evals (repository tool)"
     ],
-    "notes": "docs/release-notes/1.7.0.5.md",
-    "changelog": "website/src/content/changelog/1.7.0.5.md",
+    "notes": "docs/release-notes/1.7.0.6.md",
+    "changelog": "website/src/content/changelog/1.7.0.6.md",
     "reviewedUpstreamThrough": "fb0fe823539f6d04850f6e34748c01f01f212e1f"
   },
   "publication": {
     "tagCreated": true,
     "binaryReleasePublished": true,
     "nugetPackagesPublished": true,
-    "publishedOn": "2026-12-05",
-    "publishedAt": "2026-12-05T19:25:12Z",
-    "tagCommit": "9d36f3da0513b2992b5753cf714dbe916963d4df",
-    "releaseRun": "47555970178",
-    "desktopAsset": "PiSharp.Desktop-win-x64-1.7.0.5.zip",
-    "evidence": "docs/release-notes/1.7.0.5.md"
+    "publishedOn": "2026-12-08",
+    "publishedAt": "2026-12-08T03:56:41Z",
+    "tagCommit": "c61c19dbadf1cb08cc23e52c1c4b61b44c733a57",
+    "releaseRun": "47977785652",
+    "desktopAsset": "PiSharp.Desktop-win-x64-1.7.0.6.zip",
+    "evidence": "docs/release-notes/1.7.0.6.md"
   },
   "previousReleases": [
     {
@@ -903,6 +903,21 @@
       "releaseRun": "47459070573",
       "desktopAsset": "PiSharp.Desktop-win-x64-1.7.0.4.zip",
       "evidence": "docs/release-notes/1.7.0.4.md"
+    },
+    {
+      "version": "1.7.0.5",
+      "tag": "v1.7.0.5",
+      "upstreamTag": "v1.7.0",
+      "upstreamCommit": "fb0fe823539f6d04850f6e34748c01f01f212e1f",
+      "tagCreated": true,
+      "githubReleasePublished": true,
+      "nugetPackagesPublished": true,
+      "publishedOn": "2026-12-05",
+      "publishedAt": "2026-12-05T19:25:12Z",
+      "tagCommit": "9d36f3da0513b2992b5753cf714dbe916963d4df",
+      "releaseRun": "47555970178",
+      "desktopAsset": "PiSharp.Desktop-win-x64-1.7.0.5.zip",
+      "evidence": "docs/release-notes/1.7.0.5.md"
     }
   ],
   "historicalArtifacts": "Earlier private versions and their qualification receipts retain their original identities; no artifact is renamed or relabeled."

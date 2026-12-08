@@ -6,7 +6,7 @@ PiSharp is an independent, native **.NET 10 / C#** implementation of the [Pi cod
 
 ## Layered Package Architecture
 
-PiSharp 1.7.0.5 ships **31 NuGet packages**. These comprise 29 libraries, the CLI tool, and the project templates. Library dependencies within the release use exact version pins. [1.7.0 Durable migration guide](release-notes/1.7.0.md)
+PiSharp 1.7.0.6 ships **31 NuGet packages**. These comprise 29 libraries, the CLI tool, and the project templates. Library dependencies within the release use exact version pins. [1.7.0 Durable migration guide](release-notes/1.7.0.md)
 
 | Layer | Projects / Packages | Responsibility |
 | --- | --- | --- |
