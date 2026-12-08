@@ -42,10 +42,10 @@ internal static class Research
           "evidenceIds":{"type":"array","maxItems":50,"items":{"type":"string","minLength":1,"maxLength":100}},
           "research":{"type":"object","additionalProperties":false,"properties":{
             "model":{"type":"string","maxLength":200,"pattern":"^[^/]+/.+$"},
-            "thinking":{"type":"string","maxLength":10,"enum":["off","minimal","low","medium","high","xhigh"]}}},
+            "thinking":{"type":"string","maxLength":10,"enum":["off","minimal","low","medium","high","xhigh","max"]}}},
           "synthesis":{"type":"object","additionalProperties":false,"properties":{
             "model":{"type":"string","maxLength":200,"pattern":"^[^/]+/.+$"},
-            "thinking":{"type":"string","maxLength":10,"enum":["off","minimal","low","medium","high","xhigh"]}}},
+            "thinking":{"type":"string","maxLength":10,"enum":["off","minimal","low","medium","high","xhigh","max"]}}},
           "concurrency":{"type":"integer","minimum":1,"maximum":5,"default":2},
           "requireAll":{"type":"boolean","default":false},
           "maxAttempts":{"type":"integer","minimum":1,"maximum":3,"default":2},

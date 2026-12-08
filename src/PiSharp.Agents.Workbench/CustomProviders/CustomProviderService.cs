@@ -77,16 +77,22 @@ public sealed class CustomProviderService(CustomProviderStore store, IAccountSto
             foreach (var model in array.OfType<JsonObject>())
             {
                 var cost = model["cost"] as JsonObject;
+                var maxTokens = Number(model, "maxTokens");
                 models.Add(new CustomModelDraft
                 {
                     Id = Text(model, "id"),
                     Name = Text(model, "name"),
+                    Api = Text(model, "api"),
+                    BaseUrl = Text(model, "baseUrl"),
                     Reasoning = Flag(model, "reasoning"),
                     Images = model["input"] is JsonArray input && input.Any(kind => kind?.GetValueKind() == JsonValueKind.String && kind.GetValue<string>() == "image"),
                     ContextWindow = Number(model, "contextWindow"),
-                    MaxTokens = Number(model, "maxTokens"),
+                    MaxTokens = maxTokens,
+                    OmitMaxTokens = maxTokens is null,
                     CostInput = Number(cost, "input") ?? 0,
                     CostOutput = Number(cost, "output") ?? 0,
+                    CostCacheRead = Number(cost, "cacheRead"),
+                    CostCacheWrite = Number(cost, "cacheWrite"),
                     Compat = EditableCompat(model),
                     ThinkingLevelMap = model["thinkingLevelMap"] is JsonObject map
                         ? map.Where(pair => CustomProviderJson.ThinkingLevels.Contains(pair.Key))
@@ -221,7 +227,12 @@ public sealed class CustomProviderService(CustomProviderStore store, IAccountSto
     /// overrides are merged by model (their other fields are not imported: a built-in provider's requests go where its account says).
     /// Literal keys move into the vault; a replaced provider's stored key is removed when the import points it at another server (the key
     /// is entered again in its editor). What was left out or removed is listed in the result's warnings.</summary>
-    public async Task<CustomProviderImport> ImportAsync(string text, CancellationToken cancellationToken = default)
+    public Task<CustomProviderImport> ImportAsync(string text, CancellationToken cancellationToken = default) =>
+        ImportAsync(text, replace: false, cancellationToken);
+
+    /// <summary>Imports a models.json text into the file: when <paramref name="replace"/> is true, replaces all existing custom providers;
+    /// otherwise merges by provider id. Built-in entries only merge their <c>modelOverrides</c>.</summary>
+    public async Task<CustomProviderImport> ImportAsync(string text, bool replace, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (text.Length > 1_000_000) throw new ArgumentException("That file is too large for a models.json (1 MB at most).");
@@ -270,12 +281,25 @@ public sealed class CustomProviderService(CustomProviderStore store, IAccountSto
         }
         if (entries.Count > 0)
         {
-            // The custom providers whose stored key goes: replaced by an entry that brings no literal key and points at another server.
+            // The custom providers whose stored key goes: replaced by an entry that brings no literal key and points at another server,
+            // or removed when replace == true.
             var unkeyed = new List<string>();
+            var removedIds = new List<string>();
             await Store.UpdateAsync(document =>
             {
                 var target = CustomProviderJson.Providers(document);
                 unkeyed.Clear();
+                removedIds.Clear();
+                if (replace)
+                {
+                    var incomingCustom = entries.Where(item => !CustomProviderJson.IsBuiltin(item.Id)).Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+                    foreach (var existingId in target.Select(pair => pair.Key).ToList())
+                    {
+                        if (CustomProviderJson.IsBuiltin(existingId) || incomingCustom.Contains(existingId)) continue;
+                        target.Remove(existingId);
+                        removedIds.Add(existingId);
+                    }
+                }
                 foreach (var (id, entry) in entries)
                 {
                     if (CustomProviderJson.IsBuiltin(id))
@@ -301,6 +325,11 @@ public sealed class CustomProviderService(CustomProviderStore store, IAccountSto
                 }
                 // Before the write, so no request finds the new base URL with the old key.
                 foreach (var id in unkeyed) await RemoveKeysAsync(id).ConfigureAwait(false);
+                foreach (var id in removedIds)
+                {
+                    await RemoveKeysAsync(id).ConfigureAwait(false);
+                    tests.TryRemove(id, out _);
+                }
             }, cancellationToken).ConfigureAwait(false);
             foreach (var id in unkeyed)
                 warnings.Add($"The stored key of {id} was removed because its base URL changed; enter it again in its editor.");
@@ -537,15 +566,30 @@ public sealed class CustomProviderService(CustomProviderStore store, IAccountSto
             if (name.Length > 200) throw new ArgumentException($"Keep the name of {id} under 200 characters.");
             model["name"] = name;
         }
+        if (draft.Api?.Trim() is { Length: > 0 } modelApi)
+        {
+            if (!CustomProviderJson.Apis.Contains(modelApi))
+                throw new ArgumentException($"Choose an API type for {id}: " + string.Join(", ", CustomProviderJson.Apis) + ".");
+            model["api"] = modelApi;
+        }
+        if (draft.BaseUrl?.Trim().TrimEnd('/') is { Length: > 0 } modelBaseUrl)
+        {
+            if (!Uri.TryCreate(modelBaseUrl, UriKind.Absolute, out var modelUri) || modelUri.Scheme is not ("http" or "https"))
+                throw new ArgumentException($"The base URL of {id} must be an http or https address.");
+            if (modelUri.UserInfo.Length > 0)
+                throw new ArgumentException($"Leave credentials out of the base URL of {id}.");
+            model["baseUrl"] = modelBaseUrl;
+        }
         model["reasoning"] = draft.Reasoning;
         model["input"] = draft.Images ? new JsonArray("text", "image") : new JsonArray("text");
         model["contextWindow"] = Tokens(draft.ContextWindow ?? 128000, id, "context window");
-        model["maxTokens"] = Tokens(draft.MaxTokens ?? 16384, id, "max tokens");
+        if (!draft.OmitMaxTokens) model["maxTokens"] = Tokens(draft.MaxTokens ?? 16384, id, "max tokens");
         var oldCost = existing?["cost"] as JsonObject;
         model["cost"] = new JsonObject
         {
             ["input"] = Price(draft.CostInput ?? 0, id), ["output"] = Price(draft.CostOutput ?? 0, id),
-            ["cacheRead"] = Number(oldCost, "cacheRead") ?? 0, ["cacheWrite"] = Number(oldCost, "cacheWrite") ?? 0,
+            ["cacheRead"] = Price(draft.CostCacheRead ?? Number(oldCost, "cacheRead") ?? 0, id),
+            ["cacheWrite"] = Price(draft.CostCacheWrite ?? Number(oldCost, "cacheWrite") ?? 0, id),
         };
         if (draft.ThinkingLevelMap is { Count: > 0 } map)
         {
@@ -563,7 +607,7 @@ public sealed class CustomProviderService(CustomProviderStore store, IAccountSto
         if (MergeCompat(existing?["compat"] as JsonObject, draft.Compat, id) is { } compat) model["compat"] = compat;
         if (existing is not null)
             foreach (var (field, value) in existing)
-                if (field is not ("id" or "name" or "reasoning" or "input" or "contextWindow" or "maxTokens" or "cost" or "thinkingLevelMap" or "compat"))
+                if (field is not ("id" or "name" or "api" or "baseUrl" or "reasoning" or "input" or "contextWindow" or "maxTokens" or "cost" or "thinkingLevelMap" or "compat"))
                     model[field] = value?.DeepClone();
         return model;
     }
@@ -589,6 +633,14 @@ public sealed class CustomProviderService(CustomProviderStore store, IAccountSto
                 if (value.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) throw new ArgumentException($"{field} of {owner} is true or false.");
                 compat[field] = value.Value.GetBoolean();
             }
+            else if (allowed.Count == 0)
+            {
+                if (value.Value.ValueKind != JsonValueKind.String) throw new ArgumentException($"{field} of {owner} must be text.");
+                var text = value.Value.GetString()!.Trim();
+                if (text.Length == 0) { compat.Remove(field); continue; }
+                ValidateFreeTextCompat(field, text, owner);
+                compat[field] = text;
+            }
             else
             {
                 if (value.Value.ValueKind != JsonValueKind.String || !allowed.Contains(value.Value.GetString())) throw new ArgumentException($"{field} of {owner} is one of {string.Join(", ", allowed)}.");
@@ -596,6 +648,23 @@ public sealed class CustomProviderService(CustomProviderStore store, IAccountSto
             }
         }
         return compat.Count == 0 ? null : compat;
+    }
+
+    private static void ValidateFreeTextCompat(string field, string value, string owner)
+    {
+        if (field == "apiKeyHeader")
+        {
+            if (!CustomProviderJson.IsHeaderName(value) ||
+                value.Equals("host", StringComparison.OrdinalIgnoreCase) || value.Equals("content-length", StringComparison.OrdinalIgnoreCase) ||
+                value.Equals("content-type", StringComparison.OrdinalIgnoreCase) || value.Equals("transfer-encoding", StringComparison.OrdinalIgnoreCase) ||
+                value.Equals("connection", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException($"{field} of {owner} must be a valid HTTP header name (such as api-key).");
+        }
+        else if (field == "azureApiVersion")
+        {
+            if (value.Length > 64 || value.Any(character => character is < '!' or > '~'))
+                throw new ArgumentException($"{field} of {owner} must be an Azure API version (such as v1 or 2025-04-01-preview).");
+        }
     }
 
     /// <summary>Puts <paramref name="entry"/> at <paramref name="id"/>, in place of <paramref name="originalId"/> (same position) when given.</summary>

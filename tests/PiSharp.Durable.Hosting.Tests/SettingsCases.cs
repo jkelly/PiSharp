@@ -41,8 +41,10 @@ internal static partial class Program
             Equal("echo-small", changed.Model?.ModelId, "model");
             Equal("minimal", changed.ThinkingLevel, "thinking");
             Equal("echo-small", session.Model?.ModelId, "the session records Main's model");
+            var maxLevel = await session.ConfigureAsync(1, new AgentConfigurationChange { ThinkingLevel = "max" });
+            Equal("max", maxLevel.ThinkingLevel, "max thinking level is accepted");
             await ThrowsAsync<HostInvalidException>(() => session.ConfigureAsync(1, new AgentConfigurationChange { Model = new ModelRef("faux", "gone") }), "an unknown model");
-            await ThrowsAsync<HostInvalidException>(() => session.ConfigureAsync(1, new AgentConfigurationChange { ThinkingLevel = "max" }), "an unknown level");
+            await ThrowsAsync<HostInvalidException>(() => session.ConfigureAsync(1, new AgentConfigurationChange { ThinkingLevel = "turbo" }), "an unknown level");
             await ThrowsAsync<HostInvalidException>(() => session.ConfigureAsync(1, new AgentConfigurationChange { Cwd = "missing" }), "a missing directory");
             await device.ReopenAsync();
             Equal("echo-small", device.Host.ResolveSession(session.Id).Model?.ModelId, "after a reopen");

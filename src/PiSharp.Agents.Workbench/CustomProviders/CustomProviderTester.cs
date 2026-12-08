@@ -9,6 +9,7 @@
 using System.Diagnostics;
 using System.Net.Sockets;
 using System.Text.Json;
+using PiSharp.AI.Providers;
 using PiSharp.Cli.Models;
 using PiSharp.WebAgent.Credentials;
 
@@ -43,7 +44,9 @@ public sealed class CustomProviderTester(CustomProviderService service, ICredent
         var (key, keyError) = await KeyAsync(draft, cancellationToken).ConfigureAwait(false);
         if (keyError is not null) return Failed(keyError, null);
         var secrets = new List<string?> { key };
-        using var request = Request(api, baseUrl, key, draft.AuthHeader);
+        var apiKeyHeader = CompatString(draft.Compat, "apiKeyHeader");
+        var azureApiVersion = CompatString(draft.Compat, "azureApiVersion");
+        using var request = Request(api, baseUrl, key, draft.AuthHeader, apiKeyHeader, azureApiVersion);
         var resolver = new ConfigValueResolver(options.Environment, _ => null);
         var fileHeaders = service.Current.Document["providers"]?[draft.OriginalId ?? ""]?["headers"] as System.Text.Json.Nodes.JsonObject;
         foreach (var header in draft.Headers ?? [])
@@ -83,13 +86,15 @@ public sealed class CustomProviderTester(CustomProviderService service, ICredent
     }
 
     /// <summary>The model list request of <paramref name="api"/> at <paramref name="baseUrl"/>.</summary>
-    public static HttpRequestMessage Request(string api, string baseUrl, string? key, bool authHeader)
+    public static HttpRequestMessage Request(string api, string baseUrl, string? key, bool authHeader) =>
+        Request(api, baseUrl, key, authHeader, apiKeyHeader: null, azureApiVersion: null);
+
+    /// <summary>The model list request of <paramref name="api"/> at <paramref name="baseUrl"/>, honoring optional
+    /// <paramref name="apiKeyHeader"/> and <paramref name="azureApiVersion"/>.</summary>
+    public static HttpRequestMessage Request(string api, string baseUrl, string? key, bool authHeader, string? apiKeyHeader, string? azureApiVersion)
     {
-        var request = new HttpRequestMessage(HttpMethod.Get, api switch
-        {
-            "anthropic-messages" => baseUrl + (baseUrl.EndsWith("/v1", StringComparison.Ordinal) ? "" : "/v1") + "/models",
-            _ => baseUrl + "/models",
-        });
+        var endpoint = ModelsEndpoint(api, baseUrl, azureApiVersion);
+        var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
         request.Headers.TryAddWithoutValidation("Accept", "application/json");
         if (key is null) return request;
         switch (api)
@@ -101,13 +106,44 @@ public sealed class CustomProviderTester(CustomProviderService service, ICredent
             case "google-generative-ai":
                 if (!authHeader) request.Headers.TryAddWithoutValidation("x-goog-api-key", key);
                 break;
+            case "azure-openai-responses":
+                if (!authHeader) request.Headers.TryAddWithoutValidation("api-key", key);
+                break;
             default:
-                authHeader = true;
+                if (!authHeader && !string.IsNullOrWhiteSpace(apiKeyHeader) && CustomProviderJson.IsHeaderName(apiKeyHeader))
+                    request.Headers.TryAddWithoutValidation(apiKeyHeader.Trim(), key);
+                else
+                    authHeader = true;
                 break;
         }
         if (authHeader) request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key);
         return request;
     }
+
+    private static string ModelsEndpoint(string api, string baseUrl, string? azureApiVersion)
+    {
+        if (api == "azure-openai-responses")
+        {
+            string normalized;
+            try { normalized = AzureOpenAIConfiguration.ResolveBaseUrl(baseUrl); }
+            catch (ArgumentException) { normalized = baseUrl.TrimEnd('/'); }
+            var query = !string.IsNullOrWhiteSpace(azureApiVersion) && !azureApiVersion.Equals("v1", StringComparison.OrdinalIgnoreCase)
+                ? "?api-version=" + Uri.EscapeDataString(azureApiVersion.Trim())
+                : "";
+            return normalized.TrimEnd('/') + "/models" + query;
+        }
+        var q = baseUrl.IndexOf('?');
+        var path = (q < 0 ? baseUrl : baseUrl[..q]).TrimEnd('/');
+        var suffix = q < 0 ? "" : baseUrl[q..];
+        if (api == "anthropic-messages")
+            return path + (path.EndsWith("/v1", StringComparison.Ordinal) ? "" : "/v1") + "/models" + suffix;
+        return path + "/models" + suffix;
+    }
+
+    private static string? CompatString(Dictionary<string, JsonElement?>? compat, string name) =>
+        compat is not null && compat.TryGetValue(name, out var element) && element is { ValueKind: JsonValueKind.String }
+            ? element.Value.GetString()?.Trim()
+            : null;
 
     private async Task<CustomProviderTest> SendAsync(HttpMessageInvoker http, HttpRequestMessage request, Uri baseUrl, string?[] secrets, CancellationToken token)
     {
@@ -123,10 +159,11 @@ public sealed class CustomProviderTester(CustomProviderService service, ICredent
             var status = (int)response.StatusCode;
             if (response.IsSuccessStatusCode)
             {
-                var models = ModelIds(body);
+                var discovered = ParseDiscoveredModels(body);
+                var models = discovered.Select(item => item.Id).ToList();
                 return new CustomProviderTest(true, models.Count == 0 ? "Connected, but the provider listed no models." : "Connected.")
                 {
-                    StatusCode = status, LatencyMs = elapsed, Endpoint = endpoint, Models = models, TestedAt = options.Time.GetUtcNow(),
+                    StatusCode = status, LatencyMs = elapsed, Endpoint = endpoint, Models = models, DiscoveredModels = discovered, TestedAt = options.Time.GetUtcNow(),
                 };
             }
             var message = SecretText.Scrub($"{status} {ErrorText(body) ?? response.ReasonPhrase ?? ""}".Trim(), secrets);
@@ -150,9 +187,14 @@ public sealed class CustomProviderTester(CustomProviderService service, ICredent
 
     /// <summary>The model ids of a model list: OpenAI and Anthropic <c>data[].id</c>, Google <c>models[].name</c> (without <c>models/</c>),
     /// Ollama <c>models[].name</c> or <c>models[].model</c>.</summary>
-    internal static IReadOnlyList<string> ModelIds(string body)
+    internal static IReadOnlyList<string> ModelIds(string body) => [.. ParseDiscoveredModels(body).Select(model => model.Id)];
+
+    /// <summary>Parses discovered model entries including optional metadata from llama.cpp (<c>meta.n_ctx</c>, <c>meta.n_ctx_train</c>,
+    /// <c>architecture.input_modalities</c>, <c>status.value</c>), OpenRouter, vLLM, LM Studio, Ollama, and Google.</summary>
+    internal static IReadOnlyList<DiscoveredModelInfo> ParseDiscoveredModels(string body)
     {
-        var ids = new List<string>();
+        var results = new List<DiscoveredModelInfo>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         try
         {
             using var document = JsonDocument.Parse(body);
@@ -160,19 +202,89 @@ public sealed class CustomProviderTester(CustomProviderService service, ICredent
             JsonElement list = default;
             if (root.ValueKind == JsonValueKind.Array) list = root;
             else if (root.ValueKind == JsonValueKind.Object && (root.TryGetProperty("data", out list) || root.TryGetProperty("models", out list)) && list.ValueKind == JsonValueKind.Array) { }
-            else return ids;
+            else return results;
             foreach (var item in list.EnumerateArray())
             {
-                string? id = item.ValueKind == JsonValueKind.String ? item.GetString() : null;
+                string? rawId = item.ValueKind == JsonValueKind.String ? item.GetString() : null;
                 if (item.ValueKind == JsonValueKind.Object)
                     foreach (var name in new[] { "id", "name", "model" })
-                        if (item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String) { id = value.GetString(); break; }
-                if (id is { Length: > 0 and <= 200 } && !ids.Contains(id)) ids.Add(id.StartsWith("models/", StringComparison.Ordinal) ? id["models/".Length..] : id);
-                if (ids.Count >= 500) break;
+                        if (item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String) { rawId = value.GetString(); break; }
+                if (rawId is not { Length: > 0 and <= 200 }) continue;
+                var id = rawId.StartsWith("models/", StringComparison.Ordinal) ? rawId["models/".Length..] : rawId;
+                if (!seen.Add(id)) continue;
+
+                string? displayName = null;
+                double? contextWindow = null;
+                bool? images = null;
+                bool? reasoning = null;
+                string? status = null;
+
+                if (item.ValueKind == JsonValueKind.Object)
+                {
+                    displayName = FirstString(item, "displayName", "display_name") ?? (FirstString(item, "name") is { } n && n != id && n != rawId ? n : null);
+                    contextWindow = ReadContextWindow(item);
+                    images = ReadSupportsImages(item);
+                    reasoning = ReadSupportsReasoning(item);
+                    if (item.TryGetProperty("status", out var statusObj) && statusObj.ValueKind == JsonValueKind.Object &&
+                        statusObj.TryGetProperty("value", out var statusVal) && statusVal.ValueKind == JsonValueKind.String)
+                        status = statusVal.GetString();
+                }
+
+                results.Add(new DiscoveredModelInfo(id, displayName, contextWindow, images, reasoning, CustomProviderJson.LooksLikeEmbedding(id), status));
+                if (results.Count >= 500) break;
             }
         }
-        catch (JsonException) { /* Not a model list: no ids. */ }
-        return ids;
+        catch (JsonException) { /* Not a model list: no entries. */ }
+        return results;
+    }
+
+    private static string? FirstString(JsonElement obj, params string[] names)
+    {
+        foreach (var name in names)
+            if (obj.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text)
+                return text;
+        return null;
+    }
+
+    private static double? PositiveNumber(JsonElement obj, string name) =>
+        obj.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var n) && double.IsFinite(n) && n > 0 ? n : null;
+
+    private static double? ReadContextWindow(JsonElement item)
+    {
+        if (item.TryGetProperty("meta", out var meta) && meta.ValueKind == JsonValueKind.Object)
+        {
+            if (PositiveNumber(meta, "n_ctx") is { } nCtx) return nCtx;
+            if (PositiveNumber(meta, "n_ctx_train") is { } nCtxTrain) return nCtxTrain;
+        }
+        foreach (var name in new[] { "context_length", "max_context_length", "max_model_len", "context_window", "inputTokenLimit" })
+            if (PositiveNumber(item, name) is { } n) return n;
+        return null;
+    }
+
+    private static bool? ReadSupportsImages(JsonElement item)
+    {
+        if (item.TryGetProperty("architecture", out var arch) && arch.ValueKind == JsonValueKind.Object)
+        {
+            if (arch.TryGetProperty("input_modalities", out var modalities) && modalities.ValueKind == JsonValueKind.Array)
+                return modalities.EnumerateArray().Any(m => m.ValueKind == JsonValueKind.String && m.GetString()?.Equals("image", StringComparison.OrdinalIgnoreCase) == true);
+            if (arch.TryGetProperty("modality", out var modality) && modality.ValueKind == JsonValueKind.String && modality.GetString() is { } modText)
+                return modText.Contains("image", StringComparison.OrdinalIgnoreCase);
+        }
+        if (item.TryGetProperty("capabilities", out var caps) && caps.ValueKind == JsonValueKind.Object &&
+            caps.TryGetProperty("vision", out var vision) && vision.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            return vision.GetBoolean();
+        return null;
+    }
+
+    private static bool? ReadSupportsReasoning(JsonElement item)
+    {
+        if (item.TryGetProperty("capabilities", out var caps) && caps.ValueKind == JsonValueKind.Object &&
+            caps.TryGetProperty("reasoning", out var reasoning) && reasoning.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            return reasoning.GetBoolean();
+        if (item.TryGetProperty("supported_parameters", out var parameters) && parameters.ValueKind == JsonValueKind.Array &&
+            parameters.EnumerateArray().Any(p => p.ValueKind == JsonValueKind.String && p.GetString() is "reasoning" or "include_reasoning"))
+            return true;
+        return null;
     }
 
     private static string? ErrorText(string body)

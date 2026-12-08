@@ -13,7 +13,7 @@ internal static class HostNames
     public const string DefaultSessionName = "New session";
 
     /// <summary>The thinking levels an agent accepts.</summary>
-    public static IReadOnlyList<string> ThinkingLevels { get; } = ["off", "minimal", "low", "medium", "high", "xhigh"];
+    public static IReadOnlyList<string> ThinkingLevels { get; } = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
     /// <summary>The name an agent has without a custom one.</summary>
     public static string Derived(long id, AgentKind kind) => id == ConversationId.Root.Value ? "Main" : kind switch

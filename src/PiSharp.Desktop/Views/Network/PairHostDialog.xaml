@@ -1,0 +1,57 @@
+<!-- Host pairing modal showing a 5-minute single-use 6-digit pairing code and copyable pisharp-pair:// string. -->
+<UserControl x:Class="PiSharp.Desktop.Views.Network.PairHostDialog"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Width="560">
+  <Border Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" CornerRadius="14" Effect="{StaticResource ShadowLg}">
+    <DockPanel>
+      <DockPanel DockPanel.Dock="Top" Margin="18,14,14,10">
+        <Button DockPanel.Dock="Right" Style="{StaticResource IconBtn}" Content="&#xE711;" Command="{Binding CancelCommand}" />
+        <TextBlock Text="Pair a remote PiSharp device" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+      </DockPanel>
+
+      <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="18,12,18,14">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button Style="{StaticResource Btn}" Content="Stop pairing" Command="{Binding CancelPairingCommand}" Margin="0,0,8,0" />
+            <Button Style="{StaticResource BtnPrimary}" Content="New code" Command="{Binding StartCommand}" />
+          </StackPanel>
+          <TextBlock Text="{Binding Notice}" Style="{StaticResource FaintText}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
+        </DockPanel>
+      </Border>
+
+      <StackPanel Margin="18,4,18,18">
+        <TextBlock Text="Permissions granted to the paired device:" Style="{StaticResource Label}" Margin="0,0,0,6" />
+        <WrapPanel Margin="0,0,0,14">
+          <CheckBox Content="Observe" IsChecked="{Binding ScopeObserve}" Margin="0,0,14,0" />
+          <CheckBox Content="Control threads &amp; tasks" IsChecked="{Binding ScopeControl}" Margin="0,0,14,0" />
+          <CheckBox Content="Agent delegation" IsChecked="{Binding ScopeDelegate}" Margin="0,0,14,0" />
+          <CheckBox Content="Use GPU models" IsChecked="{Binding ScopeGpu}" />
+        </WrapPanel>
+
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,10"
+                   Visibility="{Binding Error, Converter={StaticResource Present}}" />
+
+        <Border Style="{StaticResource CodeBox}" Padding="16,14" Margin="0,0,0,10" Visibility="{Binding HasOffer, Converter={StaticResource Vis}}">
+          <StackPanel HorizontalAlignment="Center">
+            <TextBlock Text="ONE-TIME PAIRING CODE" Style="{StaticResource FaintText}" FontSize="11" HorizontalAlignment="Center" Margin="0,0,0,4" />
+            <TextBlock Text="{Binding CodeDisplay}" FontFamily="{StaticResource FontMono}" FontSize="30" FontWeight="Bold" HorizontalAlignment="Center" />
+            <TextBlock Text="{Binding ExpiresText}" Style="{StaticResource FaintText}" FontSize="11.5" HorizontalAlignment="Center" Margin="0,6,0,10" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+              <Button Style="{StaticResource BtnSm}" Content="Copy code" Command="{Binding CopyCodeCommand}" Margin="0,0,8,0" />
+              <Button Style="{StaticResource BtnSmPrimary}" Content="Copy pairing link" Command="{Binding CopyPairStringCommand}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <TextBlock Text="Or paste this pairing link on the other PC (works over LAN or Tailscale):" Style="{StaticResource FaintText}" FontSize="11.5" Margin="0,0,0,4"
+                   Visibility="{Binding HasOffer, Converter={StaticResource Vis}}" />
+        <TextBox Style="{StaticResource InputMono}" IsReadOnly="True" Text="{Binding PairString, Mode=OneWay}"
+                 Visibility="{Binding HasOffer, Converter={StaticResource Vis}}" />
+        <TextBlock Style="{StaticResource FaintText}" FontSize="11" Margin="0,10,0,0" TextWrapping="Wrap">
+          <Run Text="TLS SHA-256: " /><Run Text="{Binding CertFingerprint, Mode=OneWay}" FontFamily="{StaticResource FontMono}" />
+        </TextBlock>
+      </StackPanel>
+    </DockPanel>
+  </Border>
+</UserControl>

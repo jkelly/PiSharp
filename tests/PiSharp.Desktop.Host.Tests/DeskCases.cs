@@ -271,7 +271,11 @@ internal static partial class Program
             Equal("faux", (string)faux["id"]!, "provider id");
             Equal(true, (bool)faux["connected"]!, "faux needs no account");
             Check(faux["models"]!.AsArray().Any(model => (string)model!["id"]! == "echo" && (int)model["contextWindow"]! > 0), "echo is listed");
-            Check(faux["models"]!.AsArray().Any(model => (string)model!["id"]! == "echo-thinking" && (bool)model["reasoning"]!), "a reasoning model");
+            var echoModel = faux["models"]!.AsArray().OfType<JsonObject>().Single(m => (string)m["id"]! == "echo");
+            Equal("off", string.Join(",", echoModel["thinkingLevels"]!.AsArray().Select(n => n!.GetValue<string>())), "echo thinkingLevels");
+            var thinkingModel = faux["models"]!.AsArray().OfType<JsonObject>().Single(m => (string)m["id"]! == "echo-thinking");
+            Equal(true, (bool)thinkingModel["reasoning"]!, "a reasoning model");
+            Equal("off,minimal,low,medium,high", string.Join(",", thinkingModel["thinkingLevels"]!.AsArray().Select(n => n!.GetValue<string>())), "echo-thinking thinkingLevels");
             Equal("faux", (string)models["default"]!["provider"]!, "default provider");
             var tools = (await app.Expect(200, HttpMethod.Get, "/v1/desk/settings/tools")).AsObject();
             Check(tools["workingDirectory"] is not null && tools["allowList"] is JsonArray, "tools settings shape: " + tools.ToJsonString());
@@ -315,6 +319,30 @@ internal static partial class Program
             Equal(400, (await app.SendAsync(HttpMethod.Post, "/v1/desk/accounts/sign-in", new JsonObject { ["provider"] = "openai-codex", ["method"] = "fax" })).Status,
                 "a bad method");
             Equal(404, (await app.SendAsync(HttpMethod.Get, "/v1/desk/accounts/sign-in/nope")).Status, "an unknown flow");
+        });
+
+        yield return Case("desk.thinking-levels-including-max-and-clamping", async () =>
+        {
+            await using var app = await HostApp.StartAsync("thinking-levels");
+            var project = await app.ProjectAsync();
+            var thread = (await app.Expect(200, HttpMethod.Post, "/v1/desk/threads", new JsonObject
+            {
+                ["projectId"] = (string)project["id"]!,
+                ["model"] = new JsonObject { ["provider"] = "faux", ["modelId"] = "echo-thinking" },
+                ["thinkingLevel"] = "max",
+            })).AsObject();
+            var sessionId = (string)thread["sessionId"]!;
+            var agent = (await app.Expect(200, HttpMethod.Get, $"/v1/sessions/{sessionId}/agents/1")).AsObject();
+            Equal("high", (string)agent["config"]!["thinkingLevel"]!, "max clamps to echo-thinking's highest supported level (high)");
+
+            foreach (var level in new[] { "off", "minimal", "low", "medium", "high", "xhigh", "max" })
+            {
+                var updated = (await app.Expect(200, HttpMethod.Patch, $"/v1/sessions/{sessionId}/agents/1/config",
+                    new JsonObject { ["thinkingLevel"] = level })).AsObject();
+                Equal(level, (string)updated["thinkingLevel"]!, $"PATCH config accepts {level}");
+            }
+            Equal(400, (await app.SendAsync(HttpMethod.Patch, $"/v1/sessions/{sessionId}/agents/1/config",
+                new JsonObject { ["thinkingLevel"] = "turbo" })).Status, "unknown level is rejected with 400");
         });
     }
 }

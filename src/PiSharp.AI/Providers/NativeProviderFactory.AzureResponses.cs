@@ -22,8 +22,23 @@ public static partial class NativeProviderFactory
         HttpMessageHandler? handler = null, bool fixedReasoningOff = false, JsonData? headers = null)
     {
         ArgumentNullException.ThrowIfNull(model); ArgumentNullException.ThrowIfNull(modelMetadata); ArgumentNullException.ThrowIfNull(projection);
-        if (model.Provider != "azure" || model.Api != "azure-openai-responses" || string.IsNullOrWhiteSpace(model.Id) ||
-            model.Id.Length > 1024 || model.Id.Any(char.IsControl)) throw new ArgumentException("Unsupported native model or endpoint selection.");
+        if (model.Provider != "azure") throw new ArgumentException("Unsupported native model or endpoint selection.");
+        return CreateCatalogAzureResponses(model, explicitApiKey, modelMetadata, projection, maxTokens, azure, handler, fixedReasoningOff, headers);
+    }
+
+    /// <summary>
+    /// Azure Responses (<c>azure-openai-responses</c>) for any catalog or custom provider: sends <c>api-key</c> to
+    /// <c>{normalizedBaseUrl}/responses?api-version=&lt;ver&gt;</c> using <c>model.baseUrl</c> (or explicit/env Azure options) and
+    /// optional <c>compat.azureApiVersion</c>.
+    /// </summary>
+    public static NativeHttpModelProvider CreateCatalogAzureResponses(ModelDescriptor model, string explicitApiKey, JsonData modelMetadata,
+        ResponsesTranscriptProjectionOptions projection, double? maxTokens = null, AzureEndpointOptions? azure = null,
+        HttpMessageHandler? handler = null, bool fixedReasoningOff = false, JsonData? headers = null)
+    {
+        ArgumentNullException.ThrowIfNull(model); ArgumentNullException.ThrowIfNull(modelMetadata); ArgumentNullException.ThrowIfNull(projection);
+        if (string.IsNullOrWhiteSpace(model.Provider) || model.Provider.Any(char.IsControl) || model.Api != "azure-openai-responses" ||
+            string.IsNullOrWhiteSpace(model.Id) || model.Id.Length > 1024 || model.Id.Any(char.IsControl))
+            throw new ArgumentException("Unsupported native model or endpoint selection.");
         if (string.IsNullOrEmpty(explicitApiKey) || explicitApiKey.Length > 4096 || explicitApiKey.Any(value => value is < '!' or > '~'))
             throw new ArgumentException("Invalid explicit native API key.");
         var values = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);

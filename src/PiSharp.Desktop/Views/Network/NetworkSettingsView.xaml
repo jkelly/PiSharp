@@ -1,0 +1,267 @@
+<!-- Settings › Network: inbound HTTPS listener & firewall helper, 6-digit device pairing & client revocation,
+     auto-discovered LAN peers, and connected remote PiSharp peers (Desktop Hosts + headless pisharp durable serve). -->
+<UserControl x:Class="PiSharp.Desktop.Views.Network.NetworkSettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:PiSharp.Desktop.Controls"
+             xmlns:n="clr-namespace:PiSharp.Desktop.ViewModels.Network">
+  <UserControl.Resources>
+    <Style x:Key="Row" TargetType="Border">
+      <Setter Property="Padding" Value="16,12" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style x:Key="SmallChip" TargetType="Border" BasedOn="{StaticResource Chip}">
+      <Setter Property="Height" Value="20" />
+      <Setter Property="Padding" Value="7,0" />
+      <Setter Property="Margin" Value="6,0,0,0" />
+      <Setter Property="TextElement.FontSize" Value="11.5" />
+    </Style>
+    <Style x:Key="SmallStatus" TargetType="Border" BasedOn="{StaticResource StatusChip}">
+      <Setter Property="Height" Value="20" />
+      <Setter Property="Padding" Value="7,0" />
+      <Setter Property="Margin" Value="6,0,0,0" />
+      <Setter Property="TextElement.FontSize" Value="11.5" />
+    </Style>
+  </UserControl.Resources>
+
+  <StackPanel MaxWidth="880" HorizontalAlignment="Left" Margin="28,22,28,48">
+    <!-- Header -->
+    <DockPanel>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+        <Button Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE72C;" Content="Refresh" Command="{Binding LoadCommand}" Margin="0,0,8,0"
+                IsEnabled="{Binding Busy, Converter={x:Static c:Not.Instance}}" />
+        <Button Style="{StaticResource BtnSm}" Content="Pair a device…" Command="{Binding OpenPairHostCommand}" Margin="0,0,8,0"
+                IsEnabled="{Binding Listening}" ToolTip="Generate a one-time 6-digit code so another PiSharp instance can pair with this PC." />
+        <Button Style="{StaticResource BtnPrimary}" c:Ui.Glyph="&#xE710;" Content="Connect peer…" Command="{Binding OpenAddPeerCommand}" />
+      </StackPanel>
+      <TextBlock Text="Network &amp; peers" Style="{StaticResource H2}" VerticalAlignment="Center" />
+    </DockPanel>
+    <TextBlock Style="{StaticResource MutedText}" Margin="0,6,0,14" TextWrapping="Wrap"
+               Text="Connect PiSharp Desktop across machines over pinned HTTPS: switch between hosts from the title bar, delegate work with peer_* tools, or share a workstation's local GGUF GPU models across your LAN or Tailscale." />
+
+    <!-- Error / Notice / Restart Banner -->
+    <Border Style="{StaticResource CalloutDanger}" Padding="12,8" Margin="0,0,0,12" Visibility="{Binding Error, Converter={StaticResource Present}}">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Style="{StaticResource IconBtnSm}" Content="&#xE711;" ToolTip="Dismiss" Command="{Binding DismissErrorCommand}" />
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" />
+      </DockPanel>
+    </Border>
+    <Border Style="{StaticResource CalloutWarn}" Padding="12,10" Margin="0,0,0,12" Visibility="{Binding RestartRequired, Converter={StaticResource Vis}}">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmPrimary}" Content="Apply &amp; restart host" Command="{Binding ApplyAndRestartCommand}" Margin="12,0,0,0" />
+        <TextBlock Text="Network listener settings changed. Restart the background host to bind or stop the HTTPS listener." FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" />
+      </DockPanel>
+    </Border>
+    <TextBlock Text="{Binding Notice}" Style="{StaticResource FaintText}" Margin="0,0,0,12" TextWrapping="Wrap"
+               Visibility="{Binding Notice, Converter={StaticResource Present}}" />
+
+    <!-- Connected Peers -->
+    <TextBlock Text="Connected peers" Style="{StaticResource H3}" Margin="0,0,0,8" />
+    <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+      <StackPanel>
+        <TextBlock Text="No peers connected yet. Click “Connect peer…” to pair with another PiSharp Desktop PC or attach a headless pisharp durable serve instance."
+                   Style="{StaticResource MutedText}" Margin="16,14" TextWrapping="Wrap"
+                   Visibility="{Binding HasPeers, Converter={StaticResource Vis}, ConverterParameter=not}" />
+        <ItemsControl ItemsSource="{Binding Peers}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type n:PeerCardViewModel}">
+              <Border Style="{StaticResource Row}">
+                <StackPanel>
+                  <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                      <Button Style="{StaticResource BtnSmPrimary}" Content="Switch to host" Command="{Binding SwitchToHostCommand}" Margin="0,0,6,0"
+                              IsEnabled="{Binding Online}" />
+                      <Button Style="{StaticResource BtnSm}" Content="Test" Command="{Binding TestCommand}" Margin="0,0,6,0"
+                              IsEnabled="{Binding Busy, Converter={x:Static c:Not.Instance}}" />
+                      <Button Style="{StaticResource BtnSmDanger}" Content="Remove" Command="{Binding RemoveCommand}" />
+                    </StackPanel>
+
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                      <WrapPanel>
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center" />
+                        <Border Style="{StaticResource SmallStatus}" Tag="{Binding StatusTone}">
+                          <TextBlock Text="{Binding StatusLabel}" VerticalAlignment="Center" />
+                        </Border>
+                        <Border Style="{StaticResource SmallChip}"><TextBlock Text="{Binding KindLabel}" VerticalAlignment="Center" /></Border>
+                        <Border Style="{StaticResource SmallChip}"><TextBlock Text="{Binding TlsBadge}" VerticalAlignment="Center" /></Border>
+                      </WrapPanel>
+                      <TextBlock Text="{Binding BaseUrl}" FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource Faint}"
+                                 TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
+                      <TextBlock Text="{Binding GpuSummary}" Style="{StaticResource MutedText}" FontSize="12" Margin="0,3,0,0"
+                                 Visibility="{Binding HasGpu, Converter={StaticResource Vis}}" />
+                      <TextBlock Text="{Binding RemoteModelsSummary}" Style="{StaticResource FaintText}" FontSize="11.5" Margin="0,2,0,0" TextWrapping="Wrap"
+                                 Visibility="{Binding HasRemoteModels, Converter={StaticResource Vis}}" />
+                    </StackPanel>
+                  </DockPanel>
+
+                  <WrapPanel Margin="0,8,0,0">
+                    <CheckBox Content="Use remote GPU models in model picker" IsChecked="{Binding UseRemoteGpuModels, Mode=OneWay}"
+                              Command="{Binding ToggleRemoteGpuCommand}" Margin="0,0,18,0"
+                              Visibility="{Binding IsDesktopHost, Converter={StaticResource Vis}}" />
+                    <CheckBox Content="Auto-allow agent delegation (peer_* tools)" IsChecked="{Binding AutoAllowDelegation, Mode=OneWay}"
+                              Command="{Binding ToggleAutoDelegationCommand}" />
+                  </WrapPanel>
+
+                  <TextBlock Text="{Binding StatusError}" Foreground="{DynamicResource Danger}" FontSize="11.5" Margin="0,4,0,0" TextWrapping="Wrap"
+                             Visibility="{Binding HasError, Converter={StaticResource Vis}}" />
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+
+    <!-- Nearby on LAN -->
+    <TextBlock Text="Nearby on LAN" Style="{StaticResource H3}" Margin="0,0,0,8" />
+    <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+      <StackPanel>
+        <TextBlock Text="No other PiSharp instances detected on your local network yet. Make sure LAN discovery is enabled on both machines, or use “Connect peer…” for Tailscale / manual IPs."
+                   Style="{StaticResource MutedText}" Margin="16,14" TextWrapping="Wrap"
+                   Visibility="{Binding HasDiscovered, Converter={StaticResource Vis}, ConverterParameter=not}" />
+        <ItemsControl ItemsSource="{Binding Discovered}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type n:DiscoveredPeerRowViewModel}">
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmPrimary}" Content="Pair…" Command="{Binding PairCommand}" VerticalAlignment="Center" />
+                  <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                    <WrapPanel>
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center" />
+                      <Border Style="{StaticResource SmallStatus}" Tag="{Binding PairTone}">
+                        <TextBlock Text="{Binding PairBadge}" VerticalAlignment="Center" />
+                      </Border>
+                    </WrapPanel>
+                    <TextBlock FontFamily="{StaticResource FontMono}" FontSize="11.5" Foreground="{DynamicResource Faint}" Margin="0,3,0,0">
+                      <Run Text="{Binding Address, Mode=OneWay}" /><Run Text=" · cert " /><Run Text="{Binding FingerprintShort, Mode=OneWay}" />
+                    </TextBlock>
+                    <TextBlock Text="{Binding GpuSummary}" Style="{StaticResource MutedText}" FontSize="12" Margin="0,2,0,0"
+                               Visibility="{Binding HasGpu, Converter={StaticResource Vis}}" />
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+
+    <!-- This PC (Inbound Access) -->
+    <DockPanel Margin="0,0,0,8">
+      <Border DockPanel.Dock="Right" Style="{StaticResource SmallStatus}" Tag="{Binding ListenerTone}" VerticalAlignment="Center">
+        <TextBlock Text="{Binding ListenerBadge}" VerticalAlignment="Center" />
+      </Border>
+      <TextBlock Text="This PC (inbound access)" Style="{StaticResource H3}" VerticalAlignment="Center" />
+    </DockPanel>
+
+    <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,0,0,16">
+      <StackPanel>
+        <DockPanel Margin="0,0,0,12">
+          <ToggleButton DockPanel.Dock="Right" Style="{StaticResource Switch}" IsChecked="{Binding Enabled}" />
+          <StackPanel>
+            <TextBlock Text="Allow network connections to this PC" FontWeight="Medium" FontSize="13" />
+            <TextBlock Text="Listens on HTTPS with a self-signed certificate pinned during pairing. Localhost HTTP stays unchanged." Style="{StaticResource MutedText}" FontSize="12" />
+          </StackPanel>
+        </DockPanel>
+
+        <Grid Margin="0,0,0,12">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="12" />
+            <ColumnDefinition Width="150" />
+            <ColumnDefinition Width="12" />
+            <ColumnDefinition Width="110" />
+            <ColumnDefinition Width="12" />
+            <ColumnDefinition Width="120" />
+          </Grid.ColumnDefinitions>
+          <StackPanel Grid.Column="0">
+            <TextBlock Text="Display name on network" Style="{StaticResource Label}" />
+            <TextBox Style="{StaticResource Input}" Text="{Binding DisplayName, UpdateSourceTrigger=PropertyChanged}" />
+          </StackPanel>
+          <StackPanel Grid.Column="2">
+            <TextBlock Text="Bind address" Style="{StaticResource Label}" />
+            <TextBox Style="{StaticResource InputMono}" Text="{Binding BindAddress, UpdateSourceTrigger=PropertyChanged}" />
+          </StackPanel>
+          <StackPanel Grid.Column="4">
+            <TextBlock Text="HTTPS port" Style="{StaticResource Label}" />
+            <TextBox Style="{StaticResource InputMono}" Text="{Binding HttpsPortText, UpdateSourceTrigger=PropertyChanged}" />
+          </StackPanel>
+          <StackPanel Grid.Column="6">
+            <TextBlock Text="LAN UDP port" Style="{StaticResource Label}" />
+            <TextBox Style="{StaticResource InputMono}" Text="{Binding DiscoveryPortText, UpdateSourceTrigger=PropertyChanged}" />
+          </StackPanel>
+        </Grid>
+
+        <WrapPanel Margin="0,0,0,12">
+          <CheckBox Content="LAN auto-discovery (UDP multicast)" IsChecked="{Binding LanDiscoveryEnabled}" Margin="0,0,18,0" />
+          <CheckBox Content="Share local GGUF GPU models with paired peers" IsChecked="{Binding ShareGpuModels}" Margin="0,0,18,0" />
+          <CheckBox Content="Allow remote agent delegation" IsChecked="{Binding AllowRemoteDelegation}" />
+        </WrapPanel>
+
+        <DockPanel Margin="0,0,0,10">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button Style="{StaticResource BtnSmGhost}" Content="Windows Firewall help" Command="{Binding ToggleFirewallHelpCommand}" Margin="0,0,8,0" />
+            <Button Style="{StaticResource BtnSmPrimary}" Content="Save network settings" Command="{Binding SaveSettingsCommand}" />
+          </StackPanel>
+          <TextBlock Style="{StaticResource FaintText}" FontSize="11.5" VerticalAlignment="Center" TextWrapping="Wrap">
+            <Run Text="Local IPs: " /><Run Text="{Binding LocalAddressesText, Mode=OneWay}" FontFamily="{StaticResource FontMono}" />
+          </TextBlock>
+        </DockPanel>
+
+        <DockPanel Margin="0,4,0,0">
+          <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" Content="Copy fingerprint" Command="{Binding CopyFingerprintCommand}" />
+          <TextBlock Style="{StaticResource FaintText}" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+            <Run Text="TLS SHA-256: " /><Run Text="{Binding CertFingerprint, Mode=OneWay}" FontFamily="{StaticResource FontMono}" />
+          </TextBlock>
+        </DockPanel>
+
+        <Border Style="{StaticResource CodeBox}" Padding="10,8" Margin="0,10,0,0" Visibility="{Binding ShowFirewallHelp, Converter={StaticResource Vis}}">
+          <StackPanel>
+            <DockPanel Margin="0,0,0,6">
+              <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" Content="Copy command" Command="{Binding CopyFirewallCommand}" />
+              <TextBlock Text="Run in an Administrator PowerShell if Windows Firewall blocks LAN peers:" Style="{StaticResource FaintText}" FontSize="11.5" VerticalAlignment="Center" />
+            </DockPanel>
+            <TextBox Template="{StaticResource PlainText}" IsReadOnly="True" Text="{Binding FirewallCommand, Mode=OneWay}"
+                     FontFamily="{StaticResource FontMono}" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Text2}" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </Border>
+
+    <!-- Paired Inbound Clients -->
+    <TextBlock Text="Paired devices allowed on this PC" Style="{StaticResource H3}" Margin="0,0,0,8" />
+    <Border Style="{StaticResource Card}">
+      <StackPanel>
+        <TextBlock Text="No remote devices have paired with this PC yet." Style="{StaticResource MutedText}" Margin="16,14"
+                   Visibility="{Binding HasClients, Converter={StaticResource Vis}, ConverterParameter=not}" />
+        <ItemsControl ItemsSource="{Binding Clients}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type n:PairedClientRowViewModel}">
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource BtnSmDanger}" Content="Revoke" Command="{Binding RevokeCommand}" Margin="0,0,6,0"
+                            Visibility="{Binding CanRevoke, Converter={StaticResource Vis}}" />
+                    <Button Style="{StaticResource BtnSmGhost}" Content="Delete" Command="{Binding DeleteCommand}" />
+                  </StackPanel>
+                  <StackPanel VerticalAlignment="Center">
+                    <WrapPanel>
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
+                      <Border Style="{StaticResource SmallStatus}" Tag="{Binding StatusTone}">
+                        <TextBlock Text="{Binding StatusLabel}" VerticalAlignment="Center" />
+                      </Border>
+                    </WrapPanel>
+                    <TextBlock Style="{StaticResource FaintText}" FontSize="11.5" Margin="0,3,0,0">
+                      <Run Text="{Binding TokenPrefix, Mode=OneWay}" FontFamily="{StaticResource FontMono}" /><Run Text=" · scopes: " /><Run Text="{Binding ScopesText, Mode=OneWay}" />
+                    </TextBlock>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

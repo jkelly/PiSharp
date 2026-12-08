@@ -1,0 +1,39 @@
+<!-- Import models.json overlay dialog: browse file or paste JSON, merge or replace existing custom providers. -->
+<UserControl x:Class="PiSharp.Desktop.Views.Providers.CustomProviderImportDialog"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:PiSharp.Desktop.Controls"
+             Width="640">
+  <Border Background="{DynamicResource Elevated}" BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1" CornerRadius="14" Effect="{StaticResource ShadowLg}">
+    <DockPanel>
+      <DockPanel DockPanel.Dock="Top" Margin="18,14,14,8">
+        <Button DockPanel.Dock="Right" Style="{StaticResource IconBtn}" Content="&#xE711;" Command="{Binding CancelCommand}" />
+        <TextBlock Text="Import models.json" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+      </DockPanel>
+      <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="18,12,18,16">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button Style="{StaticResource Btn}" Content="Cancel" Command="{Binding CancelCommand}" Margin="0,0,8,0" />
+            <Button Style="{StaticResource BtnPrimary}" Content="Import" Command="{Binding ImportCommand}" IsDefault="True" />
+          </StackPanel>
+          <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
+        </DockPanel>
+      </Border>
+      <StackPanel Margin="18,4,18,16">
+        <TextBlock Style="{StaticResource MutedText}" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,12"
+                   Text="Select a Pi / PiSharp models.json file or paste JSON below. Any literal API keys are automatically moved into the host's encrypted Windows DPAPI vault and omitted from models.json." />
+        <DockPanel Margin="0,0,0,10">
+          <Button DockPanel.Dock="Left" Style="{StaticResource Btn}" c:Ui.Glyph="&#xE8E5;" Content="Choose file…" Command="{Binding BrowseFileCommand}" />
+          <TextBlock Text="{Binding SelectedFile}" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{DynamicResource Faint}"
+                     VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
+        </DockPanel>
+        <TextBlock Text="models.json content" Style="{StaticResource Label}" />
+        <TextBox Style="{StaticResource Area}" FontFamily="{StaticResource FontMono}" Height="240" TextWrapping="NoWrap"
+                 HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"
+                 Text="{Binding JsonText, UpdateSourceTrigger=PropertyChanged}"
+                 c:Ui.Placeholder="{}{&#10;  &quot;providers&quot;: {&#10;    &quot;llamacpp&quot;: { ... }&#10;  }&#10;}" />
+        <CheckBox Content="Replace all existing custom providers (otherwise merge by provider ID)" IsChecked="{Binding ReplaceExisting}" Margin="0,12,0,0" />
+      </StackPanel>
+    </DockPanel>
+  </Border>
+</UserControl>

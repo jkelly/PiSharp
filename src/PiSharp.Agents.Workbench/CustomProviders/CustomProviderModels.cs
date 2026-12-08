@@ -115,6 +115,12 @@ public sealed record CustomProviderInfo(string Id, string Name, string BaseUrl, 
 /// <param name="Name">The display name (the id when none).</param>
 public sealed record CustomModelInfo(string Id, string Name)
 {
+    /// <summary>Optional model-level API override (null inherits the provider's API).</summary>
+    public string? Api { get; init; }
+
+    /// <summary>Optional model-level base URL override (null inherits the provider's base URL).</summary>
+    public string? BaseUrl { get; init; }
+
     /// <summary>Whether it reasons.</summary>
     public bool Reasoning { get; init; }
 
@@ -124,8 +130,11 @@ public sealed record CustomModelInfo(string Id, string Name)
     /// <summary>The context window, or null when the file leaves the default.</summary>
     public double? ContextWindow { get; init; }
 
-    /// <summary>The output cap, or null when the file leaves the default.</summary>
+    /// <summary>The output cap, or null when the file omits <c>maxTokens</c>.</summary>
     public double? MaxTokens { get; init; }
+
+    /// <summary>Whether <c>maxTokens</c> is explicitly present in <c>models.json</c>.</summary>
+    public bool HasExplicitMaxTokens => MaxTokens is not null;
 
     /// <summary>The input price per million tokens (0 when none).</summary>
     public double CostInput { get; init; }
@@ -226,6 +235,12 @@ public sealed record CustomModelDraft
     /// <summary>The display name.</summary>
     public string? Name { get; init; }
 
+    /// <summary>Optional model-level API override (null/empty inherits the provider's API).</summary>
+    public string? Api { get; init; }
+
+    /// <summary>Optional model-level base URL override (null/empty inherits the provider's base URL).</summary>
+    public string? BaseUrl { get; init; }
+
     /// <summary>Whether it reasons.</summary>
     public bool Reasoning { get; init; }
 
@@ -238,11 +253,20 @@ public sealed record CustomModelDraft
     /// <summary>The output cap in tokens.</summary>
     public double? MaxTokens { get; init; }
 
+    /// <summary>When true, omits <c>maxTokens</c> from <c>models.json</c> (so OpenAI/Azure requests omit <c>max_completion_tokens</c> / <c>max_output_tokens</c>).</summary>
+    public bool OmitMaxTokens { get; init; }
+
     /// <summary>The input price per million tokens.</summary>
     public double? CostInput { get; init; }
 
     /// <summary>The output price per million tokens.</summary>
     public double? CostOutput { get; init; }
+
+    /// <summary>The cache-read price per million tokens (null preserves existing or 0).</summary>
+    public double? CostCacheRead { get; init; }
+
+    /// <summary>The cache-write price per million tokens (null preserves existing or 0).</summary>
+    public double? CostCacheWrite { get; init; }
 
     /// <summary>Model-level compat fields the editor manages; a null value removes one.</summary>
     public Dictionary<string, JsonElement?>? Compat { get; init; }
@@ -250,6 +274,16 @@ public sealed record CustomModelDraft
     /// <summary>The thinking level map: a level mapped to a value, or to null (unsupported); levels left out keep their default.</summary>
     public Dictionary<string, string?>? ThinkingLevelMap { get; init; }
 }
+
+/// <summary>Metadata parsed for a discovered model from <c>GET /models</c> (including llama.cpp <c>meta.n_ctx</c> and vision modalities).</summary>
+public sealed record DiscoveredModelInfo(
+    string Id,
+    string? Name = null,
+    double? ContextWindow = null,
+    bool? Images = null,
+    bool? Reasoning = null,
+    bool Embedding = false,
+    string? Status = null);
 
 /// <summary>The answer of a connection test or a model discovery (never a key).</summary>
 /// <param name="Ok">Whether the provider answered with a model list.</param>
@@ -270,6 +304,9 @@ public sealed record CustomProviderTest(bool Ok, string Message)
 
     /// <summary>The model ids the provider listed, in its order.</summary>
     public IReadOnlyList<string> Models { get; init; } = [];
+
+    /// <summary>Rich metadata for each discovered model, in the same order as <see cref="Models"/>.</summary>
+    public IReadOnlyList<DiscoveredModelInfo> DiscoveredModels { get; init; } = [];
 
     /// <summary>When the test ran.</summary>
     public DateTimeOffset TestedAt { get; init; }

@@ -108,11 +108,19 @@ public sealed partial class DeskClient : IDisposable
     public async Task<IReadOnlyList<DeskAccount>> AccountsAsync(CancellationToken cancellationToken = default) =>
         DeskJson.Read<List<DeskAccount>>(await device.GetAsync("/v1/desk/accounts", cancellationToken: cancellationToken).ConfigureAwait(false)) ?? [];
 
-    /// <summary>Adds an API key. The key is sent once and never kept by the app.</summary>
-    public async Task<DeskAccount?> AddApiKeyAsync(string provider, string key, string? label, CancellationToken cancellationToken = default)
+    /// <summary>Adds an API key (with optional provider settings such as Azure endpoint configuration). The key is sent once and never kept by the app.</summary>
+    public async Task<DeskAccount?> AddApiKeyAsync(string provider, string key, string? label, IReadOnlyDictionary<string, string>? settings = null,
+        CancellationToken cancellationToken = default)
     {
         var body = new JsonObject { ["provider"] = provider, ["key"] = key };
         if (!string.IsNullOrWhiteSpace(label)) body["label"] = label;
+        if (settings is { Count: > 0 })
+        {
+            var map = new JsonObject();
+            foreach (var (k, v) in settings)
+                if (!string.IsNullOrWhiteSpace(v)) map[k] = v.Trim();
+            if (map.Count > 0) body["settings"] = map;
+        }
         return DeskJson.Read<DeskAccount>(await device.SendAsync(HttpMethod.Post, "/v1/desk/accounts/api-key", body, cancellationToken: cancellationToken)
             .ConfigureAwait(false));
     }

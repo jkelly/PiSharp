@@ -69,7 +69,8 @@ internal sealed record DeskApproval(string Id, string SessionId, long AgentId, l
 }
 
 /// <summary>A model of GET /v1/desk/models.</summary>
-internal sealed record DeskModel(string Id, string Name, bool Reasoning, int ContextWindow, double? InputPrice, double? OutputPrice);
+internal sealed record DeskModel(string Id, string Name, bool Reasoning, int ContextWindow, double? InputPrice, double? OutputPrice,
+    IReadOnlyList<string>? ThinkingLevels = null);
 
 /// <summary>A provider of GET /v1/desk/models.</summary>
 internal sealed record DeskProvider(string Id, string Name, string? LogoKey, bool Connected, IReadOnlyList<DeskModel> Models);

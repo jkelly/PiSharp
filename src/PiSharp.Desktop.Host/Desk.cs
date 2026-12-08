@@ -10,8 +10,11 @@
 // "ask" asks before every writing call, as Settings › Tools' Ask does; "allowList" uses Settings › Tools' allow-list; "auto" asks nothing).
 // Agent Tasks add their own overrides for task-run sessions through the DeskTasks seams. Deleting a thread archives its session (nothing is
 // deleted, as in the Web Agent) and, when asked, removes its worktree.
+using System.Collections.Immutable;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using PiSharp.Desktop.Host.LocalLlama;
+using PiSharp.Desktop.Host.Network;
 using PiSharp.Durable;
 using PiSharp.Durable.Chord;
 using PiSharp.Durable.Hosting;
@@ -33,13 +36,16 @@ internal sealed class DeskException(string code, string message) : Exception(mes
 /// <summary>The host's desk. A singleton.</summary>
 internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore store, Worktrees worktrees, ApprovalBroker broker,
     ChatBindings bindings, ISettingsStore settings, IModelCatalog catalog, IAccountStore accounts, ISignInFlows signIns, Autostart autostart,
-    DeskEvents events, ILogger<Desk> log) : IAsyncDisposable
+    DeskEvents events, CustomProviderService customProviders, CustomProviderTester customProviderTester, CredentialsOptions credentialsOptions,
+    LocalLlamaManager localLlama, NetworkManager network, ILogger<Desk> log) : IAsyncDisposable
 {
     /// <summary>The device's name.</summary>
     public const string DeviceName = "PiSharp Desktop";
 
     private readonly CancellationTokenSource stop = new();
     private DurableDeviceHost? host;
+    private LocalLlamaDurableModels? localModels;
+    private PeerDurableModels? peerModels;
     private Task? watching;
     private int disposed;
 
@@ -50,6 +56,11 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
     public ApprovalBroker Broker => broker;
     public ISettingsStore Settings => settings;
     public DeskEvents Events => events;
+    public CustomProviderService CustomProviders => customProviders;
+    public CustomProviderTester CustomProviderTester => customProviderTester;
+    public CredentialsOptions CredentialsOptions => credentialsOptions;
+    public LocalLlamaManager LocalLlama => localLlama;
+    public NetworkManager Network => network;
     public ILogger Log => log;
 
     /// <summary>When the host started (Unix ms).</summary>
@@ -65,7 +76,9 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
     public async Task OpenAsync(IDurableModels models, CancellationToken cancellationToken)
     {
         var tools = settings.Get<ToolsSettings>();
-        models = DeskTasks.WrapModels(this, models);
+        localModels = new LocalLlamaDurableModels(models, localLlama);
+        peerModels = new PeerDurableModels(localModels, network);
+        models = DeskTasks.WrapModels(this, peerModels);
         var options = DeviceHostService.CreateOptions(folder.Device, tools.EffectiveWorkingDirectory, models, settings, bindings, broker,
             (session, error) => log.LogWarning(error, "Durable session {Session}: {Message}", session ?? "-", error.Message)) with
         {
@@ -91,9 +104,20 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
         DeskTools.Attach(this, device);
         WebApproval.SetOverrides(broker, OverrideFor);
         broker.Changed += _ => events.Signal(DeskEventKinds.Approvals, DeskEventKinds.Threads, DeskEventKinds.Status);
+        accounts.Changed += OnAccountsChanged;
+        localLlama.StateChanged += OnLocalLlamaStateChanged;
+        localLlama.CatalogChanged += OnLocalLlamaCatalogChanged;
+        network.NetworkChanged += OnNetworkChanged;
+        network.CatalogChanged += OnNetworkCatalogChanged;
         DeskTasks.AttachHost(this, device);
         watching = WatchAsync(device, stop.Token);
     }
+
+    private void OnAccountsChanged(object? sender, AccountChangedEventArgs change) => events.Signal(DeskEventKinds.Models);
+    private void OnLocalLlamaStateChanged() => events.Signal(DeskEventKinds.LocalLlama);
+    private void OnLocalLlamaCatalogChanged() => events.Signal(DeskEventKinds.Models);
+    private void OnNetworkChanged() => events.Signal(DeskEventKinds.Network);
+    private void OnNetworkCatalogChanged() => events.Signal(DeskEventKinds.Models);
 
     private JsonObjectValue? StreamFields(string sessionId)
     {
@@ -264,9 +288,18 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
             : DefaultModel() is { } fallback ? new ModelRef(fallback.Provider, fallback.ModelId)
             : throw new DeskException("invalid", "Choose a model: no provider is connected.");
         var thinking = request.ThinkingLevel ?? settings.Get<DefaultsSettings>().Thinking;
-        if (catalog.FindModel(model.Provider, model.ModelId) is { } listed && thinking is not null && !listed.ThinkingLevels.Contains(thinking, StringComparer.Ordinal))
-            thinking = listed.Reasoning ? listed.ThinkingLevels[^1] : "off";
-        if (thinking is null && catalog.FindModel(model.Provider, model.ModelId) is { Reasoning: false }) thinking = "off";
+        if (catalog.FindModel(model.Provider, model.ModelId) is { } listed)
+        {
+            ImmutableArray<string> levels = listed.ThinkingLevels.Count > 0
+                ? [.. listed.ThinkingLevels]
+                : listed.Reasoning ? ["off", "minimal", "low", "medium", "high"] : ["off"];
+            if (thinking is not null)
+                thinking = PiSharp.AI.ThinkingLevels.Clamp(levels, thinking);
+            else if (!listed.Reasoning)
+                thinking = "off";
+            else if (!levels.Contains("low", StringComparer.Ordinal))
+                thinking = PiSharp.AI.ThinkingLevels.Clamp(levels, "low");
+        }
 
         WorktreeInfo? worktree = null;
         var cwd = project.Path;
@@ -451,7 +484,8 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
         var hidden = settings.Get<ModelsSettings>();
         var providers = catalog.Providers.Select(provider => new DeskProvider(provider.Id, provider.DisplayName, provider.LogoKey, Connected(provider),
             [.. catalog.Models(provider.Id).Where(model => !hidden.IsHidden(provider.Id, model.Id)).Select(model =>
-                new DeskModel(model.Id, model.Name, model.Reasoning, model.ContextWindow, model.Cost?.Input, model.Cost?.Output))])).ToList();
+                new DeskModel(model.Id, model.Name, model.Reasoning, model.ContextWindow, model.Cost?.Input, model.Cost?.Output,
+                    model.ThinkingLevels is { Count: > 0 } levels ? levels : [model.Reasoning ? "medium" : "off"]))])).ToList();
         return new DeskModels(providers, DefaultModel());
     }
 
@@ -487,11 +521,11 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
         string.IsNullOrEmpty(account.Hint) ? null : account.Hint,
         account.Details.TryGetValue("plan", out var plan) && plan.Length > 0 ? plan : null);
 
-    public async Task<DeskAccount> AddApiKeyAsync(string? provider, string? key, string? label, CancellationToken cancellationToken)
+    public async Task<DeskAccount> AddApiKeyAsync(string? provider, string? key, string? label, IReadOnlyDictionary<string, string>? settingsMap, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(provider)) throw new DeskException("invalid", "provider is required.");
         if (string.IsNullOrWhiteSpace(key)) throw new DeskException("invalid", "key is required.");
-        var added = await accounts.AddApiKeyAsync(new ApiKeyAccountRequest(provider.Trim(), key) { Label = label }, cancellationToken).ConfigureAwait(false);
+        var added = await accounts.AddApiKeyAsync(new ApiKeyAccountRequest(provider.Trim(), key) { Label = label, Settings = settingsMap }, cancellationToken).ConfigureAwait(false);
         return ToAccount(added.Account);
     }
 
@@ -536,10 +570,19 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
             catch (OperationCanceledException) { /* Stopped. */ }
         }
         DeskTasks.DetachHost(this);
+        accounts.Changed -= OnAccountsChanged;
+        localLlama.StateChanged -= OnLocalLlamaStateChanged;
+        localLlama.CatalogChanged -= OnLocalLlamaCatalogChanged;
+        network.NetworkChanged -= OnNetworkChanged;
+        network.CatalogChanged -= OnNetworkCatalogChanged;
         await DeskTools.CloseAsync(this).ConfigureAwait(false);
         WebApproval.SetOverrides(broker, null);
         WebApproval.SetPolicy(broker, null);
         if (Interlocked.Exchange(ref host, null) is { } device) await device.DisposeAsync().ConfigureAwait(false);
+        if (Interlocked.Exchange(ref peerModels, null) is { } remote) await remote.DisposeAsync().ConfigureAwait(false);
+        if (Interlocked.Exchange(ref localModels, null) is { } local) await local.DisposeAsync().ConfigureAwait(false);
+        await network.DisposeAsync().ConfigureAwait(false);
+        await localLlama.DisposeAsync().ConfigureAwait(false);
         stop.Dispose();
     }
 }

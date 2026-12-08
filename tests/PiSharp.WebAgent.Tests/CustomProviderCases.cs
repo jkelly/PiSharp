@@ -912,5 +912,104 @@ internal static partial class Program
                 DeleteTemp(root);
             }
         }),
+
+        Case("custom-providers.azure-llamacpp-omit-max-tokens-and-replace-import", async () =>
+        {
+            var azKey = Planted("az-key-");
+            await using var host = new CustomHost("cp-azure-llama");
+
+            // 1. Custom provider with OmitMaxTokens, per-model api/baseUrl, and new EditableCompat fields.
+            var llamaDraft = new CustomProviderDraft
+            {
+                Id = "llamacpp",
+                Name = "Local llama.cpp",
+                BaseUrl = "http://127.0.0.1:8080/v1",
+                Api = "openai-completions",
+                Key = new CustomProviderKeyDraft { Source = "none" },
+                Compat = new Dictionary<string, JsonElement?>
+                {
+                    ["supportsMaxOutputTokens"] = JsonSerializer.SerializeToElement(false),
+                    ["thinkingTokenBudgetField"] = JsonSerializer.SerializeToElement("thinking_budget_tokens"),
+                },
+                Models =
+                [
+                    new CustomModelDraft { Id = "qwen3-coder", Name = "Qwen3 Coder", Reasoning = true, ContextWindow = 131072, OmitMaxTokens = true },
+                    new CustomModelDraft { Id = "alt-resp", Api = "openai-responses", BaseUrl = "http://127.0.0.1:8080/v1", ContextWindow = 65536, MaxTokens = 8192 },
+                ],
+            };
+            await host.Service.SaveAsync(llamaDraft);
+            var llamaEntry = host.FileJson["providers"]!["llamacpp"]!.AsObject();
+            var llamaModels = llamaEntry["models"]!.AsArray();
+            Check(llamaModels[0]!["maxTokens"] is null, "OmitMaxTokens: true omits maxTokens from models.json");
+            Equal(8192, llamaModels[1]!["maxTokens"]!.GetValue<int>(), "explicit maxTokens kept");
+            Equal("openai-responses", llamaModels[1]!["api"]!.GetValue<string>(), "per-model api persisted");
+            Equal(false, llamaEntry["compat"]!["supportsMaxOutputTokens"]!.GetValue<bool>(), "supportsMaxOutputTokens persisted");
+            Equal("thinking_budget_tokens", llamaEntry["compat"]!["thinkingTokenBudgetField"]!.GetValue<string>(), "thinkingTokenBudgetField persisted");
+
+            var reloaded = host.Service.Draft("llamacpp")!;
+            Equal(true, reloaded.Models![0].OmitMaxTokens, "Draft preserves OmitMaxTokens = true");
+            Equal(false, reloaded.Models[1].OmitMaxTokens, "Draft preserves OmitMaxTokens = false");
+            Equal("openai-responses", reloaded.Models[1].Api, "Draft preserves per-model api");
+
+            // 2. Custom Azure Responses provider CRUD & tester request.
+            var azDraft = new CustomProviderDraft
+            {
+                Id = "azure-prod",
+                Name = "Azure Prod",
+                BaseUrl = "https://myres.openai.azure.com/openai/v1",
+                Api = "azure-openai-responses",
+                Key = new CustomProviderKeyDraft { Source = "stored", ApiKey = azKey },
+                Compat = new Dictionary<string, JsonElement?> { ["azureApiVersion"] = JsonSerializer.SerializeToElement("2025-04-01-preview") },
+                Models = [new CustomModelDraft { Id = "gpt-5-prod", OmitMaxTokens = true }],
+            };
+            var azSaved = await host.Service.SaveAsync(azDraft);
+            Check(azSaved.Routed, "azure-openai-responses custom provider is routed");
+            using var azReq = CustomProviderTester.Request("azure-openai-responses", "https://myres.openai.azure.com", azKey, authHeader: false, apiKeyHeader: null, azureApiVersion: "2025-04-01-preview");
+            Equal("https://myres.openai.azure.com/openai/v1/models?api-version=2025-04-01-preview", azReq.RequestUri!.ToString(), "Azure tester normalizes URL and appends api-version");
+            Equal(azKey, azReq.Headers.GetValues("api-key").Single(), "Azure tester sends api-key header");
+            Check(azReq.Headers.Authorization is null, "Azure tester omits Authorization");
+
+            using var apimReq = CustomProviderTester.Request("openai-completions", "https://myres.openai.azure.com/openai/deployments/gpt4?api-version=2024-10-21", azKey, authHeader: false, apiKeyHeader: "api-key", azureApiVersion: null);
+            Equal("https://myres.openai.azure.com/openai/deployments/gpt4/models?api-version=2024-10-21", apimReq.RequestUri!.ToString(), "apiKeyHeader tester preserves query string");
+            Equal(azKey, apimReq.Headers.GetValues("api-key").Single(), "apiKeyHeader tester sends custom key header");
+            Check(apimReq.Headers.Authorization is null, "apiKeyHeader tester omits Bearer");
+
+            // 3. llama.cpp /v1/models rich metadata parsing.
+            const string llamaBody = """
+                {
+                  "data": [
+                    {
+                      "id": "qwen2.5-vl-7b",
+                      "status": { "value": "loaded" },
+                      "meta": { "n_ctx": 32768, "n_ctx_train": 131072 },
+                      "architecture": { "input_modalities": ["text", "image"] }
+                    },
+                    {
+                      "id": "bge-small-embed",
+                      "status": { "value": "unloaded" },
+                      "meta": { "n_ctx_train": 512 }
+                    }
+                  ]
+                }
+                """;
+            var discovered = CustomProviderTester.ParseDiscoveredModels(llamaBody);
+            Equal(2, discovered.Count, "discovered 2 llama.cpp models");
+            Equal("qwen2.5-vl-7b", discovered[0].Id, "first model id");
+            Equal(32768d, discovered[0].ContextWindow, "llama.cpp meta.n_ctx parsed");
+            Equal(true, discovered[0].Images, "llama.cpp vision modality parsed");
+            Equal("loaded", discovered[0].Status, "llama.cpp status parsed");
+            Equal(false, discovered[0].Embedding, "chat model not embedding");
+            Equal(512d, discovered[1].ContextWindow, "llama.cpp meta.n_ctx_train fallback parsed");
+            Equal(true, discovered[1].Embedding, "embedding model classified");
+
+            // 4. ImportAsync with replace: true replaces existing custom providers and deletes removed vault keys.
+            var replaceResult = await host.Service.ImportAsync("""
+                { "providers": { "only-one": { "baseUrl": "http://127.0.0.1:9000/v1", "api": "openai-completions", "models": [{ "id": "m1" }] } } }
+                """, replace: true);
+            Equal(1, replaceResult.Providers, "imported 1 provider");
+            Equal(1, host.Service.Current.Providers.Count, "replace mode removed prior custom providers");
+            Equal("only-one", host.Service.Current.Providers[0].Id, "only imported provider remains");
+            Equal(0, host.Accounts.List("azure-prod").Count, "removed provider vault key was deleted");
+        }),
     ];
 }

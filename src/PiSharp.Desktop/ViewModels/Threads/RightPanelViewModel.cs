@@ -20,15 +20,20 @@ public sealed partial class RightPanelViewModel : ObservableObject, IDisposable
     public static Func<string, RightPanelViewModel, object?>? ContentFactory { get; set; }
 
     private readonly Dictionary<string, object> created = new(StringComparer.Ordinal);
+    private readonly bool isRemote;
+    private readonly string? remoteHostName;
 
-    public RightPanelViewModel(string workingDirectory, string? baseBranch = null)
+    public RightPanelViewModel(string workingDirectory, string? baseBranch = null, bool isRemote = false, string? remoteHostName = null)
     {
         WorkingDirectory = workingDirectory;
         BaseBranch = baseBranch;
+        this.isRemote = isRemote;
+        this.remoteHostName = remoteHostName;
         content = Create(Diff);
     }
 
     public string WorkingDirectory { get; }
+    public bool IsRemote => isRemote;
     /// <summary>The branch a worktree thread started from: the diff compares against it.</summary>
     public string? BaseBranch { get; }
 
@@ -48,12 +53,23 @@ public sealed partial class RightPanelViewModel : ObservableObject, IDisposable
     private object Create(string tab)
     {
         if (created.TryGetValue(tab, out var existing)) return existing;
-        var made = ContentFactory?.Invoke(tab, this) ?? tab switch
+        object made;
+        if (isRemote)
         {
-            Terminal => new PanelPlaceholder(tab, "Terminal", "Terminal tabs in the thread's working folder will show here. Agent commands show in the transcript.", WorkingDirectory),
-            Git => new PanelPlaceholder(tab, "Git", "Commit, push, pull request, merge or discard the worktree will show here.", WorkingDirectory),
-            _ => new PanelPlaceholder(tab, "Diff", "The changes in the thread's working folder will show here, unified or split.", WorkingDirectory),
-        };
+            var hostLabel = string.IsNullOrWhiteSpace(remoteHostName) ? "remote host" : remoteHostName;
+            made = new PanelPlaceholder(tab, $"Remote workspace ({hostLabel})",
+                "Local Diff, Terminal, and Git panels are disabled while viewing a remote host. Transcript, composer, approvals, and Agent Tasks remain live.",
+                WorkingDirectory);
+        }
+        else
+        {
+            made = ContentFactory?.Invoke(tab, this) ?? tab switch
+            {
+                Terminal => new PanelPlaceholder(tab, "Terminal", "Terminal tabs in the thread's working folder will show here. Agent commands show in the transcript.", WorkingDirectory),
+                Git => new PanelPlaceholder(tab, "Git", "Commit, push, pull request, merge or discard the worktree will show here.", WorkingDirectory),
+                _ => new PanelPlaceholder(tab, "Diff", "The changes in the thread's working folder will show here, unified or split.", WorkingDirectory),
+            };
+        }
         created[tab] = made;
         return made;
     }

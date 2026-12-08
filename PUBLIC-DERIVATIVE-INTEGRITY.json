@@ -6292,8 +6292,8 @@
       "originalSha256": "0e5f45c1ebc18d2a498fe034f7b1a4de36a933e9c191a274cd216e0251085f47"
     },
     {
-      "currentSha256": "025b2c8d6753f16cc5f886262ef24071f31853f413ca9f9f2af47a29b7549ae9",
-      "currentBytes": 18562,
+      "currentSha256": "4f27a1b573392cd0ae88ba5efd5513b88480b037f0e768a5e2639ef41f8cb150",
+      "currentBytes": 18870,
       "originalBytes": 16446,
       "path": "src/PiSharp.AI/Protocols/AzureResponses/AzureResponsesRequestFactory.cs",
       "originalSha256": "1d92957cbfb337e13a470c4e0d5d7b68ea6a64874d619524e329b8816f4e3d61"
@@ -6523,8 +6523,8 @@
       "originalSha256": "842f9fec74a14796fc22c66524e3ecf97f2a568216189c7a99a424d01c58e7ea"
     },
     {
-      "currentSha256": "887c830b98aa1a43b365d185fa20db597335b0301f6ef4c920a6a2b406c06ed9",
-      "currentBytes": 62233,
+      "currentSha256": "d71f0d4050ab83d85ff6b8528cbf778e4afeeccf8202196817a90ebe2dbb178b",
+      "currentBytes": 63940,
       "originalBytes": 54271,
       "path": "src/PiSharp.AI/Protocols/OpenAICompletions/CompletionsKeyAuthRequestFactory.cs",
       "originalSha256": "afd7554db4b7ce515f0376eb575892b71702cdff3a72339c1c5d248542ac2bc5"
@@ -6635,8 +6635,8 @@
       "originalSha256": "099efece246da6c8e3a89096f173c880884f187a0057435c0a45983edc7a3f00"
     },
     {
-      "currentSha256": "c5da5d8f637dd60b733e6e39bb1589a8c5cf010ebc953f54e8d21c0843643cbc",
-      "currentBytes": 32332,
+      "currentSha256": "ecf943984018a63d9936624f97121aef5a403433d560e32067bd6016ed50b896",
+      "currentBytes": 33888,
       "originalBytes": 24683,
       "path": "src/PiSharp.AI/Protocols/OpenAIResponses/ResponsesKeyAuthRequestFactory.cs",
       "originalSha256": "9cdaf692ca2a6397d9f73e5ba04e82b22fe8a0baac35a62915b2e699fa7aa491"
@@ -6747,8 +6747,8 @@
       "originalSha256": "960f98cb1ad17c92e3fe68d0555f91f88497f84163309e3a68464335761243da"
     },
     {
-      "currentSha256": "bfb57d8ef5e55878b96ddf3ac46afeef8675840712699026a83a674ba36a3999",
-      "currentBytes": 5477,
+      "currentSha256": "446f40bae217db60d4f038e61ff0e12ffd00a58d5a38756a38305d1b826889ba",
+      "currentBytes": 5913,
       "originalBytes": 3728,
       "path": "src/PiSharp.AI/Providers/NativeProviderFactory.ResponsesCache.cs",
       "originalSha256": "00d61199c78aaa8073578f0b64edf515322afdeefde479cc2af1c706a121581b"
@@ -6845,8 +6845,8 @@
       "originalSha256": "1cc1f963b182130573e2dd45979f528f8ffa78a1d0c65446314949d53afc6502"
     },
     {
-      "currentSha256": "ab092c9845da27ae8dca7b4f673f4070862242a796cd0862312a54530749b34c",
-      "currentBytes": 77888,
+      "currentSha256": "d78f8ca6f6deafbde6c76db173e4406cc470bf28daac53265703e50f1128c788",
+      "currentBytes": 78545,
       "originalBytes": 20703,
       "path": "src/PiSharp.ModelRuntime/Commands/LiveSessionSelection.cs",
       "originalSha256": "5816304a452e0b1b0c5f4fd3deba4dce78a84414747ffe270186fdcc118d8315"

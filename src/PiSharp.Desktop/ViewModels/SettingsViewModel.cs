@@ -6,6 +6,9 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PiSharp.Desktop.Services;
+using PiSharp.Desktop.ViewModels.LocalModels;
+using PiSharp.Desktop.ViewModels.Network;
+using PiSharp.Desktop.ViewModels.Providers;
 using PiSharp.Desktop.ViewModels.Tools;
 using PiSharp.Durable.Client;
 
@@ -41,43 +44,72 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly AppServices services;
     private readonly Action<string> applyTheme;
     private ToolsSettings tools = new();
+    private string preferredThinking;
+    private bool syncingThinking;
 
     public SettingsViewModel(AppServices services, DeskModelCatalog catalog, Action<string> applyTheme, IReadOnlyList<DeskProject>? projects = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         this.services = services;
+        CustomProvidersPage = new CustomProvidersPageViewModel(services);
+        LocalModelsPage = new LocalModelsPageViewModel(services);
+        NetworkPage = new NetworkSettingsViewModel(services);
         ToolsPage = new ToolsPageViewModel(services, projects);
         this.applyTheme = applyTheme;
         var prefs = services.Preferences;
         DefaultPicker.Load(catalog, prefs.DefaultProvider is { } p && prefs.DefaultModel is { } m ? new ModelRef(p, m) : null);
+        preferredThinking = prefs.DefaultThinking;
+        thinkingChoices = Choices.ThinkingFor(DefaultPicker.Model);
+        defaultThinking = Choices.ClampThinking(preferredThinking, thinkingChoices);
         DefaultPicker.Changed += selected =>
         {
             services.Preferences.DefaultProvider = selected.Provider;
             services.Preferences.DefaultModel = selected.ModelId;
+            SyncThinkingChoices(saveIfChanged: true);
             services.SavePreferences();
         };
-        defaultThinking = Choices.ThinkingOf(prefs.DefaultThinking);
         defaultAccess = Choices.AccessOf(prefs.DefaultAccess);
         defaultWorktree = prefs.DefaultWorkspace == "worktree";
         theme = prefs.Theme;
         notifyApprovals = prefs.NotifyApprovals;
     }
 
-    public IReadOnlyList<string> Sections { get; } = ["Accounts", "Defaults", "Tools", ToolsAndMcp, "Host", "Appearance", "About"];
+    public IReadOnlyList<string> Sections { get; } = ["Accounts", CustomProviders, LocalModels, Network, "Defaults", "Tools", ToolsAndMcp, "Host", "Appearance", "About"];
+
+    /// <summary>The Custom providers section's name.</summary>
+    public const string CustomProviders = "Custom providers";
+
+    /// <summary>The Local models section's name.</summary>
+    public const string LocalModels = "Local models";
+
+    /// <summary>The Network section's name.</summary>
+    public const string Network = "Network";
 
     /// <summary>The Tools &amp; MCP section's name.</summary>
     public const string ToolsAndMcp = "Tools & MCP";
+
+    /// <summary>Settings › Custom providers.</summary>
+    public CustomProvidersPageViewModel CustomProvidersPage { get; }
+
+    /// <summary>Settings › Local models.</summary>
+    public LocalModelsPageViewModel LocalModelsPage { get; }
+
+    /// <summary>Settings › Network.</summary>
+    public NetworkSettingsViewModel NetworkPage { get; }
 
     /// <summary>Settings › Tools &amp; MCP.</summary>
     public ToolsPageViewModel ToolsPage { get; }
     public ObservableCollection<AccountRow> Accounts { get; } = [];
     public IReadOnlyList<KeyProvider> KeyProviders { get; } =
     [
-        new("anthropic", "Anthropic"), new("openai", "OpenAI"), new("openrouter", "OpenRouter"), new("xai", "xAI"), new("google", "Google"),
+        new("anthropic", "Anthropic"), new("openai", "OpenAI"), new("azure", "Azure OpenAI"),
+        new("openrouter", "OpenRouter"), new("xai", "xAI"), new("google", "Google"),
         new("mistral", "Mistral"), new("deepseek", "DeepSeek"),
+        new("groq", "Groq"), new("cerebras", "Cerebras"), new("together", "Together AI"),
+        new("fireworks", "Fireworks"), new("perplexity", "Perplexity"),
     ];
     public ModelPicker DefaultPicker { get; } = new();
-    public IReadOnlyList<Choice> ThinkingChoices => Choices.Thinking;
+    [ObservableProperty] private IReadOnlyList<Choice> thinkingChoices;
     public IReadOnlyList<Choice> AccessChoices => Choices.Access;
     public IReadOnlyList<Choice> ApprovalModes { get; } =
     [
@@ -92,11 +124,18 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     // Accounts
     [ObservableProperty] private bool isAddingKey;
-    [ObservableProperty] private KeyProvider? keyProvider;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsAzureKeyProvider))] private KeyProvider? keyProvider;
     [ObservableProperty] private string keyLabel = "";
+    [ObservableProperty] private string keyBaseUrl = "";
+    [ObservableProperty] private string azureBaseUrl = "";
+    [ObservableProperty] private string azureResourceName = "";
+    [ObservableProperty] private string azureApiVersion = "";
+    [ObservableProperty] private string azureDeploymentMap = "";
     [ObservableProperty] private string? signInCode;
     [ObservableProperty] private string? signInUrl;
     [ObservableProperty] private string? signInState;
+
+    public bool IsAzureKeyProvider => KeyProvider?.Id == "azure";
 
     // Defaults
     [ObservableProperty] private Choice defaultThinking;
@@ -137,8 +176,25 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     partial void OnDefaultThinkingChanged(Choice value)
     {
+        if (syncingThinking || value is null) return;
+        preferredThinking = value.Value;
         services.Preferences.DefaultThinking = value.Value;
         services.SavePreferences();
+    }
+
+    private void SyncThinkingChoices(bool saveIfChanged)
+    {
+        var next = Choices.ThinkingFor(DefaultPicker.Model);
+        var target = Choices.ClampThinking(preferredThinking, next);
+        syncingThinking = true;
+        try
+        {
+            ThinkingChoices = next;
+            DefaultThinking = target;
+        }
+        finally { syncingThinking = false; }
+        if (saveIfChanged && services.Preferences.DefaultThinking != target.Value)
+            services.Preferences.DefaultThinking = target.Value;
     }
 
     partial void OnDefaultAccessChanged(Choice value)
@@ -164,7 +220,18 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     partial void OnSectionChanged(string value)
     {
+        if (value == CustomProviders && !CustomProvidersPage.Loaded) _ = CustomProvidersPage.LoadAsync();
+        if (value == LocalModels && !LocalModelsPage.Loaded) _ = LocalModelsPage.LoadAsync();
+        if (value == Network && !NetworkPage.Loaded) _ = NetworkPage.LoadAsync();
         if (value == ToolsAndMcp && !ToolsPage.Loaded) _ = ToolsPage.LoadAsync();
+    }
+
+    /// <summary>Refreshes Defaults picker and open Custom providers page when models or accounts change.</summary>
+    public void RefreshCatalog(DeskModelCatalog catalog)
+    {
+        var prefs = services.Preferences;
+        DefaultPicker.Load(catalog, prefs.DefaultProvider is { } p && prefs.DefaultModel is { } m ? new ModelRef(p, m) : DefaultPicker.Selected);
+        SyncThinkingChoices(saveIfChanged: false);
     }
     [RelayCommand] private void SetTheme(string name) => Theme = name;
 
@@ -227,9 +294,27 @@ public sealed partial class SettingsViewModel : ObservableObject
         Error = null;
         try
         {
-            await services.Host.Desk.AddApiKeyAsync(KeyProvider.Id, key.Trim(), KeyLabel.Trim()).ConfigureAwait(true);
+            Dictionary<string, string>? settingsMap = null;
+            if (IsAzureKeyProvider)
+            {
+                settingsMap = new Dictionary<string, string>(StringComparer.Ordinal);
+                if (!string.IsNullOrWhiteSpace(AzureBaseUrl)) settingsMap["AZURE_OPENAI_BASE_URL"] = AzureBaseUrl.Trim();
+                if (!string.IsNullOrWhiteSpace(AzureResourceName)) settingsMap["AZURE_OPENAI_RESOURCE_NAME"] = AzureResourceName.Trim();
+                if (!string.IsNullOrWhiteSpace(AzureApiVersion)) settingsMap["AZURE_OPENAI_API_VERSION"] = AzureApiVersion.Trim();
+                if (!string.IsNullOrWhiteSpace(AzureDeploymentMap)) settingsMap["AZURE_OPENAI_DEPLOYMENT_NAME_MAP"] = AzureDeploymentMap.Trim();
+            }
+            else if (!string.IsNullOrWhiteSpace(KeyBaseUrl))
+            {
+                settingsMap = new Dictionary<string, string>(StringComparer.Ordinal) { ["baseUrl"] = KeyBaseUrl.Trim() };
+            }
+            await services.Host.Desk.AddApiKeyAsync(KeyProvider.Id, key.Trim(), KeyLabel.Trim(), settingsMap).ConfigureAwait(true);
             IsAddingKey = false;
             KeyLabel = "";
+            KeyBaseUrl = "";
+            AzureBaseUrl = "";
+            AzureResourceName = "";
+            AzureApiVersion = "";
+            AzureDeploymentMap = "";
             Notice = KeyProvider.Name + " key added.";
             await LoadAsync().ConfigureAwait(true);
         }

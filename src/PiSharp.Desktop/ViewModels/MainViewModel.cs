@@ -46,6 +46,7 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
     public AppServices Services => services;
     public WelcomeViewModel Welcome { get; }
     public ObservableCollection<ProjectGroupViewModel> Groups { get; } = [];
+    public ObservableCollection<PeerViewDto> NetworkPeers { get; } = [];
 
     public IReadOnlyList<DeskProject> Projects { get; private set; } = [];
     public IReadOnlyList<DeskThread> Threads { get; private set; } = [];
@@ -67,13 +68,16 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
     public bool IsOffline => HostState == HostState.Unreachable;
     public bool IsStarting => HostState is HostState.Connecting or HostState.Starting or HostState.Idle;
     public bool IsConnected => HostState == HostState.Connected;
+    public bool IsRemoteHost => services.Host.IsRemote;
+    public string ActiveHostName => services.Host.ActiveHostName;
     public int InboxCount => Approvals.Count + Threads.Count(thread => thread.Waiting && !thread.IsSettled && !thread.IsArchived && Approvals.All(approval => approval.SessionId != thread.SessionId));
     public bool HasProvider => Catalog.Providers.Any(provider => provider.Connected);
     public bool HasProjects => Projects.Count > 0;
 
-    /// <summary>"Host running · 6 tasks", "Starting host…", "Host not reachable".</summary>
+    /// <summary>"Host running · 6 tasks", "Remote: Workstation", "Starting host…", "Host not reachable".</summary>
     public string HostPill => HostState switch
     {
+        HostState.Connected when services.Host.IsRemote => $"Remote: {services.Host.ActiveHostName}",
         HostState.Connected => Status is { } s
             ? $"Host running{(TasksCount > 0 ? $" · {TasksCount.ToString(CultureInfo.InvariantCulture)} tasks" : "")}{(s.TasksPaused ? " · paused" : "")}"
             : "Host running",
@@ -98,6 +102,8 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
         OnPropertyChanged(nameof(IsOffline));
         OnPropertyChanged(nameof(IsStarting));
         OnPropertyChanged(nameof(IsConnected));
+        OnPropertyChanged(nameof(IsRemoteHost));
+        OnPropertyChanged(nameof(ActiveHostName));
         OnPropertyChanged(nameof(HostPill));
         OnPropertyChanged(nameof(HostTone));
     }
@@ -148,8 +154,55 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
             if (CurrentPage is WelcomeViewModel && Threads.Count > 0) OpenThread(Threads[0].SessionId);
             _ = LoadTaskCountAsync();
             _ = LoadComputerAsync();
+            _ = LoadNetworkPeersAsync();
         }
         catch (DurableApiException failure) { Error = failure.Message; }
+    }
+
+    /// <summary>Loads configured peers from the local host for the title-bar Host Switcher.</summary>
+    public async Task LoadNetworkPeersAsync()
+    {
+        if (!services.Host.IsConnected) return;
+        try
+        {
+            var snap = await services.Host.LocalDesk.NetworkAsync().ConfigureAwait(true);
+            services.Ui.Post(() =>
+            {
+                NetworkPeers.Clear();
+                foreach (var p in snap.Peers) NetworkPeers.Add(p);
+            });
+        }
+        catch (DurableApiException) { }
+        catch (HttpRequestException) { }
+    }
+
+    /// <summary>Switches the active workspace target to a paired peer (or back to This PC when peerId is null).</summary>
+    public async Task SwitchHostAsync(string? peerId, string? name = null, string? kind = null)
+    {
+        if (!services.Host.IsConnected || !CanLeavePage()) return;
+        if (services.Host.ActivePeerId == peerId) return;
+        events?.Cancel();
+        CurrentThread?.Dispose();
+        CurrentThread = null;
+        Overlay = null;
+        Error = null;
+        services.Host.SwitchTarget(peerId, name, kind);
+        OnHostState(services.Host.State);
+        CurrentPage = Welcome;
+        ActiveNav = "welcome";
+        await LoadAllAsync().ConfigureAwait(true);
+        events = new CancellationTokenSource();
+        var token = events.Token;
+        _ = Task.Run(() => FollowEventsAsync(token), token);
+    }
+
+    [RelayCommand] private Task SwitchToLocalHostAsync() => SwitchHostAsync(null);
+
+    [RelayCommand]
+    private void OpenNetworkSettings()
+    {
+        Navigate("settings");
+        if (CurrentPage is SettingsViewModel settings) settings.Section = SettingsViewModel.Network;
     }
 
     // ---- Decision 0021: computer use's banner and stop hotkey ----
@@ -315,6 +368,16 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
                     break;
                 case "computer":
                     _ = OnComputerChangedAsync();
+                    break;
+                case "models":
+                    _ = RefreshCatalogAsync();
+                    break;
+                case "local-llama":
+                    if (CurrentPage is SettingsViewModel localSettings) _ = localSettings.LocalModelsPage.OnLocalLlamaChangedAsync();
+                    break;
+                case "network":
+                    _ = LoadNetworkPeersAsync();
+                    if (CurrentPage is SettingsViewModel netSettings) _ = netSettings.NetworkPage.OnNetworkChangedAsync();
                     break;
             }
         }
@@ -562,6 +625,37 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
         Regroup();
     }
 
+    /// <summary>Re-fetches /v1/desk/models and updates all active model pickers without restarting.</summary>
+    public async Task RefreshCatalogAsync()
+    {
+        if (!services.Host.IsConnected) return;
+        try
+        {
+            var next = await services.Host.Desk.ModelsAsync().ConfigureAwait(true);
+            SettingsViewModel? reloadSettings = null;
+            services.Ui.Post(() =>
+            {
+                Catalog = next;
+                OnPropertyChanged(nameof(Catalog));
+                OnPropertyChanged(nameof(HasProvider));
+                CurrentThread?.Composer.RefreshCatalog(next);
+                if (CurrentPage is SettingsViewModel settings)
+                {
+                    settings.RefreshCatalog(next);
+                    if (settings.CustomProvidersPage.Loaded && !settings.CustomProvidersPage.Busy) reloadSettings = settings;
+                }
+                else if (CurrentPage is TaskEditorViewModel taskEditor)
+                {
+                    taskEditor.RefreshCatalog(next);
+                }
+                if (Overlay is NewThreadViewModel newThread) newThread.RefreshCatalog(next);
+            });
+            if (reloadSettings is not null) await reloadSettings.CustomProvidersPage.LoadAsync().ConfigureAwait(true);
+        }
+        catch (DurableApiException) { /* Next event or reconnect updates. */ }
+        catch (HttpRequestException) { /* Event stream reports host loss. */ }
+    }
+
     private SettingsViewModel Settings()
     {
         var settings = new SettingsViewModel(services, Catalog, name =>
@@ -569,6 +663,18 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
             Theme = name;
             applyTheme(name);
         }, Projects);
+        settings.CustomProvidersPage.ShowDialog = Show;
+        settings.CustomProvidersPage.RefreshCatalog = RefreshCatalogAsync;
+        settings.LocalModelsPage.ShowDialog = Show;
+        settings.LocalModelsPage.RefreshCatalog = RefreshCatalogAsync;
+        settings.NetworkPage.ShowDialog = Show;
+        settings.NetworkPage.RefreshCatalog = RefreshCatalogAsync;
+        settings.NetworkPage.SwitchHost = (peerId, name, kind) => SwitchHostAsync(peerId, name, kind);
+        settings.NetworkPage.RestartHost = async () =>
+        {
+            await StopHostAsync().ConfigureAwait(true);
+            await StartAsync(startIfMissing: true).ConfigureAwait(true);
+        };
         settings.ToolsPage.ShowDialog = Show;
         settings.HostAction += async restart =>
         {

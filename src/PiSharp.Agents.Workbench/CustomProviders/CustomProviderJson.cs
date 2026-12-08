@@ -24,12 +24,13 @@ public static partial class CustomProviderJson
 {
     /// <summary>The API types a custom provider can use: the ones a live route serves for a provider that is not built in.</summary>
     public static IReadOnlyList<string> Apis { get; } =
-        ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai", "mistral-conversations", "pi-messages"];
+        ["openai-completions", "openai-responses", "azure-openai-responses", "anthropic-messages", "google-generative-ai", "mistral-conversations", "pi-messages"];
 
-    /// <summary>The compat fields the editor manages (the OpenAI Completions group of the mockup), with their allowed string values (null:
-    /// a boolean). Other compat fields are kept from the file as they are.</summary>
+    /// <summary>The compat fields the editor manages, with their allowed string values (null: a boolean; empty list: free-text string).
+    /// Other compat fields are kept from the file as they are.</summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<string>?> EditableCompat { get; } = new Dictionary<string, IReadOnlyList<string>?>(StringComparer.Ordinal)
     {
+        ["supportsMaxOutputTokens"] = null,
         ["supportsDeveloperRole"] = null,
         ["supportsReasoningEffort"] = null,
         ["supportsUsageInStreaming"] = null,
@@ -37,7 +38,10 @@ public static partial class CustomProviderJson
         ["supportsStrictMode"] = null,
         ["maxTokensField"] = ["max_tokens", "max_completion_tokens"],
         ["thinkingFormat"] = ["openai", "openrouter", "together", "baseten", "deepseek", "zai", "qwen", "chat-template", "qwen-chat-template", "string-thinking", "ant-ling"],
+        ["thinkingTokenBudgetField"] = ["thinking_token_budget", "thinking_budget", "thinking_budget_tokens"],
         ["cacheControlFormat"] = ["anthropic"],
+        ["apiKeyHeader"] = [],
+        ["azureApiVersion"] = [],
     };
 
     /// <summary>The thinking levels of a <c>thinkingLevelMap</c>, in order.</summary>
@@ -192,6 +196,8 @@ public static partial class CustomProviderJson
                 var output = Number(cost, "output") ?? 0;
                 models.Add(new CustomModelInfo(modelId, Text(model, "name") is { Length: > 0 } name ? name : modelId)
                 {
+                    Api = Text(model, "api"),
+                    BaseUrl = Text(model, "baseUrl"),
                     Reasoning = Flag(model, "reasoning"),
                     Images = model["input"] is JsonArray kinds && kinds.Any(kind => kind is JsonValue entry && entry.TryGetValue<string>(out var text) && text == "image"),
                     ContextWindow = Number(model, "contextWindow"),

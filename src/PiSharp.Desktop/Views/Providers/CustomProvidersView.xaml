@@ -1,0 +1,193 @@
+<!-- Settings › Custom providers: quick-start presets (llama.cpp, OpenAI Chat Completions, OpenAI Responses, Azure OpenAI Responses,
+     Azure Foundry Chat, Ollama, LM Studio, vLLM, Anthropic), configured custom provider cards with inline test/edit/duplicate/remove,
+     import/export + one-click Pi CLI import, and collapsible built-in model overrides. -->
+<UserControl x:Class="PiSharp.Desktop.Views.Providers.CustomProvidersView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:PiSharp.Desktop.Controls"
+             xmlns:s="clr-namespace:PiSharp.Desktop.Services"
+             xmlns:p="clr-namespace:PiSharp.Desktop.ViewModels.Providers">
+  <UserControl.Resources>
+    <Style x:Key="Row" TargetType="Border">
+      <Setter Property="Padding" Value="16,12" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Border}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style x:Key="SmallChip" TargetType="Border" BasedOn="{StaticResource Chip}">
+      <Setter Property="Height" Value="20" />
+      <Setter Property="Padding" Value="7,0" />
+      <Setter Property="Margin" Value="6,0,0,0" />
+      <Setter Property="TextElement.FontSize" Value="11.5" />
+    </Style>
+    <Style x:Key="SmallStatus" TargetType="Border" BasedOn="{StaticResource StatusChip}">
+      <Setter Property="Height" Value="20" />
+      <Setter Property="Padding" Value="7,0" />
+      <Setter Property="Margin" Value="6,0,0,0" />
+      <Setter Property="TextElement.FontSize" Value="11.5" />
+    </Style>
+  </UserControl.Resources>
+
+  <StackPanel MaxWidth="880" HorizontalAlignment="Left" Margin="28,22,28,48">
+    <DockPanel>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+        <Button Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE896;" Content="Import from Pi CLI" Command="{Binding ImportFromCliCommand}"
+                Margin="0,0,8,0" Visibility="{Binding HasCliModels, Converter={StaticResource Vis}}"
+                ToolTip="{Binding CliModelsPath}" />
+        <Button Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE8B5;" Content="Import…" Command="{Binding OpenImportCommand}" Margin="0,0,8,0" />
+        <Button Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xEDE1;" Content="Export…" Command="{Binding ExportCommand}" Margin="0,0,8,0"
+                Visibility="{Binding FileExists, Converter={StaticResource Vis}}" />
+        <Button Style="{StaticResource BtnPrimary}" c:Ui.Glyph="&#xE710;" Content="Add provider" Command="{Binding AddProviderCommand}" />
+      </StackPanel>
+      <TextBlock Text="Custom providers" Style="{StaticResource H2}" VerticalAlignment="Center" />
+    </DockPanel>
+    <TextBlock Style="{StaticResource MutedText}" Margin="0,6,0,14" TextWrapping="Wrap"
+               Text="Connect OpenAI Chat Completions, OpenAI Responses API, Azure OpenAI / Foundry endpoints, llama.cpp, Ollama, LM Studio, vLLM, or any compatible gateway. API keys are stored encrypted with Windows DPAPI and never written into models.json." />
+
+    <!-- File / action errors & notice -->
+    <Border Style="{StaticResource CalloutDanger}" Padding="12,8" Margin="0,0,0,12" Visibility="{Binding FileError, Converter={StaticResource Present}}">
+      <StackPanel>
+        <TextBlock Text="models.json has an error" FontWeight="SemiBold" Foreground="{DynamicResource Danger}" FontSize="12.5" />
+        <TextBlock Text="{Binding FileError}" Foreground="{DynamicResource Danger}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0" />
+      </StackPanel>
+    </Border>
+    <Border Style="{StaticResource CalloutDanger}" Padding="12,8" Margin="0,0,0,12" Visibility="{Binding Error, Converter={StaticResource Present}}">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Style="{StaticResource IconBtnSm}" Content="&#xE711;" ToolTip="Dismiss" Command="{Binding DismissErrorCommand}" />
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" />
+      </DockPanel>
+    </Border>
+    <TextBlock Text="{Binding Notice}" Style="{StaticResource FaintText}" Margin="0,0,0,12" TextWrapping="Wrap" Visibility="{Binding Notice, Converter={StaticResource Present}}" />
+
+    <!-- Configured custom providers -->
+    <TextBlock Text="Configured providers" Style="{StaticResource H3}" Margin="0,0,0,8" />
+    <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+      <StackPanel>
+        <TextBlock Text="No custom providers yet. Pick a preset below or click Add provider." Style="{StaticResource MutedText}" Margin="16,14"
+                   Visibility="{Binding HasProviders, Converter={StaticResource Vis}, ConverterParameter=not}" />
+        <ItemsControl ItemsSource="{Binding Providers}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type p:CustomProviderCardViewModel}">
+              <Border Style="{StaticResource Row}">
+                <StackPanel>
+                  <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                      <Button Style="{StaticResource BtnSm}" Content="Test" Command="{Binding TestCommand}" Margin="0,0,6,0"
+                              IsEnabled="{Binding Testing, Converter={x:Static c:Not.Instance}}" />
+                      <Button Style="{StaticResource BtnSm}" Content="Edit" Command="{Binding EditCommand}" Margin="0,0,6,0" />
+                      <Button Style="{StaticResource IconBtn}" Content="&#xE712;" ToolTip="More" Click="OnMenu">
+                        <Button.ContextMenu>
+                          <ContextMenu>
+                            <MenuItem Header="Edit…" Command="{Binding EditCommand}" />
+                            <MenuItem Header="Test connection" Command="{Binding TestCommand}" />
+                            <MenuItem Header="Duplicate" Command="{Binding DuplicateCommand}" />
+                            <Separator />
+                            <MenuItem Header="Remove…" Command="{Binding RemoveCommand}" Foreground="{DynamicResource Danger}" />
+                          </ContextMenu>
+                        </Button.ContextMenu>
+                      </Button>
+                    </StackPanel>
+
+                    <Border Width="32" Height="32" CornerRadius="8" Background="{DynamicResource Surface3}" Margin="0,0,12,0" VerticalAlignment="Top">
+                      <ContentPresenter Content="{Binding Id}" ContentTemplate="{StaticResource LogoTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                      <WrapPanel>
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center" />
+                        <Border Style="{StaticResource SmallChip}"><TextBlock Text="{Binding Id}" FontFamily="{StaticResource FontMono}" VerticalAlignment="Center" /></Border>
+                        <Border Style="{StaticResource SmallChip}"><TextBlock Text="{Binding Api}" FontFamily="{StaticResource FontMono}" VerticalAlignment="Center" /></Border>
+                        <Border Style="{StaticResource SmallStatus}" Tag="{Binding KeyTone}"><TextBlock Text="{Binding KeySummary}" VerticalAlignment="Center" /></Border>
+                      </WrapPanel>
+                      <TextBlock Text="{Binding BaseUrl}" FontFamily="{StaticResource FontMono}" FontSize="12" Foreground="{DynamicResource Faint}"
+                                 TextTrimming="CharacterEllipsis" Margin="0,4,0,0" ToolTip="{Binding BaseUrl}" />
+                      <TextBlock Style="{StaticResource MutedText}" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap">
+                        <Run Text="{Binding ModelCountText, Mode=OneWay}" FontWeight="Medium" /><Run Text=" · " /><Run Text="{Binding ModelsPreview, Mode=OneWay}" FontFamily="{StaticResource FontMono}" />
+                      </TextBlock>
+                    </StackPanel>
+                  </DockPanel>
+
+                  <Border Style="{StaticResource CalloutWarn}" Padding="10,6" Margin="44,8,0,0" Visibility="{Binding HasProblem, Converter={StaticResource Vis}}">
+                    <TextBlock Text="{Binding Problem}" FontSize="12" TextWrapping="Wrap" />
+                  </Border>
+                  <StackPanel Orientation="Horizontal" Margin="44,6,0,0" Visibility="{Binding HasTest, Converter={StaticResource Vis}}">
+                    <Border Style="{StaticResource SmallStatus}" Tag="{Binding TestTone}" Margin="0">
+                      <TextBlock Text="{Binding TestText}" VerticalAlignment="Center" />
+                    </Border>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+
+    <!-- Quick-start presets -->
+    <TextBlock Text="Quick-start presets" Style="{StaticResource H3}" Margin="0,0,0,4" />
+    <TextBlock Style="{StaticResource MutedText}" FontSize="12" Margin="0,0,0,10"
+               Text="Click any preset to open the provider editor pre-configured for that endpoint." />
+    <ItemsControl ItemsSource="{Binding Presets}" Focusable="False" Margin="0,0,0,18">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <WrapPanel />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate DataType="{x:Type s:CustomProviderPreset}">
+          <Button Style="{StaticResource Btn}" Width="264" Height="Auto" Padding="12,10" Margin="0,0,10,10"
+                  HorizontalContentAlignment="Left" VerticalContentAlignment="Top"
+                  Command="{Binding DataContext.AddPresetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                  CommandParameter="{Binding}">
+            <StackPanel>
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding Api}" FontFamily="{StaticResource FontMono}" FontSize="10.5"
+                           Foreground="{DynamicResource Faint}" VerticalAlignment="Center" Margin="6,0,0,0" />
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" />
+              </DockPanel>
+              <TextBlock Text="{Binding Subtitle}" Style="{StaticResource FaintText}" FontSize="11.5" TextWrapping="Wrap" Margin="0,4,0,0" />
+            </StackPanel>
+          </Button>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <!-- Collapsible built-in model overrides -->
+    <StackPanel Visibility="{Binding HasOverrides, Converter={StaticResource Vis}}" Margin="0,0,0,16">
+      <Button Style="{StaticResource BtnSmGhost}" HorizontalAlignment="Left" Command="{Binding ToggleOverridesCommand}" Margin="-8,0,0,6">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Text="&#xE76C;" Style="{StaticResource Icon}" FontSize="9" Margin="0,0,6,0" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding OverridesHeader}" FontWeight="Medium" VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
+      <Border Style="{StaticResource Card}" Visibility="{Binding ShowOverrides, Converter={StaticResource Vis}}">
+        <ItemsControl ItemsSource="{Binding Overrides}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type s:CustomModelOverrideInfo}">
+              <Border Style="{StaticResource Row}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmDanger}" Content="Remove"
+                          Command="{Binding DataContext.RemoveOverrideCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                          CommandParameter="{Binding}" VerticalAlignment="Center" />
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock FontFamily="{StaticResource FontMono}" FontSize="12.5" FontWeight="Medium">
+                      <Run Text="{Binding Provider, Mode=OneWay}" /><Run Text="/" /><Run Text="{Binding Model, Mode=OneWay}" />
+                    </TextBlock>
+                    <TextBlock Text="Custom modelOverrides entry in models.json" Style="{StaticResource FaintText}" FontSize="11.5" Margin="0,2,0,0" />
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Border>
+    </StackPanel>
+
+    <!-- File location footer -->
+    <DockPanel>
+      <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" Content="Open models.json" Command="{Binding OpenModelsFileCommand}"
+              Visibility="{Binding FileExists, Converter={StaticResource Vis}}" />
+      <TextBlock Style="{StaticResource FaintText}" VerticalAlignment="Center" TextWrapping="Wrap">
+        <Run Text="Saved in " /><Run Text="{Binding FilePath, Mode=OneWay}" FontFamily="{StaticResource FontMono}" />
+      </TextBlock>
+    </DockPanel>
+  </StackPanel>
+</UserControl>

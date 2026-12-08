@@ -48,6 +48,10 @@ internal static partial class DeskTools
     static partial void PolicyComputer(Desk desk, string sessionId, string tool, ref ToolCallPolicy? policy);
     static partial void MapComputer(Desk desk, RouteGroupBuilder group);
     static partial void CloseComputer(Desk desk, ref Task? closing);
+
+    // ─── Network peers & delegation (Tools/Network) ─────────────────────────
+    static partial void InstallNetwork(Desk desk, HostedSessionContext context, IRegistry registry);
+    static partial void PolicyNetwork(Desk desk, string sessionId, string tool, ref ToolCallPolicy? policy);
     // The approval card's subject (what the call asks for: "screen" or an app), and a change to a person's answer before the broker gets it
     // (Tools/Computer turns "always" into a grant of the app instead of the whole tool); afterDecided runs once the decision was accepted.
     static partial void SubjectComputer(Desk desk, ApprovalRequest request, ref string? subject);
@@ -112,6 +116,7 @@ internal static partial class DeskTools
         InstallSelf(desk, context, registry);
         InstallSkills(desk, context, registry);
         InstallComputer(desk, context, registry);
+        InstallNetwork(desk, context, registry);
     }
 
     public static void Attach(Desk desk, DurableDeviceHost host)
@@ -124,12 +129,13 @@ internal static partial class DeskTools
 
     public static ToolCallPolicy? Policy(Desk desk, string sessionId, string tool)
     {
-        ToolCallPolicy? mcp = null, self = null, skills = null, computer = null;
+        ToolCallPolicy? mcp = null, self = null, skills = null, computer = null, network = null;
         PolicyMcp(desk, sessionId, tool, ref mcp);
         PolicySelf(desk, sessionId, tool, ref self);
         PolicySkills(desk, sessionId, tool, ref skills);
         PolicyComputer(desk, sessionId, tool, ref computer);
-        ToolCallPolicy?[] answers = [mcp, self, skills, computer];
+        PolicyNetwork(desk, sessionId, tool, ref network);
+        ToolCallPolicy?[] answers = [mcp, self, skills, computer, network];
         if (answers.Contains(ToolCallPolicy.AlwaysAsk)) return ToolCallPolicy.AlwaysAsk;
         return answers.Contains(ToolCallPolicy.Allow) ? ToolCallPolicy.Allow : null;
     }

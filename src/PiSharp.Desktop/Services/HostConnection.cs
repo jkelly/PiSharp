@@ -43,8 +43,11 @@ public sealed record HostConnectionOptions
 public sealed class HostConnection : IDisposable
 {
     private readonly HostConnectionOptions options;
-    private DeskClient? desk;
-    private DurableDeviceClient? device;
+    private DeskClient? localDesk;
+    private DurableDeviceClient? localDevice;
+    private DeskClient? remoteDesk;
+    private DurableDeviceClient? remoteDevice;
+    private HttpMessageHandler? remoteHandler;
 
     public HostConnection(HostConnectionOptions? options = null)
     {
@@ -63,16 +66,31 @@ public sealed class HostConnection : IDisposable
     /// <summary>The connected host's discovery file.</summary>
     public HostInfo? Info { get; private set; }
 
+    /// <summary>The currently selected remote peer ID, or null when viewing this PC's local host.</summary>
+    public string? ActivePeerId { get; private set; }
+
+    /// <summary>Display name of the active host ("This PC" when local).</summary>
+    public string ActiveHostName { get; private set; } = "This PC";
+
+    /// <summary><c>local</c>, <c>desktop-host</c>, or <c>durable-device</c>.</summary>
+    public string ActiveHostKind { get; private set; } = "local";
+
+    /// <summary>True when viewing a paired remote peer through the local host proxy.</summary>
+    public bool IsRemote => ActivePeerId is not null;
+
     /// <summary>Raised on any thread when <see cref="State"/> changes.</summary>
     public event Action<HostState>? StateChanged;
 
-    /// <summary>The durable /v1 API (threads, transcripts, questions, plan mode).</summary>
-    public DurableDeviceClient Device => device ?? throw new InvalidOperationException("The host is not connected.");
+    /// <summary>The durable /v1 API of the active host (local or proxied remote peer).</summary>
+    public DurableDeviceClient Device => (remoteDevice ?? localDevice) ?? throw new InvalidOperationException("The host is not connected.");
 
-    /// <summary>The /v1/desk API.</summary>
-    public DeskClient Desk => desk ?? throw new InvalidOperationException("The host is not connected.");
+    /// <summary>The /v1/desk API of the active host (local or proxied remote peer).</summary>
+    public DeskClient Desk => (remoteDesk ?? localDesk) ?? throw new InvalidOperationException("The host is not connected.");
 
-    /// <summary>The /v1/tasks API.</summary>
+    /// <summary>Always the local host's /v1/desk API (for Settings › Network, Settings › Host, and Host Switcher).</summary>
+    public DeskClient LocalDesk => localDesk ?? throw new InvalidOperationException("The host is not connected.");
+
+    /// <summary>The /v1/tasks API of the active host.</summary>
     public TaskClient Tasks => Device.Tasks;
 
     public bool IsConnected => State == HostState.Connected;
@@ -113,9 +131,35 @@ public sealed class HostConnection : IDisposable
     /// <summary>Marks the host as gone (the event stream broke and a health check failed).</summary>
     public void MarkUnreachable(string message) => Set(HostState.Unreachable, message);
 
-    /// <summary>GET /healthz on the connected host.</summary>
+    /// <summary>GET /healthz on the connected local host.</summary>
     public Task<bool> CheckHealthAsync(CancellationToken cancellationToken = default) =>
-        Info is { } info && device is not null ? HealthyAsync(info.Url, token ?? "", cancellationToken) : Task.FromResult(false);
+        Info is { } info && localDevice is not null ? HealthyAsync(info.Url, token ?? "", cancellationToken) : Task.FromResult(false);
+
+    /// <summary>Switches the active workspace target to a paired peer (proxied via LocalDesk) or back to the local PC (peerId = null).</summary>
+    public void SwitchTarget(string? peerId, string? name = null, string? kind = null)
+    {
+        DisposeRemote();
+        if (string.IsNullOrWhiteSpace(peerId))
+        {
+            ActivePeerId = null;
+            ActiveHostName = "This PC";
+            ActiveHostKind = "local";
+            if (Info is { } info && IsConnected) Set(HostState.Connected, $"Host running · {info.Url.Authority}");
+            return;
+        }
+        if (Info is null || token is null) throw new InvalidOperationException("The local host is not connected.");
+        var prefix = $"/v1/desk/network/peers/{Uri.EscapeDataString(peerId)}/proxy";
+        var inner = options.Handler is null
+            ? (HttpMessageHandler)new SocketsHttpHandler { PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30) }
+            : new DeskClient.NonDisposingHandler(options.Handler);
+        remoteHandler = new PeerProxyPrefixHandler(prefix, inner);
+        remoteDevice = new DurableDeviceClient(Info.Url, token, new DeskClient.NonDisposingHandler(remoteHandler));
+        remoteDesk = new DeskClient(Info.Url, token, remoteHandler);
+        ActivePeerId = peerId;
+        ActiveHostName = string.IsNullOrWhiteSpace(name) ? peerId : name.Trim();
+        ActiveHostKind = string.IsNullOrWhiteSpace(kind) ? "desktop-host" : kind.Trim();
+        Set(HostState.Connected, $"Remote host · {ActiveHostName}");
+    }
 
     /// <summary>Whether host.json now names a healthy host other than the connected one: the host restarted on another port (or with a new
     /// token), and the app should reattach.</summary>
@@ -140,12 +184,24 @@ public sealed class HostConnection : IDisposable
     {
         if (HostDiscovery.TryRead(DataDirectory) is not { } found) return false;
         if (!await HealthyAsync(found.Info.Url, found.Token, cancellationToken).ConfigureAwait(false)) return false;
-        desk?.Dispose();
-        device?.Dispose();
+        DisposeRemote();
+        localDesk?.Dispose();
+        localDevice?.Dispose();
         Info = found.Info;
         token = found.Token;
-        device = new DurableDeviceClient(found.Info.Url, found.Token, options.Handler is null ? null : new DeskClient.NonDisposingHandler(options.Handler));
-        desk = new DeskClient(found.Info.Url, found.Token, options.Handler);
+        localDevice = new DurableDeviceClient(found.Info.Url, found.Token, options.Handler is null ? null : new DeskClient.NonDisposingHandler(options.Handler));
+        localDesk = new DeskClient(found.Info.Url, found.Token, options.Handler);
+        var priorPeer = ActivePeerId;
+        var priorName = ActiveHostName;
+        var priorKind = ActiveHostKind;
+        ActivePeerId = null;
+        ActiveHostName = "This PC";
+        ActiveHostKind = "local";
+        if (priorPeer is not null)
+        {
+            SwitchTarget(priorPeer, priorName, priorKind);
+            return true;
+        }
         Set(HostState.Connected, $"Host running · {found.Info.Url.Authority}");
         return true;
     }
@@ -187,9 +243,36 @@ public sealed class HostConnection : IDisposable
         StateChanged?.Invoke(state);
     }
 
+    private void DisposeRemote()
+    {
+        remoteDesk?.Dispose();
+        remoteDesk = null;
+        remoteDevice?.Dispose();
+        remoteDevice = null;
+        remoteHandler?.Dispose();
+        remoteHandler = null;
+    }
+
     public void Dispose()
     {
-        desk?.Dispose();
-        device?.Dispose();
+        DisposeRemote();
+        localDesk?.Dispose();
+        localDevice?.Dispose();
+    }
+
+    /// <summary>Rewrites root-relative /v1/... requests onto /v1/desk/network/peers/{id}/proxy/v1/... so every existing client works unchanged.</summary>
+    private sealed class PeerProxyPrefixHandler(string prefixPath, HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        private readonly string prefix = prefixPath.TrimEnd('/');
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri is { } uri && !uri.AbsolutePath.StartsWith(prefix + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                var builder = new UriBuilder(uri) { Path = prefix + "/" + uri.AbsolutePath.TrimStart('/') };
+                request.RequestUri = builder.Uri;
+            }
+            return base.SendAsync(request, cancellationToken);
+        }
     }
 }

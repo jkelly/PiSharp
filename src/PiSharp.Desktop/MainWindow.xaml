@@ -63,11 +63,12 @@
           </Button.Template>
         </Button>
         <StackPanel Grid.Column="2" Orientation="Horizontal">
-          <Button WindowChrome.IsHitTestVisibleInChrome="True" Command="{Binding NavigateCommand}" CommandParameter="settings" ToolTip="Background host"
+          <Button WindowChrome.IsHitTestVisibleInChrome="True" Click="OnHostMenu" ToolTip="Switch PiSharp host or manage network peers"
                   Style="{StaticResource ChipBtn}" Margin="0,0,8,0" VerticalAlignment="Center">
             <StackPanel Orientation="Horizontal">
               <Ellipse Style="{StaticResource Dot}" Tag="{Binding HostTone}" Margin="0,0,6,0" />
               <TextBlock Text="{Binding HostPill}" />
+              <TextBlock Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="10" Foreground="{DynamicResource Faint}" Margin="6,0,0,0" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
           <Button WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource IconBtn}" Content="&#xE793;" ToolTip="Toggle light/dark"
@@ -79,20 +80,31 @@
       </Grid>
     </Border>
 
-    <!-- Host not reachable -->
-    <Border Grid.Row="1" Background="{DynamicResource WarnBg}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="14,8"
-            Visibility="{Binding IsOffline, Converter={StaticResource Vis}}">
-      <DockPanel>
-        <TextBlock Text="&#xE7BA;" Style="{StaticResource Icon}" Foreground="{DynamicResource Warn}" Margin="0,0,10,0" />
-        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-          <Button Style="{StaticResource BtnSmPrimary}" Content="Start host" Command="{Binding StartHostCommand}" Margin="0,0,6,0" />
-          <Button Style="{StaticResource BtnSm}" Content="Retry" c:Ui.Glyph="&#xE72C;" Command="{Binding RetryCommand}" />
-        </StackPanel>
-        <TextBlock VerticalAlignment="Center" FontSize="13" TextTrimming="CharacterEllipsis">
-          <Run Text="Host not reachable." FontWeight="SemiBold" /> <Run Text="{Binding HostMessage, Mode=OneWay}" />
-        </TextBlock>
-      </DockPanel>
-    </Border>
+    <!-- Banners: Host not reachable / Viewing remote peer -->
+    <StackPanel Grid.Row="1">
+      <Border Background="{DynamicResource InfoBg}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="14,7"
+              Visibility="{Binding IsRemoteHost, Converter={StaticResource Vis}}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Style="{StaticResource BtnSm}" Content="Back to This PC" Command="{Binding SwitchToLocalHostCommand}" />
+          <TextBlock VerticalAlignment="Center" FontSize="12.5" TextTrimming="CharacterEllipsis">
+            <Run Text="Viewing remote PiSharp host: " Foreground="{DynamicResource Muted}" /><Run Text="{Binding ActiveHostName, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource Info}" />
+          </TextBlock>
+        </DockPanel>
+      </Border>
+      <Border Background="{DynamicResource WarnBg}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="14,8"
+              Visibility="{Binding IsOffline, Converter={StaticResource Vis}}">
+        <DockPanel>
+          <TextBlock Text="&#xE7BA;" Style="{StaticResource Icon}" Foreground="{DynamicResource Warn}" Margin="0,0,10,0" />
+          <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+            <Button Style="{StaticResource BtnSmPrimary}" Content="Start host" Command="{Binding StartHostCommand}" Margin="0,0,6,0" />
+            <Button Style="{StaticResource BtnSm}" Content="Retry" c:Ui.Glyph="&#xE72C;" Command="{Binding RetryCommand}" />
+          </StackPanel>
+          <TextBlock VerticalAlignment="Center" FontSize="13" TextTrimming="CharacterEllipsis">
+            <Run Text="Host not reachable." FontWeight="SemiBold" /> <Run Text="{Binding HostMessage, Mode=OneWay}" />
+          </TextBlock>
+        </DockPanel>
+      </Border>
+    </StackPanel>
 
     <Grid Grid.Row="2">
       <Grid.ColumnDefinitions>

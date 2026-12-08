@@ -83,6 +83,44 @@
               </Grid>
               <TextBlock Text="Label (optional)" Style="{StaticResource Label}" Margin="0,10,0,5" />
               <TextBox Style="{StaticResource Input}" Text="{Binding KeyLabel, UpdateSourceTrigger=PropertyChanged}" />
+
+              <!-- Azure OpenAI settings (shown when Azure OpenAI is selected) -->
+              <StackPanel Margin="0,10,0,0" Visibility="{Binding IsAzureKeyProvider, Converter={StaticResource Vis}}">
+                <Grid Margin="0,0,0,8">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="200" /></Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="Azure endpoint URL (AZURE_OPENAI_BASE_URL)" Style="{StaticResource Label}" />
+                    <TextBox Style="{StaticResource InputMono}" Text="{Binding AzureBaseUrl, UpdateSourceTrigger=PropertyChanged}"
+                             c:Ui.Placeholder="https://my-resource.openai.azure.com/openai/v1" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2">
+                    <TextBlock Text="Or resource name" Style="{StaticResource Label}" />
+                    <TextBox Style="{StaticResource InputMono}" Text="{Binding AzureResourceName, UpdateSourceTrigger=PropertyChanged}"
+                             c:Ui.Placeholder="my-resource" />
+                  </StackPanel>
+                </Grid>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="180" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="API version (optional)" Style="{StaticResource Label}" />
+                    <TextBox Style="{StaticResource InputMono}" Text="{Binding AzureApiVersion, UpdateSourceTrigger=PropertyChanged}"
+                             c:Ui.Placeholder="v1" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2">
+                    <TextBlock Text="Deployment name map (optional)" Style="{StaticResource Label}" />
+                    <TextBox Style="{StaticResource InputMono}" Text="{Binding AzureDeploymentMap, UpdateSourceTrigger=PropertyChanged}"
+                             c:Ui.Placeholder="gpt-4.1=my-gpt41-deployment,o4-mini=my-o4" />
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
+
+              <!-- Optional custom base URL for other built-in providers -->
+              <StackPanel Margin="0,10,0,0" Visibility="{Binding IsAzureKeyProvider, Converter={StaticResource Vis}, ConverterParameter=not}">
+                <TextBlock Text="Custom base URL (optional)" Style="{StaticResource Label}" />
+                <TextBox Style="{StaticResource InputMono}" Text="{Binding KeyBaseUrl, UpdateSourceTrigger=PropertyChanged}"
+                         c:Ui.Placeholder="Leave blank to use provider default" />
+              </StackPanel>
+
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
                 <Button Style="{StaticResource Btn}" Content="Cancel" Command="{Binding CancelAddKeyCommand}" Margin="0,0,8,0" />
                 <Button Style="{StaticResource BtnPrimary}" Content="Add key" Click="OnAddKey" />
@@ -137,10 +175,26 @@
               <TextBlock Style="{StaticResource FaintText}" Margin="0,8,0,0" Text="{Binding SignInUrl}" Visibility="{Binding SignInUrl, Converter={StaticResource Present}}" />
             </StackPanel>
           </Border>
-          <TextBlock Style="{StaticResource FaintText}" Margin="0,14,0,0">
-            <Run Text="Keys live in the host's data folder" /> <Run Text="{Binding DataDirectory, Mode=OneWay}" FontFamily="{StaticResource FontMono}" /><Run Text=", DPAPI-protected (CurrentUser)." />
-          </TextBlock>
+          <DockPanel Margin="0,14,0,0">
+            <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" Content="Open Custom providers →"
+                    Command="{Binding ShowCommand}" CommandParameter="Custom providers" />
+            <TextBlock Style="{StaticResource FaintText}" VerticalAlignment="Center" TextWrapping="Wrap">
+              <Run Text="Keys live in the host's data folder" /> <Run Text="{Binding DataDirectory, Mode=OneWay}" FontFamily="{StaticResource FontMono}" /><Run Text=", DPAPI-protected (CurrentUser)." />
+            </TextBlock>
+          </DockPanel>
         </StackPanel>
+
+        <!-- Custom providers: Views/Providers/CustomProvidersView, through Templates.xaml -->
+        <ContentControl Content="{Binding CustomProvidersPage}" Focusable="False" HorizontalAlignment="Left" VerticalAlignment="Top"
+                        Visibility="{Binding Section, Converter={StaticResource Eq}, ConverterParameter='Custom providers'}" />
+
+        <!-- Local models (GGUF): Views/LocalModels/LocalModelsView, through Templates.xaml -->
+        <ContentControl Content="{Binding LocalModelsPage}" Focusable="False" HorizontalAlignment="Left" VerticalAlignment="Top"
+                        Visibility="{Binding Section, Converter={StaticResource Eq}, ConverterParameter='Local models'}" />
+
+        <!-- Network & peers: Views/Network/NetworkSettingsView, through Templates.xaml -->
+        <ContentControl Content="{Binding NetworkPage}" Focusable="False" HorizontalAlignment="Left" VerticalAlignment="Top"
+                        Visibility="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=Network}" />
 
         <!-- Defaults -->
         <StackPanel Style="{StaticResource Pane}" Visibility="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=Defaults}">

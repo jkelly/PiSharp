@@ -47,6 +47,9 @@ public sealed record ResponsesKeyAuthRequestOptions(
     internal bool SupportsMidConversationEffort { get; init; }
     /// <summary>The model metadata's <c>baseUrl</c>, for isChatGPTSignIn.</summary>
     internal string? ModelBaseUrl { get; init; }
+    /// <summary>PiSharp-only: optional HTTP header name (such as <c>api-key</c> for Azure OpenAI / APIM gateways) to carry the API key
+    /// instead of <c>Authorization: Bearer</c>. Null keeps the default <c>Authorization: Bearer</c> header.</summary>
+    public string? ApiKeyHeaderName { get; init; }
 }
 
 public enum ResponsesKeyAuthRequestFailure
@@ -142,6 +145,15 @@ public sealed class ResponsesKeyAuthRequestFactory
         if (_options.SessionAffinityFormat is not ("openai" or "openai-nosession" or "openrouter" or "none") ||
             _options.MaximumHeaders <= 0 || _options.MaximumHeaderCharacters <= 0 || _options.MaximumTotalHeaderCharacters <= 0)
             throw Failure(ResponsesKeyAuthRequestFailure.InvalidConfiguration);
+        if (_options.ApiKeyHeaderName is { } configuredKeyHeader)
+        {
+            if (configuredKeyHeader.Length == 0 || configuredKeyHeader.Length > _options.MaximumHeaderCharacters ||
+                configuredKeyHeader.Any(character => !(char.IsAsciiLetterOrDigit(character) || "!#$%&'*+-.^_`|~".Contains(character))) ||
+                configuredKeyHeader.Equals("host", StringComparison.OrdinalIgnoreCase) || configuredKeyHeader.Equals("content-length", StringComparison.OrdinalIgnoreCase) ||
+                configuredKeyHeader.Equals("content-type", StringComparison.OrdinalIgnoreCase) || configuredKeyHeader.Equals("transfer-encoding", StringComparison.OrdinalIgnoreCase) ||
+                configuredKeyHeader.Equals("connection", StringComparison.OrdinalIgnoreCase))
+                throw Failure(ResponsesKeyAuthRequestFailure.InvalidConfiguration);
+        }
         _toolChoiceSuffix = ToolChoiceField();
         _reasoningSuffix = ReasoningFields(projectionOptions.Reasoning, expectedModel.Provider);
         // Pi 1.5.0 openai-responses.ts getConfigurationUpdateEffort: the chosen level through the thinkingLevelMap. Thinking off sends
@@ -268,12 +280,19 @@ public sealed class ResponsesKeyAuthRequestFactory
             content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
             result = new HttpRequestMessage(HttpMethod.Post, _endpoint) { Content = content };
             content = null; // Request now owns content.
+            var authHeaderName = _options.ApiKeyHeaderName ?? "authorization";
             foreach (var header in headers)
-                if (header.Value is not null && !header.Key.Equals("authorization", StringComparison.OrdinalIgnoreCase) &&
+                if (header.Value is not null && !header.Key.Equals(authHeaderName, StringComparison.OrdinalIgnoreCase) &&
                     !result.Headers.TryAddWithoutValidation(header.Key, header.Value))
                     throw Failure(ResponsesKeyAuthRequestFailure.UnsupportedOptions);
             // Preserve this explicit-key profile's existing authorization authority.
-            result.Headers.Authorization = new AuthenticationHeaderValue("Bearer", explicitApiKey);
+            if (_options.ApiKeyHeaderName is { Length: > 0 } keyHeader)
+            {
+                if (!result.Headers.TryAddWithoutValidation(keyHeader, explicitApiKey))
+                    throw Failure(ResponsesKeyAuthRequestFailure.UnsupportedOptions);
+            }
+            else
+                result.Headers.Authorization = new AuthenticationHeaderValue("Bearer", explicitApiKey);
             result.Options.Set(RequestedServiceTierKey, new ServiceTierBinding(_options.ServiceTier));
             cancellationToken.ThrowIfCancellationRequested();
             return result;

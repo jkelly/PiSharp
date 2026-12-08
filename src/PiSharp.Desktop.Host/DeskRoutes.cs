@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Hosting;
+using PiSharp.Desktop.Host.LocalLlama;
 using PiSharp.Durable.Client;
 using PiSharp.Durable.Hosting;
 using PiSharp.Durable.Server;
@@ -27,9 +28,15 @@ internal static class DeskRoutes
         group.AddEndpointFilter(async (context, next) =>
         {
             var http = context.HttpContext;
-            var presented = http.Request.Headers.Authorization.ToString() is { Length: > 7 } header && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
-                ? header[7..].Trim() : http.Request.Headers["X-DPI-Token"].ToString();
-            if (!DeviceTokens.Matches(presented, tokenHash)) return Error(DurableErrorCodes.Unauthorized, "A valid bearer token is required.");
+            var isPublicPair = HttpMethods.IsPost(http.Request.Method) &&
+                string.Equals(http.Request.Path.Value?.TrimEnd('/'), "/v1/desk/network/pair", StringComparison.OrdinalIgnoreCase);
+            if (!isPublicPair)
+            {
+                var presented = http.Request.Headers.Authorization.ToString() is { Length: > 7 } header && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+                    ? header[7..].Trim() : http.Request.Headers["X-DPI-Token"].ToString();
+                if (!DeviceTokens.Matches(presented, tokenHash) && !desk.Network.AuthorizeDeskRoute(presented, http))
+                    return Error(DurableErrorCodes.Unauthorized, "A valid bearer token is required.");
+            }
             try
             {
                 return await next(context).ConfigureAwait(false);
@@ -143,7 +150,22 @@ internal static class DeskRoutes
         group.MapPost("/accounts/api-key", async Task<IResult> (HttpContext http) =>
         {
             var body = await BodyAsync(http).ConfigureAwait(false);
-            return Json(await desk.AddApiKeyAsync(String(body, "provider"), String(body, "key"), String(body, "label"), http.RequestAborted).ConfigureAwait(false));
+            Dictionary<string, string>? settingsMap = null;
+            if (body["settings"] is { } rawSettings)
+            {
+                if (rawSettings is not JsonObject settingsObj)
+                    throw new DeskException(DurableErrorCodes.Invalid, "settings must be a JSON object.");
+                settingsMap = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var (k, v) in settingsObj)
+                {
+                    if (v is null) continue;
+                    if (v is JsonValue value && value.TryGetValue<string>(out var text))
+                        settingsMap[k] = text;
+                    else
+                        throw new DeskException(DurableErrorCodes.Invalid, $"settings.{k} must be a string or null.");
+                }
+            }
+            return Json(await desk.AddApiKeyAsync(String(body, "provider"), String(body, "key"), String(body, "label"), settingsMap, http.RequestAborted).ConfigureAwait(false));
         });
         group.MapDelete("/accounts/{id}", async (HttpContext http, string id) =>
         {
@@ -159,6 +181,12 @@ internal static class DeskRoutes
 
         // Decision 0020 (section 5): MCP servers, the app's own tools, skills and script tools.
         DeskTools.Map(desk, group);
+        // Custom providers (models.json CRUD, discovery, preview, import/export, overrides).
+        DeskCustomProviders.Map(desk, group);
+        // Local GGUF models & GPU memory manager (local-models.json + llama-server pool).
+        DeskLocalModels.Map(desk, group);
+        // Networked PiSharp peers, pinned TLS pairing, LAN discovery & multi-host proxy.
+        DeskNetwork.Map(desk, group);
     }
 
     // ─── For the tool areas (Tools/*) ───────────────────────────────────────
@@ -187,11 +215,15 @@ internal static class DeskRoutes
     {
         DeskException desk => Error(desk.Code, desk.Message),
         DurableHostException known => Error(known.Code, known.Message),
+        InsufficientVramException vram => Error(DurableErrorCodes.Conflict, vram.Message),
         KeyNotFoundException missing => Error(DurableErrorCodes.NotFound, missing.Message),
+        FileNotFoundException missingFile => Error(DurableErrorCodes.NotFound, missingFile.Message),
+        HttpRequestException netErr => Error(DurableErrorCodes.Unavailable, PiSharp.WebAgent.Credentials.SecretText.Scrub(netErr.Message)),
+        PiSharp.WebAgent.Credentials.CredentialUnavailableException unavailable => Error(DurableErrorCodes.Unavailable, PiSharp.WebAgent.Credentials.SecretText.Scrub(unavailable.Message)),
         OperationCanceledException when http.RequestAborted.IsCancellationRequested => Results.Empty,
         ArgumentException or FormatException or JsonException or InvalidOperationException or InvalidDataException =>
-            Error(DurableErrorCodes.Invalid, failure.Message),
-        _ => Error(DurableErrorCodes.Internal, failure.Message),
+            Error(DurableErrorCodes.Invalid, PiSharp.WebAgent.Credentials.SecretText.Scrub(failure.Message)),
+        _ => Error(DurableErrorCodes.Internal, PiSharp.WebAgent.Credentials.SecretText.Scrub(failure.Message)),
     };
 
     private static async Task<JsonObject> BodyAsync(HttpContext http)

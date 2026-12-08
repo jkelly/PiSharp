@@ -2,6 +2,8 @@
 // the screen by its resize border), the window icon, and closing to the tray.
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using PiSharp.Desktop.Controls;
 using PiSharp.Desktop.ViewModels;
@@ -35,6 +37,47 @@ public partial class MainWindow : Window
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
     private void OnClose(object sender, RoutedEventArgs e) => Close();
+
+    private void OnHostMenu(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel main || sender is not Button anchor) return;
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom, MinWidth = 260 };
+
+        var localItem = new MenuItem { Header = main.IsRemoteHost ? "This PC (Local)" : "✓ This PC (Local)" };
+        localItem.Click += (_, _) => _ = main.SwitchHostAsync(null);
+        menu.Items.Add(localItem);
+
+        if (main.NetworkPeers.Count > 0)
+        {
+            menu.Items.Add(new Separator());
+            foreach (var peer in main.NetworkPeers)
+            {
+                var p = peer;
+                var active = main.Services.Host.ActivePeerId == p.Id;
+                var kind = p.Kind == "durable-device" ? "CLI" : "Desktop";
+                var status = p.Status.Online ? "online" : "offline";
+                var gpu = !string.IsNullOrWhiteSpace(p.Status.GpuSummary) ? $" · {p.Status.GpuSummary}" : "";
+                var item = new MenuItem
+                {
+                    Header = $"{(active ? "✓ " : "")}{p.Name} ({kind}, {status}){gpu}",
+                    IsEnabled = p.Status.Online || active,
+                };
+                item.Click += (_, _) => _ = main.SwitchHostAsync(p.Id, p.Name, p.Kind);
+                menu.Items.Add(item);
+            }
+        }
+
+        menu.Items.Add(new Separator());
+        var networkSettings = new MenuItem { Header = "Network & peers settings…" };
+        networkSettings.Click += (_, _) => main.OpenNetworkSettingsCommand.Execute(null);
+        menu.Items.Add(networkSettings);
+
+        var hostSettings = new MenuItem { Header = "Host settings…" };
+        hostSettings.Click += (_, _) => main.NavigateCommand.Execute("settings");
+        menu.Items.Add(hostSettings);
+
+        menu.IsOpen = true;
+    }
 
     private void OnOverlayBackground(object sender, MouseButtonEventArgs e)
     {

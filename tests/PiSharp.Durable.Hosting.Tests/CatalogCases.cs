@@ -77,7 +77,7 @@ internal static partial class Program
             Equal("invalid", unknownModel.Code, "code");
             await ThrowsAsync<HostInvalidException>(() => device.Host.CreateSessionAsync(new SessionCreateRequest { Cwd = "missing" }), "a missing directory");
             await ThrowsAsync<HostInvalidException>(
-                () => device.Host.CreateSessionAsync(new SessionCreateRequest { Cwd = device.Work, ThinkingLevel = "max" }), "an unknown thinking level");
+                () => device.Host.CreateSessionAsync(new SessionCreateRequest { Cwd = device.Work, ThinkingLevel = "turbo" }), "an unknown thinking level");
             Equal(0, device.Host.Sessions.Count, "nothing was created");
         }),
 

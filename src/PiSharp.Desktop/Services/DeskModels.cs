@@ -155,6 +155,8 @@ public sealed record DeskModel
     public double ContextWindow { get; init; }
     public double? InputPrice { get; init; }
     public double? OutputPrice { get; init; }
+    /// <summary>Supported thinking levels in canonical order (e.g. <c>off</c>, <c>minimal</c>, <c>low</c>, <c>medium</c>, <c>high</c>, <c>xhigh</c>, <c>max</c>).</summary>
+    public IReadOnlyList<string>? ThinkingLevels { get; init; }
 }
 
 /// <summary>The Workbench <c>ToolsSettings</c>.</summary>
