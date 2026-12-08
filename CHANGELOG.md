@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.7.0.6] - 2026-12-07
+
+Adds custom provider management, a local GGUF runner with GPU memory management, networked PiSharp instance peering with remote GPU sharing, and full per-model effort/thinking levels (`off` through `max`) ([#91](https://github.com/jkelly/PiSharp/pull/91)).
+
+- Added **Settings › Custom providers** and `/v1/desk/custom-providers/*` routes in PiSharp Desktop with presets for OpenAI Chat Completions, OpenAI Responses, Azure OpenAI Responses, Azure Foundry Chat, and llama.cpp, plus built-in Azure account settings and `apiKeyHeader` support.
+- Added **Settings › Local models** with pure-C# GGUF v2/v3 inspection, NVML / `nvidia-smi` / DXGI GPU telemetry, VRAM estimation & self-calibration, managed `llama-server` co-residency, LRU idle eviction & pin protection, `64k`–`1M` context presets gated by model max context, and auto-allowed `desk_gpu_status` / `desk_llama_*` tools.
+- Added **Settings › Network** and title-bar Host Switcher with opt-in pinned HTTPS peering, single-use 6-digit pairing codes, scoped per-client tokens, UDP multicast LAN discovery, multi-host proxy, headless `pisharp durable serve` support, shared remote GPU models (`peer-<slug>`), and `peer_*` tools.
+- Enabled all 7 canonical thinking levels (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) end-to-end across `PiSharp.Durable.Client`, `PiSharp.Durable.Hosting`, `GET /v1/desk/models`, local/remote GGUF `reasoning_effort`, and dynamic per-model Desktop pickers with automatic clamping.
+
 ## [1.7.0.5] - 2026-12-05
 
 Omits `max_completion_tokens` / `max_tokens` / `max_output_tokens` on custom `models.json` OpenAI models when `maxTokens` is unset and honors `compat.supportsMaxOutputTokens` on `openai-completions` ([#89](https://github.com/jkelly/PiSharp/pull/89)).
