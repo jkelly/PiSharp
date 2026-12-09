@@ -61,7 +61,7 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         thinking = Choices.ThinkingOf("medium");
         chainAfter = ChainTasks[0];
         chainOn = ChainOnChoices[0];
-        Picker.Load(navigation.Catalog, null);
+        Picker.Load(navigation.Catalog, null, includeExternalHarnesses: false);
         Load(task);
         Picker.PropertyChanged += (_, e) =>
         {
@@ -99,11 +99,10 @@ public sealed partial class TaskEditorViewModel : ObservableObject
     [ObservableProperty] private string cwd = "";
 
     public ModelPicker Picker { get; } = new();
-
     /// <summary>Updates the model picker when accounts or custom providers change, preserving the task's current selection.</summary>
     public void RefreshCatalog(DeskModelCatalog catalog)
     {
-        Picker.Reload(catalog);
+        Picker.Reload(catalog, includeExternalHarnesses: false);
         SyncThinkingChoices(preserveCurrent: true);
     }
 
@@ -329,7 +328,7 @@ public sealed partial class TaskEditorViewModel : ObservableObject
             Cwd = Project?.Path ?? "";
             BaseBranch = Project?.Branch ?? "main";
             if (services.Preferences.DefaultProvider is { } provider && services.Preferences.DefaultModel is { } model)
-                Picker.Load(navigation.Catalog, new ModelRef(provider, model));
+                Picker.Load(navigation.Catalog, new ModelRef(provider, model), includeExternalHarnesses: false);
             preferredThinking = services.Preferences.DefaultThinking;
             SyncThinkingChoices(preserveCurrent: false);
             return;
@@ -347,7 +346,7 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         Project = Projects.FirstOrDefault(each => each.Id == task.ProjectId)
             ?? Projects.FirstOrDefault(each => string.Equals(each.Path.TrimEnd('\\'), task.Cwd?.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
         Cwd = task.Cwd ?? Project?.Path ?? "";
-        Picker.Load(navigation.Catalog, task.Model is { } wire ? new ModelRef(wire.Provider, wire.ModelId) : null);
+        Picker.Load(navigation.Catalog, task.Model is { } wire ? new ModelRef(wire.Provider, wire.ModelId) : null, includeExternalHarnesses: false);
         if (task.Model is null) Picker.Model = null;
         preferredThinking = task.ThinkingLevel ?? "medium";
         SyncThinkingChoices(preserveCurrent: true);

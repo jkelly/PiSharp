@@ -54,6 +54,7 @@ A runtime-specific restore rewrites every `packages.lock.json` in the build. The
   - `device\` holds the durable sessions, one per thread or task run.
   - `webagent.db`, `keys\` and `credentials.json` hold accounts, settings, spend and custom providers. API keys are encrypted with DPAPI for your user.
   - `desk.json` holds the projects and what each thread adds to its session.
+  - `harnesses.json` holds Settings › Harnesses overrides, and `harnesses\` holds persisted transcripts for external harness threads.
   - `worktrees\` holds the threads' and task runs' git worktrees.
   - `token` is the bearer token, readable only by you. `host.json` says where the running host listens.
   - `logs\host-YYYYMMDD.log` is the host's log.
@@ -69,14 +70,14 @@ A runtime-specific restore rewrites every `packages.lock.json` in the build. The
 Add a project with **Projects › +** (any folder; a git repository unlocks worktrees and the git panel). A **thread** is one agent conversation in a project, stored as a durable session: it survives a crash or a restart of the host and resumes where it stopped.
 
 **New thread** asks for:
-- the model and thinking level (models come from **Settings › Accounts**);
+- the provider, model and effort level: the scrollable **Provider | Model** picker shows only connected built-in providers (from **Settings › Accounts**) and detected external harnesses (from **Settings › Harnesses**, with live model discovery). The **Effort** picker dynamically shows only the levels supported by the chosen model (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`) and hides for non-reasoning models;
 - the workspace:
   - **in place** works in the project folder;
   - **worktree** creates `worktrees\t-<id>` on a new branch (default `desk/t-<id>`) from a base branch, so several threads can change the same repository without stepping on each other;
 - the access mode:
-  - **Ask** asks before every call that writes;
+  - **Ask** (**Supervised**) asks before every call that writes;
   - **Allow-list** runs the rules in **Settings › Access** and asks for anything else;
-  - **Auto** asks nothing;
+  - **Auto** (**Full access**) asks nothing for normal tool calls;
 - plan mode, where the agent proposes a plan for you to approve before it changes anything.
 
 Right-click a thread in the sidebar, or open the thread's **⋯** menu, to:
@@ -93,7 +94,7 @@ When a thread needs approval, the transcript shows a card with the tool and its 
 - **Always** runs this exact call (the same command, or the same tool) for this thread until the host restarts. For a task run, it applies to that task.
 - **Deny** refuses the call. You can give a reason, which the agent sees.
 
-Questions from the agent (`ask_user_question`) and plan reviews show as cards too. The **Inbox** collects every open approval and question, and recent failed runs, across threads and tasks. With **Notify me when an approval is needed** on, the tray icon shows a Windows notification.
+Questions from the agent (`ask_user_question` / Claude Code `AskUserQuestion`) and plan reviews (`exit_plan_mode` / Claude Code `ExitPlanMode`) show as cards too, with **Approve plan and start** and **Keep planning** (with optional revision feedback). The **Inbox** collects every open approval and question, and recent failed runs, across threads and tasks. With **Notify me when an approval is needed** on, the tray icon shows a Windows notification.
 
 ## Tools, MCP servers and skills
 
@@ -102,6 +103,10 @@ Besides the coding tools, every thread gets the app's own tools: `desk_*` tools 
 ## Computer use
 
 An agent can see your screen and use the mouse and keyboard when you turn on **Computer use** for its thread (the thread's **Tools** chip) or its task (the task's **Guardrails**). It is off by default. By default it asks once to see the screen and once for each app it controls. It never acts in PiSharp Desktop itself, password managers or sign-in prompts, and it waits while you're using the PC. **Ctrl+Alt+Esc** stops it anywhere. See [desktop-computer-use.md](desktop-computer-use.md).
+
+## External agent harnesses
+
+Interactive threads can also run on locally installed, unmodified coding-agent CLIs alongside PiSharp's built-in `Pi Durable` runtime ([decision 0022](decisions/0022-external-harnesses.md)): **Google Antigravity** (`agy acp` over ACP), **OpenAI Codex** (`codex app-server`), and **Anthropic Claude Code** (`claude` in bidirectional `stream-json` mode). Detected harnesses appear directly in the connected-only **Provider | Model** picker with live model and per-model effort discovery, and share PiSharp Desktop's worktrees, Diff/Terminal/Git panels, approval cards, plan review cards, and persisted transcripts. Configure binary paths, extra arguments, and optional local MCP pass-through in **Settings › Harnesses**. Scheduled and chained **Agent Tasks** stay on PiSharp's built-in providers. See [desktop-harnesses.md](desktop-harnesses.md).
 
 ## Panels
 

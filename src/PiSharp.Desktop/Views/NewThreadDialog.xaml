@@ -60,23 +60,25 @@
             </StackPanel>
           </Grid>
 
-          <Grid Margin="0,0,0,14">
+          <Grid Margin="0,0,0,6">
             <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="14" /><ColumnDefinition /></Grid.ColumnDefinitions>
             <StackPanel>
               <TextBlock Text="Provider" Style="{StaticResource Label}" />
-              <ComboBox ItemsSource="{Binding Picker.Providers}" SelectedItem="{Binding Picker.Provider}" DisplayMemberPath="Name" />
+              <ComboBox ItemsSource="{Binding Picker.Providers}" SelectedItem="{Binding Picker.Provider}" DisplayMemberPath="Name" MaxDropDownHeight="360" />
             </StackPanel>
             <StackPanel Grid.Column="2">
               <TextBlock Text="Model" Style="{StaticResource Label}" />
-              <ComboBox ItemsSource="{Binding Picker.Models}" SelectedItem="{Binding Picker.Model}" DisplayMemberPath="Name" />
+              <ComboBox ItemsSource="{Binding Picker.Models}" SelectedItem="{Binding Picker.Model}" DisplayMemberPath="Name" MaxDropDownHeight="360" />
             </StackPanel>
           </Grid>
+          <TextBlock Text="{Binding HarnessNote}" Style="{StaticResource FaintText}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,14"
+                     Visibility="{Binding HarnessNote, Converter={StaticResource Present}}" />
 
           <Grid Margin="0,0,0,14">
             <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="14" /><ColumnDefinition /></Grid.ColumnDefinitions>
-            <StackPanel>
-              <TextBlock Text="Thinking" Style="{StaticResource Label}" />
-              <ComboBox ItemsSource="{Binding ThinkingChoices}" SelectedItem="{Binding Thinking}" DisplayMemberPath="Label" />
+            <StackPanel Visibility="{Binding ShowThinking, Converter={StaticResource Vis}}">
+              <TextBlock Text="Effort" Style="{StaticResource Label}" />
+              <ComboBox ItemsSource="{Binding ThinkingChoices}" SelectedItem="{Binding Thinking}" DisplayMemberPath="Label" MaxDropDownHeight="320" />
             </StackPanel>
             <StackPanel Grid.Column="2">
               <TextBlock Text="Access" Style="{StaticResource Label}" />

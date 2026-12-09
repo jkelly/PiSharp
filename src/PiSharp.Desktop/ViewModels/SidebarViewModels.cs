@@ -39,6 +39,7 @@ public sealed partial class ThreadRowViewModel : ObservableObject
     public int Approvals { get; init; }
     public bool IsTaskRun => Thread.TaskRunId is not null;
     public bool IsWorktree => Thread.Workspace == "worktree";
+    public string? HarnessBadge => Thread.HarnessLabel;
     public string Time { get; init; } = "";
     [ObservableProperty] private bool isActive;
 }

@@ -13,11 +13,13 @@
 using System.Collections.Immutable;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using PiSharp.Desktop.Host.Harnesses;
 using PiSharp.Desktop.Host.LocalLlama;
 using PiSharp.Desktop.Host.Network;
 using PiSharp.Durable;
 using PiSharp.Durable.Chord;
 using PiSharp.Durable.Hosting;
+using PiSharp.Harnesses;
 using PiSharp.WebAgent.AgentCompare.Workspaces;
 using PiSharp.WebAgent.Chat;
 using PiSharp.WebAgent.Contracts;
@@ -46,6 +48,7 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
     private DurableDeviceHost? host;
     private LocalLlamaDurableModels? localModels;
     private PeerDurableModels? peerModels;
+    private ExternalHarnessManager? harnesses;
     private Task? watching;
     private int disposed;
 
@@ -62,6 +65,7 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
     public LocalLlamaManager LocalLlama => localLlama;
     public NetworkManager Network => network;
     public ILogger Log => log;
+    public ExternalHarnessManager Harnesses => Volatile.Read(ref harnesses) ?? throw new InvalidOperationException("Harnesses are not open.");
 
     /// <summary>When the host started (Unix ms).</summary>
     public long StartedAt { get; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -110,6 +114,9 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
         network.NetworkChanged += OnNetworkChanged;
         network.CatalogChanged += OnNetworkCatalogChanged;
         DeskTasks.AttachHost(this, device);
+        var manager = new ExternalHarnessManager(this, arguments);
+        manager.RestorePersistedThreads();
+        Volatile.Write(ref harnesses, manager);
         watching = WatchAsync(device, stop.Token);
     }
 
@@ -187,6 +194,7 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
             try { if ((await session.AgentsAsync(cancellationToken).ConfigureAwait(false)).Any(agent => agent.Busy)) running++; }
             catch (Exception error) when (error is DurableHostException or ObjectDisposedException or InvalidOperationException) { /* Closing. */ }
         }
+        running += Harnesses.RunningCount();
         return new DeskStatus(DataFolder.Version, Environment.ProcessId, StartedAt, folder.Root, arguments.Faux, autostart.Enabled,
             DeskTasks.IsPaused(this), running, broker.Pending().Count);
     }
@@ -238,9 +246,18 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
     public async Task<IReadOnlyList<DeskThread>> ThreadsAsync(CancellationToken cancellationToken)
     {
         var list = new List<DeskThread>();
-        foreach (var session in Host.Sessions.OrderByDescending(session => session.CreatedAt))
+        foreach (var session in Host.Sessions)
             list.Add(await ThreadAsync(session, cancellationToken).ConfigureAwait(false));
+        list.AddRange(Harnesses.ListThreads());
+        list.Sort((a, b) => b.CreatedAt.CompareTo(a.CreatedAt));
         return list;
+    }
+
+    public async Task<DeskThread> GetThreadAsync(string sessionId, CancellationToken cancellationToken)
+    {
+        if (Harnesses.IsExternalThread(sessionId) && store.Thread(sessionId) is { } external)
+            return Harnesses.BuildDeskThread(sessionId, external);
+        return await ThreadAsync(Host.ResolveSession(sessionId), cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<DeskThread> ThreadAsync(HostedSession session, CancellationToken cancellationToken)
@@ -284,6 +301,43 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
         var workspace = request.Workspace ?? DeskWorkspace.InPlace;
         if (workspace is not (DeskWorkspace.InPlace or DeskWorkspace.Worktree)) throw new DeskException("invalid", "workspace must be in-place or worktree.");
         if (request.AccessMode is { } access) ParseMode(access);
+        var harness = string.IsNullOrWhiteSpace(request.Harness) ? HarnessIds.PiSharp : request.Harness.Trim();
+        if (!HarnessIds.IsKnown(harness))
+            throw new DeskException("invalid", $"harness must be pisharp, antigravity, codex or claude, not \"{harness}\".");
+
+        if (HarnessIds.IsExternal(harness))
+        {
+            WorktreeInfo? extWorktree = null;
+            var extCwd = project.Path;
+            if (workspace == DeskWorkspace.Worktree)
+            {
+                try
+                {
+                    extWorktree = await worktrees.AddAsync(project.Path, "t-" + Guid.NewGuid().ToString("N")[..10], request.Branch, request.BaseBranch, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (WorkspaceException error)
+                {
+                    throw new DeskException(error.Code switch
+                    {
+                        WorkspaceException.Exists => "conflict",
+                        WorkspaceException.GitMissing => "unavailable",
+                        WorkspaceException.GitFailed or WorkspaceException.GitTimeout => "internal",
+                        _ => "invalid",
+                    }, error.Message);
+                }
+                extCwd = extWorktree.Path;
+            }
+            try
+            {
+                return await Harnesses.CreateThreadAsync(harness, project, workspace, extWorktree, extCwd, request, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                if (extWorktree is not null) await RemoveWorktreeQuietlyAsync(project.Path, extWorktree.Path).ConfigureAwait(false);
+                throw;
+            }
+        }
         var model = request.Model is { } chosen ? new ModelRef(chosen.Provider, chosen.ModelId)
             : DefaultModel() is { } fallback ? new ModelRef(fallback.Provider, fallback.ModelId)
             : throw new DeskException("invalid", "Choose a model: no provider is connected.");
@@ -356,6 +410,14 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
 
     public async Task<DeskThread> RenameThreadAsync(string sessionId, string? name, CancellationToken cancellationToken)
     {
+        if (Harnesses.IsExternalThread(sessionId))
+        {
+            var record = store.Thread(sessionId) ?? throw new DeskException("not_found", $"No thread {sessionId}.");
+            var updated = record with { Name = string.IsNullOrWhiteSpace(name) ? record.Name : name.Trim() };
+            store.SetThread(sessionId, updated);
+            events.Signal(DeskEventKinds.Threads);
+            return Harnesses.BuildDeskThread(sessionId, updated);
+        }
         var session = await Host.RenameSessionAsync(sessionId, name, cancellationToken).ConfigureAwait(false);
         if (bindings.Get(session.Id) is not null) bindings.Update(session.Id, binding => binding with { Title = session.Name, Updated = bindings.Now() });
         events.Signal(DeskEventKinds.Threads);
@@ -367,6 +429,16 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
     public async Task<DeskThread> SetAccessModeAsync(string sessionId, string? accessMode, CancellationToken cancellationToken)
     {
         if (accessMode is not null) ParseMode(accessMode);
+        if (Harnesses.IsExternalThread(sessionId))
+        {
+            var extRecord = store.Thread(sessionId) ?? throw new DeskException("not_found", $"No thread {sessionId}.");
+            var updated = extRecord with { AccessMode = accessMode };
+            store.SetThread(sessionId, updated);
+            if (Harnesses.TryGet(sessionId) is { } runtime)
+                await runtime.SetAccessModeAsync(accessMode, cancellationToken).ConfigureAwait(false);
+            events.Signal(DeskEventKinds.Threads);
+            return Harnesses.BuildDeskThread(sessionId, updated);
+        }
         var session = Host.ResolveSession(sessionId);
         var record = store.Thread(session.Id) ?? new ThreadRecord { ProjectId = DeskTasks.LinkOf(this, session.Id)?.ProjectId };
         store.SetThread(session.Id, record with { AccessMode = accessMode });
@@ -379,9 +451,22 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
     /// without a desk record (a task run, or one made through /v1) gets one.</summary>
     public async Task<DeskThread> SetThreadStateAsync(string sessionId, bool? settled, bool? archived, CancellationToken cancellationToken)
     {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (Harnesses.IsExternalThread(sessionId))
+        {
+            var extRecord = store.Thread(sessionId) ?? throw new DeskException("not_found", $"No thread {sessionId}.");
+            if (archived == true && extRecord.ArchivedAt is null) await Harnesses.StopThreadAsync(sessionId).ConfigureAwait(false);
+            extRecord = extRecord with
+            {
+                SettledAt = settled switch { true => extRecord.SettledAt ?? now, false => null, null => extRecord.SettledAt },
+                ArchivedAt = archived switch { true => extRecord.ArchivedAt ?? now, false => null, null => extRecord.ArchivedAt },
+            };
+            store.SetThread(sessionId, extRecord);
+            events.Signal(DeskEventKinds.Threads, DeskEventKinds.Status);
+            return Harnesses.BuildDeskThread(sessionId, extRecord);
+        }
         var session = Host.ResolveSession(sessionId);
         var record = store.Thread(session.Id) ?? new ThreadRecord { ProjectId = DeskTasks.LinkOf(this, session.Id)?.ProjectId };
-        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if (archived == true && record.ArchivedAt is null) await StopThreadAsync(session).ConfigureAwait(false);
         record = record with
         {
@@ -412,6 +497,19 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
     /// desk record and, with <paramref name="removeWorktree"/>, its worktree (the branch is kept).</summary>
     public async Task DeleteThreadAsync(string sessionId, bool removeWorktree, CancellationToken cancellationToken)
     {
+        if (Harnesses.IsExternalThread(sessionId))
+        {
+            var extRecord = store.Thread(sessionId);
+            await Harnesses.DeleteThreadAsync(sessionId).ConfigureAwait(false);
+            if (removeWorktree && extRecord?.WorktreePath is { } extPath)
+            {
+                var project = extRecord.ProjectId is { } id ? store.Project(id)?.Path : null;
+                await RemoveWorktreeQuietlyAsync(project ?? worktrees.Root, extPath).ConfigureAwait(false);
+            }
+            store.RemoveThread(sessionId);
+            events.Signal(DeskEventKinds.Threads, DeskEventKinds.Status);
+            return;
+        }
         var session = Host.ResolveSession(sessionId);
         var record = store.Thread(session.Id);
         await Host.DeleteSessionAsync(session.Id, cancellationToken).ConfigureAwait(false);
@@ -569,6 +667,7 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
             try { await loop.ConfigureAwait(false); }
             catch (OperationCanceledException) { /* Stopped. */ }
         }
+        if (Interlocked.Exchange(ref harnesses, null) is { } manager) await manager.DisposeAsync().ConfigureAwait(false);
         DeskTasks.DetachHost(this);
         accounts.Changed -= OnAccountsChanged;
         localLlama.StateChanged -= OnLocalLlamaStateChanged;

@@ -27,6 +27,8 @@ internal static class DeskEventKinds
     public const string LocalLlama = "local-llama";
     /// <summary>Network settings, pairing state, LAN discovery, or remote peers changed (data <c>{}</c>); the app reads <c>/v1/desk/network</c> again.</summary>
     public const string Network = "network";
+    /// <summary>Decision 0022: external harness settings or probe status changed (data <c>{}</c>).</summary>
+    public const string Harnesses = "harnesses";
 }
 
 /// <summary>One signal: a kind, and for <c>tasks</c> its data.</summary>

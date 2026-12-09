@@ -132,7 +132,10 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
     [RelayCommand] private Task Retry() => StartAsync(startIfMissing: false);
     [RelayCommand] private Task StartHost() => StartAsync(startIfMissing: true);
 
-    /// <summary>Loads projects, threads, approvals, models and status.</summary>
+    private DeskModelCatalog rawCatalog = new();
+    private IReadOnlyList<DeskHarnessInfo> harnesses = [];
+
+    /// <summary>Loads projects, threads, approvals, models, harnesses and status.</summary>
     public async Task LoadAllAsync()
     {
         try
@@ -142,11 +145,15 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
             var threads = desk.ThreadsAsync();
             var approvals = desk.ApprovalsAsync();
             var models = desk.ModelsAsync();
+            var harnessTask = TryLoadHarnessesAsync(desk);
             var status = desk.StatusAsync();
             Projects = await projects.ConfigureAwait(true);
             Threads = await threads.ConfigureAwait(true);
             SetApprovals(await approvals.ConfigureAwait(true));
-            Catalog = await models.ConfigureAwait(true);
+            rawCatalog = await models.ConfigureAwait(true);
+            harnesses = await harnessTask.ConfigureAwait(true);
+            Catalog = rawCatalog.WithHarnesses(harnesses);
+            CurrentThread?.Composer.RefreshCatalog(Catalog);
             Status = await status.ConfigureAwait(true);
             Regroup();
             OnPropertyChanged(nameof(HasProvider));
@@ -203,6 +210,20 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
     {
         Navigate("settings");
         if (CurrentPage is SettingsViewModel settings) settings.Section = SettingsViewModel.Network;
+    }
+
+    private static async Task<IReadOnlyList<DeskHarnessInfo>> TryLoadHarnessesAsync(DeskClient desk)
+    {
+        try { return await desk.HarnessesAsync().ConfigureAwait(false); }
+        catch (Exception error) when (error is DurableApiException or System.Text.Json.JsonException) { return []; }
+    }
+
+    private async Task RefreshHarnessesCatalogAsync()
+    {
+        if (!services.Host.IsConnected) return;
+        harnesses = await TryLoadHarnessesAsync(services.Host.Desk).ConfigureAwait(true);
+        var merged = rawCatalog.WithHarnesses(harnesses);
+        services.Ui.Post(() => ApplyMergedCatalog(merged));
     }
 
     // ---- Decision 0021: computer use's banner and stop hotkey ----
@@ -379,6 +400,11 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
                     _ = LoadNetworkPeersAsync();
                     if (CurrentPage is SettingsViewModel netSettings) _ = netSettings.NetworkPage.OnNetworkChangedAsync();
                     break;
+                case "harnesses":
+                    _ = RefreshHarnessesCatalogAsync();
+                    if (CurrentPage is SettingsViewModel harnessesPage && harnessesPage.HarnessesPage.Loaded)
+                        _ = harnessesPage.HarnessesPage.LoadAsync();
+                    break;
             }
         }
         catch (System.Text.Json.JsonException failure) { Error = "The host sent an event the app cannot read: " + failure.Message; }
@@ -490,6 +516,8 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
             Navigate("welcome");
             Regroup();
         };
+        view.SwitchHarnessRequested += (harnessId, selectedModel) =>
+            _ = SwitchToHarnessAsync(view, harnessId, selectedModel);
         view.UpdateApprovals(Approvals);
         CurrentThread = view;
         CurrentPage = view;
@@ -500,6 +528,36 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
 
     [RelayCommand]
     private void OpenThreadRow(ThreadRowViewModel row) => OpenThread(row.SessionId);
+
+    private async Task SwitchToHarnessAsync(ThreadViewModel source, string targetHarness, ModelRef selectedModel)
+    {
+        if (!services.Host.IsConnected) return;
+        var projectId = source.Project?.Id ?? source.Thread.ProjectId ?? Projects.FirstOrDefault()?.Id;
+        if (string.IsNullOrWhiteSpace(projectId))
+        {
+            source.Error = "Add a project folder first to start a thread on another harness.";
+            return;
+        }
+        try
+        {
+            var created = await services.Host.Desk.CreateThreadAsync(new NewThreadRequest
+            {
+                ProjectId = projectId,
+                Harness = string.Equals(targetHarness, "pisharp", StringComparison.OrdinalIgnoreCase) ? null : targetHarness,
+                Workspace = source.Thread.Workspace == "worktree" ? "worktree" : "in-place",
+                Model = selectedModel,
+                ThinkingLevel = source.Composer.ShowThinkingChip ? source.Composer.Thinking.Value : null,
+                AccessMode = source.Composer.Access.Value,
+                PlanMode = source.Composer.PlanMode ? true : null,
+            }).ConfigureAwait(true);
+            Threads = [created, .. Threads.Where(each => each.SessionId != created.SessionId)];
+            OpenThread(created.SessionId);
+        }
+        catch (DurableApiException failure)
+        {
+            source.Error = failure.Message;
+        }
+    }
 
     // ---- a sidebar row's menu (IThreadRowActions) ----
 
@@ -631,29 +689,30 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
         if (!services.Host.IsConnected) return;
         try
         {
-            var next = await services.Host.Desk.ModelsAsync().ConfigureAwait(true);
+            rawCatalog = await services.Host.Desk.ModelsAsync().ConfigureAwait(true);
+            var merged = rawCatalog.WithHarnesses(harnesses);
             SettingsViewModel? reloadSettings = null;
             services.Ui.Post(() =>
             {
-                Catalog = next;
-                OnPropertyChanged(nameof(Catalog));
-                OnPropertyChanged(nameof(HasProvider));
-                CurrentThread?.Composer.RefreshCatalog(next);
-                if (CurrentPage is SettingsViewModel settings)
-                {
-                    settings.RefreshCatalog(next);
-                    if (settings.CustomProvidersPage.Loaded && !settings.CustomProvidersPage.Busy) reloadSettings = settings;
-                }
-                else if (CurrentPage is TaskEditorViewModel taskEditor)
-                {
-                    taskEditor.RefreshCatalog(next);
-                }
-                if (Overlay is NewThreadViewModel newThread) newThread.RefreshCatalog(next);
+                ApplyMergedCatalog(merged);
+                if (CurrentPage is SettingsViewModel settings && settings.CustomProvidersPage.Loaded && !settings.CustomProvidersPage.Busy)
+                    reloadSettings = settings;
             });
             if (reloadSettings is not null) await reloadSettings.CustomProvidersPage.LoadAsync().ConfigureAwait(true);
         }
         catch (DurableApiException) { /* Next event or reconnect updates. */ }
         catch (HttpRequestException) { /* Event stream reports host loss. */ }
+    }
+
+    private void ApplyMergedCatalog(DeskModelCatalog merged)
+    {
+        Catalog = merged;
+        OnPropertyChanged(nameof(Catalog));
+        OnPropertyChanged(nameof(HasProvider));
+        CurrentThread?.Composer.RefreshCatalog(merged);
+        if (CurrentPage is SettingsViewModel settings) settings.RefreshCatalog(merged);
+        else if (CurrentPage is TaskEditorViewModel taskEditor) taskEditor.RefreshCatalog(merged);
+        if (Overlay is NewThreadViewModel newThread) newThread.RefreshCatalog(merged);
     }
 
     private SettingsViewModel Settings()

@@ -55,6 +55,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         LocalModelsPage = new LocalModelsPageViewModel(services);
         NetworkPage = new NetworkSettingsViewModel(services);
         ToolsPage = new ToolsPageViewModel(services, projects);
+        HarnessesPage = new HarnessesSettingsViewModel(services);
         this.applyTheme = applyTheme;
         var prefs = services.Preferences;
         DefaultPicker.Load(catalog, prefs.DefaultProvider is { } p && prefs.DefaultModel is { } m ? new ModelRef(p, m) : null);
@@ -74,7 +75,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         notifyApprovals = prefs.NotifyApprovals;
     }
 
-    public IReadOnlyList<string> Sections { get; } = ["Accounts", CustomProviders, LocalModels, Network, "Defaults", "Tools", ToolsAndMcp, "Host", "Appearance", "About"];
+    public IReadOnlyList<string> Sections { get; } = ["Accounts", CustomProviders, LocalModels, Network, "Defaults", "Tools", ToolsAndMcp, HarnessesSection, "Host", "Appearance", "About"];
 
     /// <summary>The Custom providers section's name.</summary>
     public const string CustomProviders = "Custom providers";
@@ -97,8 +98,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>Settings › Network.</summary>
     public NetworkSettingsViewModel NetworkPage { get; }
 
+    /// <summary>Decision 0022: the Harnesses section's name.</summary>
+    public const string HarnessesSection = "Harnesses";
+
     /// <summary>Settings › Tools &amp; MCP.</summary>
     public ToolsPageViewModel ToolsPage { get; }
+    /// <summary>Settings › Harnesses (decision 0022).</summary>
+    public HarnessesSettingsViewModel HarnessesPage { get; }
     public ObservableCollection<AccountRow> Accounts { get; } = [];
     public IReadOnlyList<KeyProvider> KeyProviders { get; } =
     [
@@ -224,6 +230,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (value == LocalModels && !LocalModelsPage.Loaded) _ = LocalModelsPage.LoadAsync();
         if (value == Network && !NetworkPage.Loaded) _ = NetworkPage.LoadAsync();
         if (value == ToolsAndMcp && !ToolsPage.Loaded) _ = ToolsPage.LoadAsync();
+        if (value == HarnessesSection && !HarnessesPage.Loaded) _ = HarnessesPage.LoadAsync();
     }
 
     /// <summary>Refreshes Defaults picker and open Custom providers page when models or accounts change.</summary>

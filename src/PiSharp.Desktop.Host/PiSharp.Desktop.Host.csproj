@@ -21,6 +21,8 @@
     <ProjectReference Include="../PiSharp.Agents.Workbench/PiSharp.Agents.Workbench.csproj" />
     <!-- Decision 0021: computer use's target (the person's desktop through Win32). -->
     <ProjectReference Include="../PiSharp.Desktop.Computer/PiSharp.Desktop.Computer.csproj" />
+    <!-- Decision 0022: external coding agent harnesses (Antigravity ACP, Codex app-server, Claude CLI stream-json). -->
+    <ProjectReference Include="../PiSharp.Harnesses/PiSharp.Harnesses.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Decision 0020 (section 5.2): the app's docs, which search_app_docs (Tools/Self/AppDocs.cs) searches. -->
@@ -28,6 +30,7 @@
     <EmbeddedResource Include="../../docs/desktop-host-api.md" Link="Docs/desktop-host-api.md" LogicalName="PiSharp.Desktop.Host.Docs.desktop-host-api.md" />
     <EmbeddedResource Include="../../docs/desktop-tools.md" Link="Docs/desktop-tools.md" LogicalName="PiSharp.Desktop.Host.Docs.desktop-tools.md" />
     <EmbeddedResource Include="../../docs/desktop-computer-use.md" Link="Docs/desktop-computer-use.md" LogicalName="PiSharp.Desktop.Host.Docs.desktop-computer-use.md" />
+    <EmbeddedResource Include="../../docs/desktop-harnesses.md" Link="Docs/desktop-harnesses.md" LogicalName="PiSharp.Desktop.Host.Docs.desktop-harnesses.md" />
   </ItemGroup>
   <ItemGroup>
     <!-- webagent.db, with the Workbench's (and PiSharp.Durable.Sqlite's) exact pins (decision 0005). -->

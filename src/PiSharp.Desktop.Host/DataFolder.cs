@@ -45,6 +45,12 @@ internal sealed class DataFolder(string root)
     /// <summary><c>desk.json</c>.</summary>
     public string DeskFile => Path.Join(Root, "desk.json");
 
+    /// <summary><c>harnesses\</c> (decision 0022: external harness thread transcripts).</summary>
+    public string Harnesses => Path.Join(Root, "harnesses");
+
+    /// <summary><c>harnesses.json</c> (decision 0022: per-harness overrides).</summary>
+    public string HarnessesSettingsFile => Path.Join(Root, "harnesses.json");
+
     /// <summary>The host's version: the informational version without its build metadata.</summary>
     public static string Version { get; } = (typeof(DataFolder).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
         ?? typeof(DataFolder).Assembly.GetName().Version?.ToString() ?? "0.0.0").Split('+')[0];
@@ -56,6 +62,7 @@ internal sealed class DataFolder(string root)
         Directory.CreateDirectory(Device);
         Directory.CreateDirectory(Logs);
         Directory.CreateDirectory(Worktrees);
+        Directory.CreateDirectory(Harnesses);
     }
 
     /// <summary>The bearer token: <c>token</c>, else the durable server's <c>device\token</c> copied here, else a new one. The file is made

@@ -76,8 +76,21 @@ public sealed record DeskThread
     public double? SettledAt { get; init; }
     /// <summary>When the person archived the thread (Unix ms), or null; the sidebar lists it under Archived.</summary>
     public double? ArchivedAt { get; init; }
+    /// <summary>Decision 0022: <c>pisharp</c>, <c>antigravity</c>, <c>codex</c> or <c>claude</c>.</summary>
+    public string Harness { get; init; } = "pisharp";
+    public string? ExternalSessionId { get; init; }
+    public string? HarnessStatus { get; init; }
     public bool IsSettled => SettledAt is not null;
     public bool IsArchived => ArchivedAt is not null;
+    public bool IsExternalHarness => !string.Equals(Harness, "pisharp", StringComparison.OrdinalIgnoreCase);
+    public string? HarnessLabel => Harness.ToLowerInvariant() switch
+    {
+        "antigravity" => "Antigravity",
+        "codex" => "Codex",
+        "claude" => "Claude Code",
+        "pisharp" or "" => null,
+        var other => other,
+    };
 }
 
 /// <summary><c>POST /v1/desk/threads</c>.</summary>
@@ -94,6 +107,8 @@ public sealed record NewThreadRequest
     public bool? PlanMode { get; init; }
     public string? FirstMessage { get; init; }
     public string? Name { get; init; }
+    /// <summary>Decision 0022: <c>pisharp</c>, <c>antigravity</c>, <c>codex</c> or <c>claude</c>.</summary>
+    public string? Harness { get; init; }
 }
 
 /// <summary>Where an approval comes from.</summary>
@@ -134,16 +149,64 @@ public sealed record DeskModelCatalog
 {
     public IReadOnlyList<DeskProvider> Providers { get; init; } = [];
     public ModelRef? Default { get; init; }
+
+    /// <summary>Decision 0022: returns a catalog with available external harnesses appended as connected providers.</summary>
+    public DeskModelCatalog WithHarnesses(IReadOnlyList<DeskHarnessInfo> harnesses)
+    {
+        ArgumentNullException.ThrowIfNull(harnesses);
+        var baseProviders = Providers.Where(p => !p.IsExternalHarness).ToList();
+        var merged = new List<DeskProvider>(baseProviders.Count + harnesses.Count);
+        foreach (var harness in harnesses)
+        {
+            if (!harness.Available) continue;
+            IReadOnlyList<DeskModel> models = harness.Models.Count > 0
+                ? [.. harness.Models.Select(m => new DeskModel
+                {
+                    Id = m.Id,
+                    Name = string.IsNullOrWhiteSpace(m.Name) ? m.Id : m.Name,
+                    Reasoning = m.Reasoning,
+                    ContextWindow = m.ContextWindow,
+                    ThinkingLevels = m.ThinkingLevels,
+                    DefaultThinkingLevel = m.DefaultThinkingLevel,
+                })]
+                : [new DeskModel { Id = "default", Name = $"{harness.Name} Default", Reasoning = true, ContextWindow = 200_000 }];
+            merged.Add(new DeskProvider
+            {
+                Id = harness.Id,
+                Name = harness.Name,
+                LogoKey = harness.Id switch
+                {
+                    "antigravity" => "google",
+                    "codex" => "openai",
+                    "claude" => "anthropic",
+                    _ => harness.Id,
+                },
+                Connected = true,
+                Harness = harness.Id,
+                Protocol = harness.Protocol,
+                Models = models,
+            });
+        }
+        merged.AddRange(baseProviders);
+        return this with { Providers = merged };
+    }
 }
 
-/// <summary>A provider with its models.</summary>
+/// <summary>A provider with its models (either a built-in PiSharp API provider or an external coding-agent harness).</summary>
 public sealed record DeskProvider
 {
     public required string Id { get; init; }
     public string Name { get; init; } = "";
     public string? LogoKey { get; init; }
     public bool Connected { get; init; }
+    /// <summary>Decision 0022: external harness id (<c>antigravity</c>, <c>codex</c>, <c>claude</c>), or null for PiSharp's built-in harness.</summary>
+    public string? Harness { get; init; }
+    /// <summary>Decision 0022: protocol label (<c>ACP</c>, <c>JSON-RPC</c>, <c>stream-json</c>) for external harnesses.</summary>
+    public string? Protocol { get; init; }
     public IReadOnlyList<DeskModel> Models { get; init; } = [];
+    public bool IsExternalHarness => !string.IsNullOrWhiteSpace(Harness) && !string.Equals(Harness, "pisharp", StringComparison.OrdinalIgnoreCase);
+    public string EffectiveLogoKey => string.IsNullOrWhiteSpace(LogoKey) ? Id : LogoKey;
+    public string BadgeText => IsExternalHarness ? (Protocol ?? "Harness") : (Connected ? "Connected" : "Not connected");
 }
 
 /// <summary>A model of a provider.</summary>
@@ -155,8 +218,10 @@ public sealed record DeskModel
     public double ContextWindow { get; init; }
     public double? InputPrice { get; init; }
     public double? OutputPrice { get; init; }
-    /// <summary>Supported thinking levels in canonical order (e.g. <c>off</c>, <c>minimal</c>, <c>low</c>, <c>medium</c>, <c>high</c>, <c>xhigh</c>, <c>max</c>).</summary>
+    /// <summary>Supported effort/thinking levels in canonical order (e.g. <c>off</c>, <c>minimal</c>, <c>low</c>, <c>medium</c>, <c>high</c>, <c>xhigh</c>, <c>max</c>, <c>ultra</c>).</summary>
     public IReadOnlyList<string>? ThinkingLevels { get; init; }
+    /// <summary>Default effort/thinking level for this model, when advertised.</summary>
+    public string? DefaultThinkingLevel { get; init; }
 }
 
 /// <summary>The Workbench <c>ToolsSettings</c>.</summary>

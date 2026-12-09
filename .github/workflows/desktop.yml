@@ -65,6 +65,14 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
+      - name: Run PiSharp.Harnesses.Tests
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          dotnet run --project tests/PiSharp.Harnesses.Tests/PiSharp.Harnesses.Tests.csproj -c Release \
+            -p:RestoreSources=https://api.nuget.org/v3/index.json -p:RestoreLockedMode=false \
+            -- --report "$RUNNER_TEMP/desktop-harnesses.json"
+
       - name: Run PiSharp.Desktop.Host.Tests
         if: ${{ !cancelled() }}
         shell: bash
@@ -130,6 +138,7 @@ jobs:
         with:
           name: desktop-reports
           path: |
+            ${{ runner.temp }}/desktop-harnesses.json
             ${{ runner.temp }}/desktop-host.json
             ${{ runner.temp }}/desktop-app.json
             ${{ runner.temp }}/desktop-panels.json

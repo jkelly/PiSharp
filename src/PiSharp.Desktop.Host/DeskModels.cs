@@ -37,6 +37,12 @@ internal sealed record DeskThread(string SessionId, long AgentId, string? Projec
     public long? SettledAt { get; init; }
     /// <summary>When the thread was archived (Unix ms), or null.</summary>
     public long? ArchivedAt { get; init; }
+    /// <summary>Decision 0022: the harness running this thread (<c>pisharp</c>, <c>antigravity</c>, <c>codex</c> or <c>claude</c>).</summary>
+    public string Harness { get; init; } = PiSharp.Harnesses.HarnessIds.PiSharp;
+    /// <summary>Decision 0022: the external harness's own session/thread id, when known.</summary>
+    public string? ExternalSessionId { get; init; }
+    /// <summary>Decision 0022: runtime status of an external harness thread (<c>idle</c>, <c>starting</c>, <c>ready</c>, <c>exited</c>, <c>error</c>).</summary>
+    public string? HarnessStatus { get; init; }
 }
 
 /// <summary>POST /v1/desk/threads.</summary>
@@ -52,6 +58,8 @@ internal sealed record NewThread
     public bool? PlanMode { get; init; }
     public string? FirstMessage { get; init; }
     public string? Name { get; init; }
+    /// <summary>Decision 0022: <c>pisharp</c> (default), <c>antigravity</c>, <c>codex</c> or <c>claude</c>.</summary>
+    public string? Harness { get; init; }
 }
 
 /// <summary>Where an approval comes from.</summary>
@@ -70,7 +78,7 @@ internal sealed record DeskApproval(string Id, string SessionId, long AgentId, l
 
 /// <summary>A model of GET /v1/desk/models.</summary>
 internal sealed record DeskModel(string Id, string Name, bool Reasoning, int ContextWindow, double? InputPrice, double? OutputPrice,
-    IReadOnlyList<string>? ThinkingLevels = null);
+    IReadOnlyList<string>? ThinkingLevels = null, string? DefaultThinkingLevel = null);
 
 /// <summary>A provider of GET /v1/desk/models.</summary>
 internal sealed record DeskProvider(string Id, string Name, string? LogoKey, bool Connected, IReadOnlyList<DeskModel> Models);

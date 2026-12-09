@@ -1,6 +1,6 @@
 ---
 title: PiSharp Desktop
-description: "An experimental Windows agent workbench on Pi Durable, with projects, threads in git worktrees, approvals, diff, terminal and git panels, MCP servers and skills, computer use, and scheduled Agent Tasks that run while the window is closed."
+description: "An experimental Windows agent workbench on Pi Durable, with projects, threads in git worktrees, external coding-agent harnesses (Antigravity, Codex, Claude Code), custom providers, local GGUF GPU models, networked PiSharp peers, per-model effort, approvals, diff, terminal and git panels, MCP servers and skills, computer use, and scheduled Agent Tasks that run while the window is closed."
 sidebar:
   badge:
     text: Experimental
@@ -63,6 +63,8 @@ A runtime-specific restore rewrites every `packages.lock.json` in the build. The
   - `device\` holds the durable sessions, one per thread or task run.
   - `webagent.db`, `keys\` and `credentials.json` hold accounts, settings, spend and custom providers. API keys are encrypted with DPAPI for your user.
   - `desk.json` holds the projects and what each thread adds to its session.
+  - `models.json`, `local-models.json` and `network.json` (plus `network-cert.pfx` when networking is enabled) hold custom providers, local GGUF model configs and paired peers.
+  - `harnesses.json` holds Settings › Harnesses overrides, and `harnesses\` holds persisted transcripts for external harness threads.
   - `worktrees\` holds the threads' and task runs' git worktrees.
   - `token` is the bearer token, readable only by you. `host.json` says where the running host listens.
   - `logs\host-YYYYMMDD.log` is the host's log.
@@ -78,14 +80,14 @@ A runtime-specific restore rewrites every `packages.lock.json` in the build. The
 Add a project with **Projects › +** (any folder; a git repository unlocks worktrees and the git panel). A **thread** is one agent conversation in a project, stored as a durable session: it survives a crash or a restart of the host and resumes where it stopped.
 
 **New thread** asks for:
-- the model and thinking level (models come from **Settings › Accounts**);
+- the provider, model and effort level: the scrollable **Provider | Model** picker shows only connected built-in providers (from **Settings › Accounts**) and detected external harnesses (from **Settings › Harnesses**, with live model discovery). The **Effort** picker dynamically shows only the levels supported by the chosen model (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`) and hides for non-reasoning models;
 - the workspace:
   - **in place** works in the project folder;
   - **worktree** creates `worktrees\t-<id>` on a new branch (default `desk/t-<id>`) from a base branch, so several threads can change the same repository without stepping on each other;
 - the access mode:
-  - **Ask** asks before every call that writes;
+  - **Ask** (**Supervised**) asks before every call that writes;
   - **Allow-list** runs the rules in **Settings › Access** and asks for anything else;
-  - **Auto** asks nothing;
+  - **Auto** (**Full access**) asks nothing for normal tool calls;
 - plan mode, where the agent proposes a plan for you to approve before it changes anything.
 
 Right-click a thread in the sidebar, or open the thread's **⋯** menu, to:
@@ -102,7 +104,7 @@ When a thread needs approval, the transcript shows a card with the tool and its 
 - **Always** runs this exact call (the same command, or the same tool) for this thread until the host restarts. For a task run, it applies to that task.
 - **Deny** refuses the call. You can give a reason, which the agent sees.
 
-Questions from the agent (`ask_user_question`) and plan reviews show as cards too. The **Inbox** collects every open approval and question, and recent failed runs, across threads and tasks. With **Notify me when an approval is needed** on, the tray icon shows a Windows notification.
+Questions from the agent (`ask_user_question` / Claude Code `AskUserQuestion`) and plan reviews (`exit_plan_mode` / Claude Code `ExitPlanMode`) show as cards too, with **Approve plan and start** and **Keep planning** (with optional revision feedback). The **Inbox** collects every open approval and question, and recent failed runs, across threads and tasks. With **Notify me when an approval is needed** on, the tray icon shows a Windows notification.
 
 ## Tools, MCP servers and skills
 
@@ -111,6 +113,16 @@ Besides the coding tools, every thread gets the app's own tools: `desk_*` tools 
 ## Computer use
 
 An agent can see your screen and use the mouse and keyboard when you turn on **Computer use** for its thread (the thread's **Tools** chip) or its task (the task's **Guardrails**). It is off by default. By default it asks once to see the screen and once for each app it controls. It never acts in PiSharp Desktop itself, password managers or sign-in prompts, and it waits while you're using the PC. **Ctrl+Alt+Esc** stops it anywhere. See [desktop-computer-use.md](/docs/guides/desktop-computer-use/).
+
+## External agent harnesses
+
+Interactive threads can also run on locally installed, unmodified coding-agent CLIs alongside PiSharp's built-in `Pi Durable` runtime ([decision 0022](https://github.com/jkelly/PiSharp/blob/main/docs/decisions/0022-external-harnesses.md)): **Google Antigravity** (`agy acp` over ACP), **OpenAI Codex** (`codex app-server`), and **Anthropic Claude Code** (`claude` in bidirectional `stream-json` mode). Detected harnesses appear directly in the connected-only **Provider | Model** picker with live model and per-model effort discovery, and share PiSharp Desktop's worktrees, Diff/Terminal/Git panels, approval cards, plan review cards, and persisted transcripts. Configure binary paths, extra arguments, and optional local MCP pass-through in **Settings › Harnesses**. Scheduled and chained **Agent Tasks** stay on PiSharp's built-in providers. See [desktop-harnesses.md](/docs/guides/desktop-harnesses/).
+
+## Custom providers, local GGUF models and network peers
+
+- **Custom providers (`Settings › Custom providers`):** manage `models.json` directly in the app (OpenAI Chat Completions, OpenAI Responses, Azure OpenAI Responses, Anthropic Messages, Google Generative AI, Mistral Conversations, Pi Messages, and llama.cpp endpoint discovery), test endpoints, import/export from the CLI's `~/.pi/agent/models.json`, and configure built-in model overrides. API keys are stored encrypted with DPAPI and never written to `models.json`.
+- **Local GGUF models & GPU manager (`Settings › Local models`):** inspect local `.gguf` files in-process (including multi-shard splits, companion `mmproj*.gguf` vision projectors, and reasoning templates), monitor live GPU VRAM (NVML / `nvidia-smi` / DXGI), estimate VRAM fit, and run managed `llama-server` instances with multi-model co-residency, pinning, and LRU idle eviction. Configured models appear under `Local llama.cpp (GGUF)` and load on demand; agents can also inspect and manage them with `desk_gpu_status` and `desk_llama_*`.
+- **Network peers (`Settings › Network`):** optionally connect PiSharp Desktop instances and headless `pisharp durable serve` hosts over pinned-TLS HTTPS (`0.0.0.0:4796`) using single-use 6-digit pairing codes, scoped peer tokens (`observe`, `control`, `delegate`, `gpu`), and optional LAN multicast discovery. Switch between hosts from the title-bar Host Switcher, share remote GPU models under `Remote GPU · <PeerName>`, or delegate work across machines with `peer_*` tools. See sections 7–9 of [desktop-host-api.md](https://github.com/jkelly/PiSharp/blob/main/docs/desktop-host-api.md).
 
 ## Panels
 
@@ -244,5 +256,5 @@ pisharp durable tasks cancel <run> --device $device
 - **The terminal panel is blank or shows an error:** install the WebView2 Runtime (see [Requirements](#requirements)). WebView2 keeps its profile under the data folder; delete `WebView2` there if it is corrupt.
 - **A task doesn't run:** check that it is enabled, that **Pause all** is off, and the next run time on the Tasks screen. A skipped run says why. `missed: skip` doesn't catch up slots that passed while the host was off.
 - **A run is `waiting`:** it needs an approval. Open the Inbox, or change the task's approval policy.
-- **No models:** add an account in **Settings › Accounts**, or start the host with `--faux` to try the app with scripted models.
+- **No models:** add an account in **Settings › Accounts**, configure a local CLI in **Settings › Harnesses**, or start the host with `--faux` to try the app with scripted models.
 - **Stale `host.json` after a crash:** the app sees that `/healthz` doesn't answer and starts a new host. You can delete `host.json` safely while no host runs.

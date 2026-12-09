@@ -333,6 +333,57 @@
           </Border>
         </StackPanel>
 
+        <!-- Harnesses (decision 0022) -->
+        <StackPanel Style="{StaticResource Pane}" DataContext="{Binding HarnessesPage}"
+                    Visibility="{Binding DataContext.Section, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource Eq}, ConverterParameter=Harnesses}">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Refresh" Command="{Binding LoadCommand}" />
+            <TextBlock Text="External harnesses" Style="{StaticResource H2}" />
+          </DockPanel>
+          <TextBlock Style="{StaticResource MutedText}" Margin="0,6,0,16" TextWrapping="Wrap"
+                     Text="Drive locally installed, unmodified coding-agent CLIs (Google Antigravity via ACP, OpenAI Codex via app-server, Anthropic Claude Code via stream-json) directly inside PiSharp Desktop threads using each tool's native sign-in. Scheduled Agent Tasks stay on PiSharp's built-in harness." />
+
+          <Border Style="{StaticResource Card}" Padding="14,10" Margin="0,0,0,14" Visibility="{Binding Notice, Converter={StaticResource Present}}">
+            <TextBlock Text="{Binding Notice}" FontSize="12.5" />
+          </Border>
+          <Border Style="{StaticResource ChipDanger}" Height="NaN" Padding="10,6" Margin="0,0,0,14" Visibility="{Binding Error, Converter={StaticResource Present}}">
+            <TextBlock Text="{Binding Error}" TextWrapping="Wrap" />
+          </Border>
+
+          <ItemsControl ItemsSource="{Binding Harnesses}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type vm:HarnessRowViewModel}">
+                <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,0,0,12">
+                  <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Style="{StaticResource StatusChip}" Tag="{Binding StatusTone}" Margin="0,0,8,0">
+                          <TextBlock Text="{Binding StatusLabel}" VerticalAlignment="Center" />
+                        </Border>
+                        <Button Style="{StaticResource BtnSmGhost}" Content="Re-check" Command="{Binding ProbeCommand}" Margin="0,0,8,0" />
+                        <ToggleButton Style="{StaticResource Switch}" IsChecked="{Binding Enabled}" VerticalAlignment="Center" />
+                      </StackPanel>
+                      <StackPanel>
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" />
+                        <TextBlock Text="{Binding DetailText}" Style="{StaticResource FaintText}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </DockPanel>
+                    <TextBlock Text="{Binding StatusNote}" Style="{StaticResource MutedText}" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,4" />
+                    <TextBlock Text="{Binding SignInHint}" Style="{StaticResource FaintText}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,10" />
+                    <TextBlock Text="Binary path override (optional)" Style="{StaticResource Label}" />
+                    <TextBox Style="{StaticResource InputMono}" Text="{Binding CustomBinaryPath, UpdateSourceTrigger=PropertyChanged}"
+                             c:Ui.Placeholder="Leave blank to discover on PATH" Margin="0,0,0,10" />
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}" Content="Save" Command="{Binding SaveCommand}" />
+                      <CheckBox Content="Pass PiSharp Desktop MCP server to this harness (opt-in)" IsChecked="{Binding PassDeskMcp}" VerticalAlignment="Center" FontSize="12.5" />
+                    </DockPanel>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+
         <!-- Appearance -->
         <StackPanel Style="{StaticResource Pane}" Visibility="{Binding Section, Converter={StaticResource Eq}, ConverterParameter=Appearance}">
           <TextBlock Text="Appearance" Style="{StaticResource H2}" Margin="0,0,0,16" />
