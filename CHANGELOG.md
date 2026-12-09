@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.7.0.7] - 2026-12-09
+
+Adds external coding-agent harnesses (Google Antigravity ACP, OpenAI Codex `app-server`, and Anthropic Claude Code `stream-json`), connected-only scrollable model pickers with live model & per-model effort discovery, Claude Code plan-review and permission approval bridging, and updated PiSharp Desktop website documentation ([#93](https://github.com/jkelly/PiSharp/pull/93)).
+
+- Added `PiSharp.Harnesses` (decision 0022) and **Settings › Harnesses** in PiSharp Desktop to run interactive threads on locally installed, unmodified `agy acp` (ACP v2 preview with v1 fallback), `codex app-server` (JSON-RPC 2.0), and `claude` (`stream-json` NDJSON) CLIs with persisted transcripts, session resume, git worktrees, and right-hand Diff/Terminal/Git panels.
+- Updated the **Provider | Model** picker in the composer and **New thread** dialog to list only connected built-in providers and available external harnesses, added bounded scrolling, and automatically discovered live model catalogs and per-model effort levels (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`) from each CLI.
+- Fixed Claude Code permission prompting (`--permission-prompt-tool stdio` always enabled), synced thread Access and Plan mode changes live with running harness sessions, and bridged Claude Code's `ExitPlanMode` and `AskUserQuestion` control requests to PiSharp Desktop's native **Plan ready for review** and **Question** cards via `POST /v1/desk/threads/{sessionId}/interactions/{taskId}`.
+- Added the [Desktop external harnesses](https://pisharp.ai/docs/guides/desktop-harnesses/) website guide and updated the Desktop documentation to cover external harnesses, custom providers, local GGUF GPU models, and networked peers.
+
 ## [1.7.0.6] - 2026-12-07
 
 Adds custom provider management, a local GGUF runner with GPU memory management, networked PiSharp instance peering with remote GPU sharing, and full per-model effort/thinking levels (`off` through `max`) ([#91](https://github.com/jkelly/PiSharp/pull/91)).
