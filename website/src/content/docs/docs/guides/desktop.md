@@ -46,7 +46,7 @@ A source build of the app doesn't find the host beside it, so start the host you
 
 ```powershell
 ./tools/desktop/publish-desktop.ps1                      # artifacts/desktop/PiSharp.Desktop-win-x64-<version>.zip
-./tools/desktop/publish-desktop.ps1 -Version 1.7.0.6     # stamps a version
+./tools/desktop/publish-desktop.ps1 -Version 1.7.0.7     # stamps a version
 ./tools/desktop/publish-desktop.ps1 -NoZip               # the folder only
 ./tools/desktop/smoke-desktop.ps1 -Folder artifacts/desktop/PiSharp.Desktop-win-x64-<version>
 ```

@@ -3,7 +3,7 @@ title: How the port tracks Pi
 description: Baselines, syncs, decision records, integrity pins and compatibility reports.
 ---
 
-PiSharp 1.7.0.6 is the published release on Pi and Pi Durable 1.7.0. Its 1.7.0 sync includes the intervening upstream 1.6.1 changes. Check the upstream source lock for the code you are porting and the release record for the version available on NuGet. [Versioning](/docs/versioning/)
+PiSharp 1.7.0.7 is the published release on Pi and Pi Durable 1.7.0. Its 1.7.0 sync includes the intervening upstream 1.6.1 changes. Check the upstream source lock for the code you are porting and the release record for the version available on NuGet. [Versioning](/docs/versioning/)
 
 ## The baseline lock
 

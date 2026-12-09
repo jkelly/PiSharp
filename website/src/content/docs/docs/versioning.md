@@ -29,6 +29,7 @@ C#-only fixes that don't change the Pi baseline add a fourth number.
 | `1.7.0.4` | C#-only patch raising `openai-completions` stream chunk limits and preserving compaction transport retryability |
 | `1.7.0.5` | C#-only patch honoring `compat.supportsMaxOutputTokens` on `openai-completions` and omitting output caps when `maxTokens` is unset in `models.json` |
 | `1.7.0.6` | C#-only patch adding Desktop custom providers, local GGUF GPU memory manager, networked PiSharp peers with remote GPU sharing, and full per-model effort/thinking levels (`off`–`max`) |
+| `1.7.0.7` | C#-only patch adding Desktop external harnesses (Antigravity ACP, Codex `app-server`, Claude Code `stream-json`), connected-only scrollable pickers with live model/effort discovery, Claude Code plan-review & live permission bridging, and updated Desktop website docs |
 
 Bumping the third number instead (`0.99.2`) would claim to match a Pi release that PiSharp doesn't match. NuGet and .NET both order four-part versions correctly, so `0.99.1.2` sorts after `0.99.1` and before `1.1.0`.
 
