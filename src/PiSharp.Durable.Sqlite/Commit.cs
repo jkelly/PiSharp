@@ -165,12 +165,12 @@ public sealed partial class SqliteStorage
                         entries.Add([value.Id.Value, value.ConversationId.Value, value.Head?.Value, seq.Value, value.ToJson().ToJson()]);
                         break;
                     case TaskWrite { Value: var value }:
-                        tasks[value.Id.Value] = [value.Id.Value, value.ConversationId.Value, EncodeIndexedString(value.Kind), WireName(value.State.Status),
+                        tasks[value.Id.Value] = [value.Id.Value, value.ConversationId.Value, value.Kind, WireName(value.State.Status),
                             value.AbortRequested ? 1L : 0L, value.Background ? 1L : 0L, value.ToJson().ToJson()];
                         break;
                     case SubmissionWrite { Value: var value }:
                         submissions[value.Id.Value] = [value.Id.Value, value.ConversationId.Value,
-                            value.RequestId is null ? null : EncodeIndexedString(value.RequestId), WireName(value.Status), value.ToJson().ToJson()];
+                            value.RequestId, WireName(value.Status), value.ToJson().ToJson()];
                         break;
                 }
             }

@@ -3,7 +3,7 @@ using static Expect;
 /// <summary>interactive-mode.ts end to end: the Pi entry in interactive mode on a virtual terminal against a fake provider.</summary>
 internal static class InteractiveModeCases
 {
-    private static readonly string[] Model = ["--provider", "anthropic", "--model", "claude-sonnet-4-5"];
+    private static readonly string[] Model = ["--provider", "anthropic", "--model", "claude-sonnet-4-6"];
     private static readonly string[] Regular = [.. Model, "--tui-mode", "regular"];
 
     /// <summary>Starts pi in regular mode and waits for the startup header.</summary>
@@ -13,7 +13,7 @@ internal static class InteractiveModeCases
         setup?.Invoke(pi);
         pi.Start([.. Regular, .. extra]);
         await pi.WaitFor("escape interrupt");
-        await pi.WaitUntil(text => text.Contains("claude-sonnet-4-5", StringComparison.Ordinal), "footer");
+        await pi.WaitUntil(text => text.Contains("claude-sonnet-4-6", StringComparison.Ordinal), "footer");
         return pi;
     }
 
@@ -101,7 +101,7 @@ internal static class InteractiveModeCases
             await Task.Delay(300);
             pi.Type("\r");
             await pi.WaitFor("Thinking level: high");
-            await pi.WaitUntil(text => text.Contains("claude-sonnet-4-5 • high", StringComparison.Ordinal), "footer thinking level");
+            await pi.WaitUntil(text => text.Contains("claude-sonnet-4-6 • high", StringComparison.Ordinal), "footer thinking level");
             pi.Type("/thinking nonsense");
             await Task.Delay(300);
             pi.Type("\r");
@@ -122,17 +122,17 @@ internal static class InteractiveModeCases
         foreach (var (id, configured, expected) in new[] { ("default", (string?)null, "medium"), ("settings-default", "low", "low") })
             yield return ($"e2e.slash.new-session-keeps-default-thinking-{id}", Case("new-thinking", async pi =>
             {
-                await pi.WaitUntil(text => text.Contains("claude-sonnet-4-5 • " + expected, StringComparison.Ordinal), "startup thinking level");
+                await pi.WaitUntil(text => text.Contains("claude-sonnet-4-6 • " + expected, StringComparison.Ordinal), "startup thinking level");
                 pi.Type("/thinking high");
                 await pi.WaitFor("/thinking high");
                 await Task.Delay(300);
                 pi.Type("\r");
                 await Task.Delay(300);
                 pi.Type("\r");
-                await pi.WaitUntil(text => text.Contains("claude-sonnet-4-5 • high", StringComparison.Ordinal), "footer thinking level");
+                await pi.WaitUntil(text => text.Contains("claude-sonnet-4-6 • high", StringComparison.Ordinal), "footer thinking level");
                 await pi.Submit("/new");
                 await pi.WaitFor("✓ New session started");
-                await pi.WaitUntil(text => text.Contains("claude-sonnet-4-5 • " + expected, StringComparison.Ordinal), "default thinking level after /new");
+                await pi.WaitUntil(text => text.Contains("claude-sonnet-4-6 • " + expected, StringComparison.Ordinal), "default thinking level after /new");
             }, setup: pi =>
             {
                 if (configured is not null) File.WriteAllText(Path.Combine(pi.AgentDir, "settings.json"), $$"""{"defaultThinkingLevel":"{{configured}}"}""");
@@ -198,7 +198,7 @@ internal static class InteractiveModeCases
         });
         yield return ("e2e.slash.model-switch-clamps-thinking", Case("model-clamped", async pi =>
         {
-            await pi.WaitUntil(text => text.Contains("claude-sonnet-4-5 • thinking off", StringComparison.Ordinal), "startup level");
+            await pi.WaitUntil(text => text.Contains("claude-sonnet-4-6 • thinking off", StringComparison.Ordinal), "startup level");
             async Task Model(string reference)
             {
                 // The first Enter closes the argument completion list, the second submits.
@@ -208,9 +208,9 @@ internal static class InteractiveModeCases
             }
             await Model("anthropic/claude-sonnet-5-5");
             await pi.WaitUntil(text => text.Contains("claude-sonnet-5-5 • low", StringComparison.Ordinal), "switched model clamps off to low");
-            await Model("anthropic/claude-sonnet-4-5");
+            await Model("anthropic/claude-sonnet-4-6");
             // _getThinkingLevelForModelSwitch: the settings default ("off") again, supported by sonnet.
-            await pi.WaitUntil(text => text.Contains("claude-sonnet-4-5 • thinking off", StringComparison.Ordinal), "switched back");
+            await pi.WaitUntil(text => text.Contains("claude-sonnet-4-6 • thinking off", StringComparison.Ordinal), "switched back");
         }, setup: pi => File.WriteAllText(Path.Combine(pi.AgentDir, "settings.json"), """{"defaultThinkingLevel":"off"}""")));
         yield return ("e2e.slash.copy", Case("copy", async pi =>
         {
@@ -243,15 +243,16 @@ internal static class InteractiveModeCases
         }));
 
         // interactive-mode.ts handleBashCommand: a failed executeBash completes the bash component and shows
-        // "Bash command failed: <error.message>"; a command beyond Windows' command-line limit fails as Node's spawn error.
+        // "Bash command failed: <error.message>"; a directory shellPath fails as Node's spawn error.
         yield return ("e2e.bash.spawn-failure-shows-the-error", Case("bash-failure", async pi =>
         {
             pi.Type("!");
-            pi.Type("\u001b[200~echo " + new string('q', 40_000) + "\u001b[201~");
+            pi.Type("echo hi");
             pi.Type("\r");
-            if (OperatingSystem.IsWindows()) await pi.WaitFor("Bash command failed: spawn ENAMETOOLONG", 60_000);
-            else await pi.WaitFor("qqqqqqqqqq", 60_000);
-        }));
+            await pi.WaitFor("Error: Bash command failed: spawn", 60_000);
+            await pi.WaitFor(OperatingSystem.IsWindows() ? "ENOENT" : "EACCES", 60_000);
+        }, harness => harness.Write(Path.Combine(harness.AgentDir, "settings.json"),
+            System.Text.Json.JsonSerializer.Serialize(new { shellPath = harness.Cwd }))));
 
         yield return ("e2e.selector.model-escape", Case("model", async pi =>
         {
@@ -373,7 +374,7 @@ internal static class InteractiveModeCases
             await using var pi = new InteractiveHarness("quiet");
             pi.Write(Path.Combine(pi.AgentDir, "settings.json"), "{\"quietStartup\":true}");
             pi.Start(Regular);
-            await pi.WaitUntil(text => text.Contains("claude-sonnet-4-5", StringComparison.Ordinal), "footer");
+            await pi.WaitUntil(text => text.Contains("claude-sonnet-4-6", StringComparison.Ordinal), "footer");
             await Task.Delay(300);
             Check(!pi.Terminal.Text.Contains("escape interrupt", StringComparison.Ordinal), "header hidden with quietStartup true");
         });
@@ -393,7 +394,7 @@ internal static class InteractiveModeCases
         {
             var available = await pi.Mode!.Rpc.RequestAsync(new System.Text.Json.Nodes.JsonObject { ["type"] = "get_available_models" });
             var ids = (available?["models"] as System.Text.Json.Nodes.JsonArray ?? []).Select(model => model?["id"]?.GetValue<string>()).ToList();
-            Check(ids.Contains("claude-haiku-4-5") && ids.Contains("claude-sonnet-4-5"), "the registry's anthropic models are available: " + string.Join(",", ids));
+            Check(ids.Contains("claude-haiku-4-5") && ids.Contains("claude-sonnet-4-6"), "the registry's anthropic models are available: " + string.Join(",", ids));
             pi.Type("/model claude-haiku-4-5");
             await Task.Delay(300);
             pi.Type("\r");
@@ -434,9 +435,9 @@ internal static class InteractiveModeCases
         yield return ("e2e.models.ctrl-p-cycles-available", Case("model-cycle", async pi =>
         {
             pi.Type("\u0010");
-            await pi.WaitUntil(text => !text.Contains("claude-sonnet-4-5 •", StringComparison.Ordinal) && text.Contains(" • ", StringComparison.Ordinal), "footer leaves the startup model");
+            await pi.WaitUntil(text => !text.Contains("claude-sonnet-4-6 •", StringComparison.Ordinal) && text.Contains(" • ", StringComparison.Ordinal), "footer leaves the startup model");
             var state = await pi.Mode!.Rpc.RequestAsync(new System.Text.Json.Nodes.JsonObject { ["type"] = "get_state" });
-            Check(state?["model"]?["id"]?.GetValue<string>() is { } id && id != "claude-sonnet-4-5", "the session model changed");
+            Check(state?["model"]?["id"]?.GetValue<string>() is { } id && id != "claude-sonnet-4-6", "the session model changed");
         }));
 
         yield return ("e2e.models.ctrl-p-cycles-scope", Case("model-scope", async pi =>
@@ -444,11 +445,11 @@ internal static class InteractiveModeCases
             pi.Type("\u0010");
             await pi.WaitUntil(text => text.Contains("claude-haiku-4-5 •", StringComparison.Ordinal), "next scoped model");
             pi.Type("\u0010");
-            await pi.WaitUntil(text => text.Contains("claude-sonnet-4-5 •", StringComparison.Ordinal), "scope wraps around");
+            await pi.WaitUntil(text => text.Contains("claude-sonnet-4-6 •", StringComparison.Ordinal), "scope wraps around");
             await pi.Submit("scoped hello");
             await pi.WaitFor("Hello from the fake model.");
-            Contains(pi.Requests[^1], "\"model\":\"claude-sonnet-4-5\"", "request goes to the scoped model");
-        }, extra: ["--models", "claude-sonnet-4-5,claude-haiku-4-5"]));
+            Contains(pi.Requests[^1], "\"model\":\"claude-sonnet-4-6\"", "request goes to the scoped model");
+        }, extra: ["--models", "claude-sonnet-4-6,claude-haiku-4-5"]));
 
         // After /login the provider's models join the available snapshot and can be selected at once.
         yield return ("e2e.models.login-makes-models-available", Case("model-login", async pi =>
@@ -867,7 +868,7 @@ internal static class InteractiveModeCases
                 "%23%23%20Description%0A%0Atool%20output%20vanished%0A%0A%23%23%20Summary%0A%0ASummary%3A%20the%20agent%20misbehaved.%0A%0A" +
                 "%23%23%20Environment%0A%0A-%20PiSharp%3A%20", StringComparison.Ordinal), "issue link: " + url);
             var body = Uri.UnescapeDataString(url[(url.IndexOf("&body=", StringComparison.Ordinal) + "&body=".Length)..]);
-            Contains(body, "\n- Model: anthropic/claude-sonnet-4-5", "model in the issue");
+            Contains(body, "\n- Model: anthropic/claude-sonnet-4-6", "model in the issue");
             Contains(body, $"Report ID: `{id}`. The full report is `pi-bug-report-{id}.zip` (report.json, diagnostics.json, summary.md)", "report to attach");
             Check(!body.Contains(pi.Cwd, StringComparison.Ordinal) && !body.Contains("sk-test-key", StringComparison.Ordinal), "no paths or keys in the issue");
             Check(url.Length <= 8000, "link length");

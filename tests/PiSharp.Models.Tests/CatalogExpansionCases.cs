@@ -39,7 +39,7 @@ internal static partial class Program
                 fireworks/accounts/fireworks/models/kimi-k3
                 together/moonshotai/Kimi-K3
                 baseten/zai-org/GLM-5.3
-                opencode/kimi-k2.7-code
+                opencode/kimi-k3.1-pro
                 opencode-go/kimi-k3.1-pro
                 kimi-coding/kimi-for-coding
                 meta/muse-spark-1.3
@@ -58,7 +58,7 @@ internal static partial class Program
             var registry = ModelRegistry.Create(new());
             foreach (var (provider, id) in ModelResolver.DefaultModelPerProvider)
                 Check(registry.Find(provider, id) is not null, provider + " default is available");
-            Equal(1858, Enum.GetValues<CatalogModelType>().Sum(type => registry.GetAllOfType(type).Count), "complete released 1.7.0 entries");
+            Equal(1845, Enum.GetValues<CatalogModelType>().Sum(type => registry.GetAllOfType(type).Count), "complete released 1.8.0 entries");
             var exactAzure = LiveSessionSelection.Parse("azure", "gpt-6.1-sol", null);
             Equal(1050000d, exactAzure.Definition.Raw.Value.GetProperty("contextWindow").GetDouble(), "exact-identity path uses reviewed corrections");
             Equal("qwen3.8-max", LiveSessionSelection.Parse("qwen-token-plan-individual-cn", "qwen3.8-max", null).Model.Id, "exact-identity path admits new provider");

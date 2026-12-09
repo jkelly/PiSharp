@@ -1,4 +1,4 @@
-// Pi fb0fe823539f6d04850f6e34748c01f01f212e1f (MIT): packages/tui/src/index.ts.
+// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/tui/src/index.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 export { Marked } from "./vendor/marked.mjs";
 export { CombinedAutocompleteProvider } from "./tui/autocomplete.mjs";
@@ -21,7 +21,7 @@ export { TruncatedText } from "./tui/components/truncated-text.mjs";
 export { VStack } from "./tui/components/v-stack.mjs";
 export { fuzzyFilter, fuzzyMatch } from "./tui/fuzzy.mjs";
 export { getKeybindings, getSelectPageIndex, KeybindingsManager, setKeybindings, TUI_KEYBINDINGS } from "./tui/keybindings.mjs";
-export { decodeKittyPrintable, isKeyRelease, isKeyRepeat, isKittyProtocolActive, Key, matchesKey, parseKey, setKittyProtocolActive } from "./tui/keys.mjs";
+export { decodeKittyPrintable, decodePrintableKey, isKeyRelease, isKeyRepeat, isKittyProtocolActive, Key, matchesKey, parseKey, setKittyProtocolActive } from "./tui/keys.mjs";
 export { renderLatex } from "./tui/latex.mjs";
 export { getNativeClipboard } from "./tui/native-platform.mjs";
 export { oklabToOkhslLightness } from "./tui/oklab.mjs";

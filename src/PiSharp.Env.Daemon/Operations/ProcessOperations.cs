@@ -73,6 +73,7 @@ public static class EnvProcessOperations
             catch (ShellDiscoveryException error) { throw new EnvDaemonException("shell_unavailable", error.Message); }
             program = shell.Shell; args = shell.CommandArguments(command);
             if (shell.CommandTransport == ShellCommandTransport.Stdin) shellInput = Encoding.UTF8.GetBytes(command);
+            else if (shell.CommandTransport == ShellCommandTransport.Env) environment[ShellDiscovery.CommandEnvironmentVariable] = command;
         }
         else
         {

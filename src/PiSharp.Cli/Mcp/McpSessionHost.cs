@@ -202,7 +202,7 @@ internal sealed record McpSessionHost(string AgentDirectory, string HomeDirector
             var grants = new McpCallGrants();
             try
             {
-                var options = new McpRuntimeOptions(generation, ClientVersion, Roots(currentCwd));
+                var options = new McpRuntimeOptions(generation, ClientVersion, Roots(currentCwd)) { LogLevel = "info" };
                 // runtime.ts connection.challenge: each server's last OAuth challenge, which its next sign-in answers.
                 var challenges = new System.Collections.Concurrent.ConcurrentDictionary<string, McpOAuthChallenge>(StringComparer.Ordinal);
                 McpAdmittedChannelFactory Channels(McpServerEntry entry, McpNotificationHandler? notification) =>
@@ -224,7 +224,11 @@ internal sealed record McpSessionHost(string AgentDirectory, string HomeDirector
                     var catalog = await owner.CaptureToolCatalogRegistryAsync(attachment, cancellation).ConfigureAwait(false);
                     // The original records nothing at session_shutdown, so a resumed session declares the tools again once the server connects.
                     var server = new McpPreparedServer(actual, registry, scope, owner, exactPolicy, ValidateArguments, channels,
-                        new McpRuntimeOptions(attachment.Generation, ClientVersion, Roots(currentCwd)), ComposeHooks, catalog)
+                        new McpRuntimeOptions(attachment.Generation, ClientVersion, Roots(currentCwd))
+                        {
+                            Protocol = actual.Config.Protocol,
+                            LogLevel = "info"
+                        }, ComposeHooks, catalog)
                     {
                         DurableWithdrawalOnShutdown = false, ConvertResults = true,
                         // runtime.ts withClient: a call the server rejects for authentication marks the server as needing a sign-in.

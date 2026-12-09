@@ -467,7 +467,7 @@ internal static class SessionSelectorCases
             selector.HandleInput("\r");
             Equal(1, calls.Count, "rename calls");
             Equal(sessions[0].Path, calls[0].Path, "path");
-            Equal("XOld", calls[0].Name, "new name");
+            Equal("OldX", calls[0].Name, "new name");
             Contains(Plain(selector.Render(120)), "Resume Session", "back to list");
         }));
         yield return ("ses.rename.render-and-escape", Sync(() =>
@@ -479,7 +479,7 @@ internal static class SessionSelectorCases
             selector.HandleInput("\u001b");
             Contains(Plain(selector.Render(100)), "Resume Session (Current Folder)", "list restored");
             selector.HandleInput(CtrlR);
-            selector.HandleInput("\u000b"); // ctrl+k clears the input (cursor at start)
+            selector.HandleInput("\u0015"); // ctrl+u clears the input (cursor at end)
             selector.HandleInput("   ");
             selector.HandleInput("\r"); // blank names are ignored
             Contains(Plain(selector.Render(100)), "Rename Session", "still renaming");
@@ -622,28 +622,42 @@ internal static class SessionSelectorCases
         {
             using var dir = new TempDir();
             var file = Path.Combine(dir.Path, "session.jsonl"); File.WriteAllText(file, "\n");
-            Equal("pi --session test-session", ResumeCommand.FormatResumeCommand(new FakeResumeSession(sessionFile: file, sessionId: "test-session"), true), "command");
+            Equal("pi --session test-session", ResumeCommand.FormatResumeCommand(new FakeResumeSession(sessionFile: file, sessionId: "test-session", sessionDir: dir.Path), true), "command");
+        }));
+        yield return ("ses.resume.outside-session-dir-uses-file-path", Sync(() =>
+        {
+            using var dir = new TempDir();
+            var file = Path.Combine(dir.Path, "session.jsonl"); File.WriteAllText(file, "\n");
+            var quoted = file.Any(c => char.IsWhiteSpace(c) || c is '\'' or '"' or '\\') ? $"'{file.Replace("'", "'\\''", StringComparison.Ordinal)}'" : file;
+            Equal($"pi --session {quoted}", ResumeCommand.FormatResumeCommand(new FakeResumeSession(sessionFile: file, sessionId: "test-session"), true), "outside path");
         }));
         yield return ("ses.resume.custom-session-dir-unquoted", Sync(() =>
         {
             using var dir = new TempDir();
-            var file = Path.Combine(dir.Path, "session.jsonl"); File.WriteAllText(file, "\n");
-            Equal("pi --session-dir /tmp/custom-pi-sessions --session test-session",
-                ResumeCommand.FormatResumeCommand(new FakeResumeSession(sessionFile: file, sessionId: "test-session", sessionDir: "/tmp/custom-pi-sessions", usesDefaultSessionDir: false), true), "command");
+            var custom = Path.Combine(dir.Path, "custom-pi-sessions");
+            Directory.CreateDirectory(custom);
+            var file = Path.Combine(custom, "session.jsonl"); File.WriteAllText(file, "\n");
+            var quotedDir = OperatingSystem.IsWindows() ? $"'{custom}'" : custom;
+            Equal($"pi --session-dir {quotedDir} --session test-session",
+                ResumeCommand.FormatResumeCommand(new FakeResumeSession(sessionFile: file, sessionId: "test-session", sessionDir: custom, usesDefaultSessionDir: false), true), "command");
         }));
         yield return ("ses.resume.quotes-spaces", Sync(() =>
         {
             using var dir = new TempDir();
-            var file = Path.Combine(dir.Path, "session.jsonl"); File.WriteAllText(file, "\n");
-            Equal("pi --session-dir '/tmp/custom pi sessions' --session test-session",
-                ResumeCommand.FormatResumeCommand(new FakeResumeSession(sessionFile: file, sessionId: "test-session", sessionDir: "/tmp/custom pi sessions", usesDefaultSessionDir: false), true), "command");
+            var custom = Path.Combine(dir.Path, "custom pi sessions");
+            Directory.CreateDirectory(custom);
+            var file = Path.Combine(custom, "session.jsonl"); File.WriteAllText(file, "\n");
+            Equal($"pi --session-dir '{custom}' --session test-session",
+                ResumeCommand.FormatResumeCommand(new FakeResumeSession(sessionFile: file, sessionId: "test-session", sessionDir: custom, usesDefaultSessionDir: false), true), "command");
         }));
         yield return ("ses.resume.quotes-single-quotes", Sync(() =>
         {
             using var dir = new TempDir();
-            var file = Path.Combine(dir.Path, "session.jsonl"); File.WriteAllText(file, "\n");
-            Equal("pi --session-dir '/tmp/custom pi'\\''s sessions' --session test-session",
-                ResumeCommand.FormatResumeCommand(new FakeResumeSession(sessionFile: file, sessionId: "test-session", sessionDir: "/tmp/custom pi's sessions", usesDefaultSessionDir: false), true), "command");
+            var custom = Path.Combine(dir.Path, "custom pi's sessions");
+            Directory.CreateDirectory(custom);
+            var file = Path.Combine(custom, "session.jsonl"); File.WriteAllText(file, "\n");
+            Equal($"pi --session-dir '{custom.Replace("'", "'\\''", StringComparison.Ordinal)}' --session test-session",
+                ResumeCommand.FormatResumeCommand(new FakeResumeSession(sessionFile: file, sessionId: "test-session", sessionDir: custom, usesDefaultSessionDir: false), true), "command");
         }));
         yield return ("ses.resume.not-tty", Sync(() =>
         {
@@ -961,7 +975,7 @@ internal static class SessionSelectorCases
             Check(selector.GetTreeList().GetSelectedNode()!.LabelTimestamp is not null, "label timestamp set");
             selector.HandleInput("L");
             Equal("  > cp", Strip(selector.Render(80))[9].TrimEnd(), "current label prefilled");
-            selector.HandleInput("\u000b"); // ctrl+k clears the input (cursor at start)
+            selector.HandleInput("\u0015"); // ctrl+u clears the input (cursor at end)
             selector.HandleInput("\r");
             Equal("asst-1:", changes[^1].Id + ":" + changes[^1].Label, "label removed");
             Check(selector.GetTreeList().GetSelectedNode()!.LabelTimestamp is null, "timestamp cleared");

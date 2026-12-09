@@ -1,0 +1,24 @@
+{
+  "kind": "test-only-published-runtime-fixture",
+  "runtimeVersion": "1.8.0",
+  "runtimePolicy": "no-default-attribution-v1",
+  "manifestSource": "src/PiSharp.Cli/Extensions/Pi/PiNodeRuntime.cs:PackageJson",
+  "initialLockSource": "tools/NodeBridge/runtime-fixture-180/package-lock.json",
+  "registry": "https://registry.npmjs.org",
+  "packageCount": 121,
+  "manifestSha256": "a0d090afe401d77fd5b4f0b37250d75bcfdff47c813d7b95db717ca00bd8acda",
+  "lockSha256": "1d8794b3e4457f588f6b5e1c23e1ec0e25440bd2bd148771eedb153d068971e8",
+  "validation": {
+    "date": "2026-12-09",
+    "node": "v24.22.0",
+    "npm": "11.19.1",
+    "lockCommand": "npm install --package-lock-only --ignore-scripts --no-audit --no-fund",
+    "command": "npm ci --prefix artifacts/node-runtime-180 --ignore-scripts --no-audit --no-fund",
+    "destination": "artifacts/node-runtime-180",
+    "exitCode": 0,
+    "installedPackages": 121,
+    "productionCacheAdmission": false,
+    "abiCommand": "node tools/NodeBridge/installed-runtime-abi.mjs artifacts/node-runtime-180/node_modules",
+    "abiExitCode": 0
+  }
+}

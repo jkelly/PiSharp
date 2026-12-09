@@ -1,10 +1,10 @@
-// Pi fb0fe823539f6d04850f6e34748c01f01f212e1f (MIT): packages/coding-agent/src/core/session-manager.ts.
+// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/coding-agent/src/core/session-manager.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 import { getCurrentSystemMessage, uuidv7 } from "../../pi-ai.mjs";
 import { randomUUID } from "crypto";
 import { appendFileSync, closeSync, createReadStream, existsSync, mkdirSync, openSync, readdirSync, readSync, statSync, writeFileSync } from "fs";
 import { readdir, stat } from "fs/promises";
-import { basename, join, resolve } from "path";
+import { basename, dirname, join } from "path";
 import { createInterface } from "readline";
 import { StringDecoder } from "string_decoder";
 import { APP_NAME, getAgentDir as getDefaultAgentDir, getSessionsDir } from "../config.mjs";
@@ -566,6 +566,7 @@ export class SessionManager {
     sessionId = "";
     sessionFile;
     sessionDir;
+    customSessionDir;
     cwd;
     persist;
     flushed = false;
@@ -574,15 +575,12 @@ export class SessionManager {
     labelsById = new Map();
     labelTimestampsById = new Map();
     leafId = null;
-    constructor(cwd, sessionDir, sessionFile, persist, newSessionOptions, preloadedFileEntries){
+    constructor(cwd, customSessionDir, sessionFile, persist, newSessionOptions, preloadedFileEntries){
         this.cwd = resolvePath(cwd);
-        this.sessionDir = normalizePath(sessionDir);
+        const defaultSessionDir = getDefaultSessionDirPath(this.cwd);
+        this.customSessionDir = customSessionDir && !pathsEqual(customSessionDir, defaultSessionDir) ? normalizePath(customSessionDir) : undefined;
+        this.sessionDir = persist ? this.customSessionDir ?? defaultSessionDir : "";
         this.persist = persist;
-        if (persist && this.sessionDir && !existsSync(this.sessionDir)) {
-            mkdirSync(this.sessionDir, {
-                recursive: true
-            });
-        }
         if (sessionFile) {
             this._setSessionFile(sessionFile, preloadedFileEntries);
         } else if (preloadedFileEntries?.length) {
@@ -681,6 +679,9 @@ export class SessionManager {
     }
     _rewriteFile() {
         if (!this.persist || !this.sessionFile) return;
+        mkdirSync(dirname(this.sessionFile), {
+            recursive: true
+        });
         const fd = openSync(this.sessionFile, "w");
         try {
             for (const entry of this.fileEntries){
@@ -699,8 +700,11 @@ export class SessionManager {
     getSessionDir() {
         return this.sessionDir;
     }
+    getCustomSessionDir() {
+        return this.customSessionDir;
+    }
     usesDefaultSessionDir() {
-        return pathsEqual(this.sessionDir, getDefaultSessionDirPath(this.cwd));
+        return this.customSessionDir === undefined;
     }
     getSessionId() {
         return this.sessionId;
@@ -715,6 +719,9 @@ export class SessionManager {
         if (!this.persist || !this.sessionFile) return;
         if (!this.flushed) {
             if (!this._hasConversation()) return;
+            mkdirSync(dirname(this.sessionFile), {
+                recursive: true
+            });
             const fd = openSync(this.sessionFile, "wx");
             try {
                 for (const e of this.fileEntries){
@@ -1152,8 +1159,7 @@ export class SessionManager {
         return undefined;
     }
     static create(cwd, sessionDir, options) {
-        const dir = sessionDir ? normalizePath(sessionDir) : getDefaultSessionDir(cwd);
-        return new SessionManager(cwd, dir, undefined, true, options);
+        return new SessionManager(cwd, sessionDir, undefined, true, options);
     }
     static open(path, sessionDir, cwdOverride) {
         const resolvedPath = resolvePath(path);
@@ -1170,20 +1176,19 @@ export class SessionManager {
             }
         }
         const cwd = cwdOverride ?? (header ? getSessionHeaderCwd(header) : undefined) ?? process.cwd();
-        const dir = sessionDir ? normalizePath(sessionDir) : resolve(resolvedPath, "..");
-        return new SessionManager(cwd, dir, resolvedPath, true, undefined, preloadedFileEntries);
+        return new SessionManager(cwd, sessionDir, resolvedPath, true, undefined, preloadedFileEntries);
     }
     static continueRecent(cwd, sessionDir) {
         const dir = sessionDir ? normalizePath(sessionDir) : getDefaultSessionDir(cwd);
         const filterCwd = sessionDir !== undefined && !pathsEqual(dir, getDefaultSessionDirPath(cwd));
         const mostRecent = findMostRecentSession(dir, filterCwd ? cwd : undefined);
         if (mostRecent) {
-            return new SessionManager(cwd, dir, mostRecent, true);
+            return new SessionManager(cwd, sessionDir, mostRecent, true);
         }
-        return new SessionManager(cwd, dir, undefined, true);
+        return new SessionManager(cwd, sessionDir, undefined, true);
     }
     static inMemory(cwd = process.cwd(), options, entries) {
-        return new SessionManager(cwd, "", undefined, false, options, entries);
+        return new SessionManager(cwd, undefined, undefined, false, options, entries);
     }
     static forkFrom(sourcePath, targetCwd, sessionDir, options) {
         const resolvedSourcePath = resolvePath(sourcePath);
@@ -1228,7 +1233,7 @@ export class SessionManager {
         } finally{
             closeSync(fd);
         }
-        return new SessionManager(resolvedTargetCwd, dir, newSessionFile, true);
+        return new SessionManager(resolvedTargetCwd, sessionDir, newSessionFile, true);
     }
     static findById(cwd, id, sessionDir) {
         const dir = sessionDir ? normalizePath(sessionDir) : getDefaultSessionDir(cwd);

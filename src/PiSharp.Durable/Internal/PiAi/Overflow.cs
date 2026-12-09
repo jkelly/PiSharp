@@ -45,6 +45,7 @@ internal static class PiAiOverflow
         // HTTP 413 means request-size overflow regardless of provider or body text. Match raw SDK errors and formatProviderError's prefix,
         // not a status mentioned in the body. JavaScript's non-Unicode \w is ASCII; the text is lower-cased.
         @"^(?:[0-9a-z_ -]+ api error \(413\):|413(?:\s|:|$))",
+        @"decoded body exceeds \d+ bytes", // Reverse proxy request body size limit (e.g. Envoy/Pomerium)
     }.Select(Compile).ToArray();
 
     private static readonly Regex CerebrasBodylessOverflow = Compile(@"^4(?:00|13)\s*(?:status code)?\s*\(no body\)");

@@ -41,6 +41,7 @@ public sealed record SessionCatalogFileMetadata(long Bytes, long ModifiedUtcTick
 public sealed class SessionCatalog
 {
     private readonly ImmutableArray<SessionCatalogStore> stores;
+    public ImmutableArray<SessionCatalogStore> Stores => stores;
     private readonly SessionCatalogOptions options;
     private readonly SessionEntryCodec codec;
     private readonly ISessionCatalogFileSystem files;

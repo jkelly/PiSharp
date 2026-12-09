@@ -31,7 +31,7 @@ internal static partial class Program
         sandbox.Write(Path.Combine(sandbox.Cwd, "empty.txt"), "");
         var png = Path.Combine(sandbox.Cwd, "pixel.png");
         File.WriteAllBytes(png, Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="));
-        var (code, _, stderr) = await sandbox.RunWith("piped text\n", "-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "@notes.md", "@empty.txt", "@pixel.png", "Explain");
+        var (code, _, stderr) = await sandbox.RunWith("piped text\n", "-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "@notes.md", "@empty.txt", "@pixel.png", "Explain");
         Equal(0, code, "exit; " + stderr);
         var user = sandbox.Requests[0].Json.GetProperty("messages")[0];
         var content = user.GetProperty("content");
@@ -39,7 +39,7 @@ internal static partial class Program
         Equal($"piped text<file name=\"{notes}\">\nline one\nline two\n</file>\n<file name=\"{png}\"></file>\nExplain", text, "prompt text");
         var image = content.EnumerateArray().Single(block => block.GetProperty("type").GetString() == "image");
         Equal("image/png", image.GetProperty("source").GetProperty("media_type").GetString(), "image attached");
-        (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "@missing.txt", "x");
+        (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "@missing.txt", "x");
         Equal(1, code, "missing file exit");
         Equal($"Error: File not found: {Path.Combine(sandbox.Cwd, "missing.txt")}\n", stderr, "missing file message");
     }
@@ -57,7 +57,7 @@ internal static partial class Program
         Equal("README contents", PiInitialMessage.Build(onlyStdin, null, [], "README contents").Message, "stdin alone");
         using var sandbox = new Sandbox("messages");
         sandbox.Respond = (_, index) => AnthropicText("ok", responseId: "initial-" + index);
-        var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "first", "second", "third");
+        var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "first", "second", "third");
         Equal(0, code, "exit; " + stderr);
         Equal(3, sandbox.Requests.Count, "three prompts");
         for (var index = 0; index < 3; index++)
@@ -77,7 +77,7 @@ internal static partial class Program
         Equal("ok\n", stdout, "only the final answer is printed");
         using var legacy = new Sandbox("messages-full");
         legacy.UseFullAnthropicTranscript();
-        var (legacyCode, legacyOut, legacyError) = await legacy.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "first", "second", "third");
+        var (legacyCode, legacyOut, legacyError) = await legacy.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "first", "second", "third");
         Equal(0, legacyCode, "legacy exit; " + legacyError);
         Equal("ok\n", legacyOut, "legacy final answer");
         Equal(3, legacy.Requests.Count, "legacy prompt count");
@@ -93,10 +93,10 @@ internal static partial class Program
         sandbox.Respond = (_, _) => AnthropicError(400, "prompt is too long");
         // Auto-compaction off: with it on, a context overflow is recovered instead (auto-compaction.print-overflow-...).
         sandbox.Write(Path.Combine(sandbox.AgentDir, "settings.json"), """{"retry":{"enabled":false},"compaction":{"enabled":false}}""");
-        var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "x");
+        var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "x");
         Equal(1, code, "exit");
         Equal("", stdout, "nothing on stdout");
-        (var jsonCode, var json, _) = await sandbox.Run("--mode", "json", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "x");
+        (var jsonCode, var json, _) = await sandbox.Run("--mode", "json", "--provider", "anthropic", "--model", "claude-haiku-4-5", "x");
         Equal(0, jsonCode, "json exit");
         var end = json.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => JsonNode.Parse(line)!)
             .Last(line => line["type"]?.GetValue<string>() == "message_end" && line["message"]?["role"]?.GetValue<string>() == "assistant");
@@ -112,18 +112,18 @@ internal static partial class Program
         sandbox.Vars["PI_OFFLINE"] = "1";
         sandbox.Respond = (_, _) => AnthropicText("partial answer", "max_tokens");
         sandbox.Write(Path.Combine(sandbox.AgentDir, "settings.json"), """{"retry":{"enabled":false},"compaction":{"enabled":false}}""");
-        var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "x");
+        var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "x");
         Equal(1, code, "exit");
         Equal("partial answer\n", stdout, "the partial text is printed");
         Equal("Response was truncated: the model reached its output token limit.\n", stderr, "the warning goes to stderr");
-        (var jsonCode, var json, var jsonError) = await sandbox.Run("--mode", "json", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "x");
+        (var jsonCode, var json, var jsonError) = await sandbox.Run("--mode", "json", "--provider", "anthropic", "--model", "claude-haiku-4-5", "x");
         Equal(0, jsonCode, "json exit");
         Equal("", jsonError, "json mode writes no warning");
         var end = json.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => JsonNode.Parse(line)!)
             .Last(line => line["type"]?.GetValue<string>() == "message_end" && line["message"]?["role"]?.GetValue<string>() == "assistant");
         Equal("length", end["message"]!["stopReason"]!.GetValue<string>(), "json carries the length stop");
         sandbox.Respond = (_, _) => AnthropicText("whole answer");
-        (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "x");
+        (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "x");
         Equal(0, code, "a completed answer still exits 0; " + stderr);
         Equal("whole answer\n", stdout, "completed text");
         Equal("", stderr, "no warning for a completed answer");
@@ -138,7 +138,7 @@ internal static partial class Program
         using var output = new SignalingStream("\"type\":\"agent_settled\"", gate.Release);
         using var stdout = new StringWriter(); using var stderr = new StringWriter();
         var host = sandbox.Host(stdout, stderr, null, rpcInput: gate, rpcOutput: output) with { StdoutIsTty = false };
-        var code = await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-5"], host, CancellationToken.None);
+        var code = await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-haiku-4-5"], host, CancellationToken.None);
         Equal(0, code, "exit; " + stderr);
         var lines = System.Text.Encoding.UTF8.GetString(output.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Check(lines.Any(line => line.Contains("\"type\":\"response\"", StringComparison.Ordinal) && line.Contains("\"command\":\"prompt\"", StringComparison.Ordinal)), "prompt response");
@@ -160,19 +160,19 @@ internal static partial class Program
         using var output = new SignalingStream("\"type\":\"agent_settled\"", gate.Release);
         using var stdout = new StringWriter(); using var stderr = new StringWriter();
         var host = sandbox.Host(stdout, stderr, null, rpcInput: gate, rpcOutput: output) with { StdoutIsTty = false };
-        var code = await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-5",
-            "--models", "claude-sonnet-4-5,claude-haiku-4-5"], host, CancellationToken.None);
+        var code = await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-haiku-4-5",
+            "--models", "claude-sonnet-4-6,claude-haiku-4-5"], host, CancellationToken.None);
         Equal(0, code, "exit; " + stderr);
         var responses = System.Text.Encoding.UTF8.GetString(output.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Select(line => JsonNode.Parse(line)!).Where(line => line["type"]?.GetValue<string>() == "response")
             .ToDictionary(line => line["id"]!.GetValue<string>());
         var ids = (responses["1"]["data"]!["models"] as JsonArray)!.Select(model => model!["id"]!.GetValue<string>()).ToList();
-        Check(ids.Contains("claude-sonnet-4-5") && ids.Contains("claude-haiku-4-5"), "available models: " + string.Join(",", ids));
+        Check(ids.Contains("claude-sonnet-4-6") && ids.Contains("claude-haiku-4-5"), "available models: " + string.Join(",", ids));
         Check(responses["2"]["success"]!.GetValue<bool>() == false && responses["2"]["error"]!.GetValue<string>() == "Model not found: openai/gpt-4o",
             "an unavailable model is refused: " + responses["2"].ToJsonString());
-        Equal("claude-haiku-4-5", responses["3"]["data"]!["model"]!["id"]!.GetValue<string>(), "cycle_model walks the scope");
+        Equal("claude-sonnet-4-6", responses["3"]["data"]!["model"]!["id"]!.GetValue<string>(), "cycle_model walks the scope");
         Check(responses["3"]["data"]!["isScoped"]!.GetValue<bool>(), "isScoped");
-        Equal("claude-haiku-4-5", sandbox.Requests[^1].Json.GetProperty("model").GetString(), "the prompt goes to the selected model");
+        Equal("claude-sonnet-4-6", sandbox.Requests[^1].Json.GetProperty("model").GetString(), "the prompt goes to the selected model");
     }
     // main.ts interactive: plain `pisharp` on a terminal starts the frontend with the session and the initial messages (IMPL-I renders).
     private static async Task Interactive()
@@ -181,7 +181,7 @@ internal static partial class Program
         string[]? received = null; PiEntryOptions? options = null;
         using var stdout = new StringWriter(); using var stderr = new StringWriter();
         var host = sandbox.Host(stdout, stderr, null, interactive: true, runInteractive: (args, entry, _) => { received = args; options = entry; return Task.FromResult(0); });
-        var code = await PiCommand.RunAsync(["--provider", "anthropic", "--model", "claude-sonnet-4-5", "--use-theme", "light", "first", "second"], host, CancellationToken.None);
+        var code = await PiCommand.RunAsync(["--provider", "anthropic", "--model", "claude-haiku-4-5", "--use-theme", "light", "first", "second"], host, CancellationToken.None);
         Equal(0, code, "exit; " + stderr);
         Check(received is ["session", "terminal", ..] && received.Contains("--live") && received.Contains("new-lazy"), "terminal arguments: " + string.Join(" ", received ?? []));
         Equal("first", options!.InitialMessage, "initial message");
@@ -195,7 +195,7 @@ internal static partial class Program
     private static async Task Export()
     {
         using var sandbox = new Sandbox("export");
-        Equal(0, (await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi")).Code, "session run");
+        Equal(0, (await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "hi")).Code, "session run");
         var file = sandbox.SessionFiles().Single();
         var (code, stdout, stderr) = await sandbox.Run("--export", file);
         Equal(0, code, "exit; " + stderr);
@@ -218,7 +218,7 @@ internal static partial class Program
         sandbox.Vars["HTTPS_PROXY"] = "http://kept.invalid";
         using var stdout = new StringWriter(); using var stderr = new StringWriter();
         var host = sandbox.Host(stdout, stderr, null) with { ApplicationDirectory = null };
-        var code = await PiCommand.RunAsync(["-p", "--offline", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi"], host, CancellationToken.None);
+        var code = await PiCommand.RunAsync(["-p", "--offline", "--provider", "anthropic", "--model", "claude-haiku-4-5", "hi"], host, CancellationToken.None);
         Equal(0, code, "exit; " + stderr);
         Equal("true", sandbox.Vars["PI_CODING_AGENT"], "PI_CODING_AGENT"); Equal("pi", sandbox.Vars["AI_AGENT"], "AI_AGENT");
         Equal("1", sandbox.Vars["PI_OFFLINE"], "PI_OFFLINE"); Equal("1", sandbox.Vars["PI_SKIP_VERSION_CHECK"], "PI_SKIP_VERSION_CHECK");
@@ -227,7 +227,7 @@ internal static partial class Program
         var system = sandbox.Requests[0].Json.GetProperty("system")[0].GetProperty("text").GetString()!;
         Check(system.Contains("- Main documentation: " + Path.Join(sandbox.Root, "package", "README.md") + "\n", StringComparison.Ordinal), "PI_PACKAGE_DIR docs");
         sandbox.Vars["PI_STARTUP_BENCHMARK"] = "yes";
-        var (benchCode, _, benchErr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi");
+        var (benchCode, _, benchErr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "hi");
         Check(benchCode == 1 && benchErr == "Error: PI_STARTUP_BENCHMARK only supports interactive mode\n", "benchmark: " + benchErr);
     }
 
@@ -269,7 +269,7 @@ internal static partial class Program
     {
         using var sandbox = new Sandbox("json-mode");
         sandbox.Respond = (_, _) => AnthropicText("json answer");
-        var (code, stdout, stderr) = await sandbox.Run("--mode", "json", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "Say hi");
+        var (code, stdout, stderr) = await sandbox.Run("--mode", "json", "--provider", "anthropic", "--model", "claude-haiku-4-5", "Say hi");
         Equal(0, code, "exit code; stderr: " + stderr);
         var lines = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         var header = JsonNode.Parse(lines[0])!.AsObject();
@@ -280,7 +280,7 @@ internal static partial class Program
         Check(!types.Contains("response") && !types.Any(type => type.StartsWith("pisharp_", StringComparison.Ordinal)), "only session events: " + string.Join(",", types));
         // Every line is JSON.stringify(event): ' and non-ASCII raw, JavaScript number text and property order.
         sandbox.Respond = (_, _) => AnthropicText("it's café <&>");
-        (code, stdout, stderr) = await sandbox.Run("--mode", "json", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "Say 'hi' ü");
+        (code, stdout, stderr) = await sandbox.Run("--mode", "json", "--provider", "anthropic", "--model", "claude-haiku-4-5", "Say 'hi' ü");
         Equal(0, code, "exit code; stderr: " + stderr);
         Check(stdout.Contains("it's café <&>", StringComparison.Ordinal) && stdout.Contains("Say 'hi' ü", StringComparison.Ordinal),
             "json mode escaped text JSON.stringify writes raw: " + stdout);
@@ -292,7 +292,7 @@ internal static partial class Program
     private static async Task DefaultSystemPrompt()
     {
         using var sandbox = new Sandbox("system-prompt");
-        var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi");
+        var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "hi");
         Equal(0, code, "exit code; stderr: " + stderr);
         var body = sandbox.Requests[0].Json;
         var system = string.Join("\n\n", body.GetProperty("system").EnumerateArray().Select(block => block.GetProperty("text").GetString()));
@@ -344,7 +344,7 @@ internal static partial class Program
     {
         using var sandbox = new Sandbox("print-text");
         sandbox.Respond = (_, _) => AnthropicText("Hello from the model");
-        var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "Say hi");
+        var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "Say hi");
         Equal(0, code, "exit code; stderr: " + stderr);
         Equal("Hello from the model\n", stdout, "stdout");
         Equal("", stderr, "stderr");

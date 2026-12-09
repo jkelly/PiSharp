@@ -27,8 +27,11 @@ internal sealed class LlamaModelInfo(JsonObject raw)
     internal bool OutputModality(string name) => Modality("output_modalities", name);
     private bool Modality(string list, string name) => (Raw["architecture"] as JsonObject)?[list] is JsonArray items &&
         items.Any(item => item is JsonValue value && value.TryGetValue<string>(out var text) && text == name);
+    /// <summary>Trained context length from GGUF metadata, reported without loading the model.</summary>
+    internal double? ContextLength => NumberField(Raw["context_length"]);
     /// <summary>A positive <c>meta</c> number (<c>n_ctx</c>, <c>n_ctx_train</c>), as JavaScript's truthy check reads it.</summary>
-    internal double? Meta(string name) => (Raw["meta"] as JsonObject)?[name] is JsonValue value && value.GetValueKind() == JsonValueKind.Number &&
+    internal double? Meta(string name) => NumberField((Raw["meta"] as JsonObject)?[name]);
+    private static double? NumberField(JsonNode? node) => node is JsonValue value && value.GetValueKind() == JsonValueKind.Number &&
         JsonNumber(value) is var number && number != 0 && !double.IsNaN(number) ? number : null;
 
     internal static double JsonNumber(JsonValue value) => value.TryGetValue<double>(out var number) ? number : double.Parse(value.ToJsonString(), CultureInfo.InvariantCulture);

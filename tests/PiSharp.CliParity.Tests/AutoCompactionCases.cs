@@ -14,7 +14,7 @@ internal static partial class Program
         ("auto-compaction.rpc-session-starts-with-the-setting-and-keeps-it-across-sessions", async () =>
         {
             using var sandbox = new Sandbox("auto-compaction-setting");
-            var responses = await RpcSequence(sandbox, ["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-5"],
+            var responses = await RpcSequence(sandbox, ["--mode", "rpc", "--provider", "anthropic", "--model", "claude-haiku-4-5"],
                 """{"id":"1","type":"get_state"}""",
                 """{"id":"2","type":"new_session"}""",
                 """{"id":"3","type":"get_state"}""",
@@ -29,7 +29,7 @@ internal static partial class Program
                 (4, false, "after set_auto_compaction false"), (6, false, "a new session after the toggle"), (8, true, "after set_auto_compaction true") })
                 Equal(expected, responses[index]["data"]!["autoCompactionEnabled"]!.GetValue<bool>(), what);
             sandbox.Write(Path.Combine(sandbox.AgentDir, "settings.json"), """{"compaction":{"enabled":false}}""");
-            responses = await RpcSequence(sandbox, ["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-5"], """{"id":"1","type":"get_state"}""");
+            responses = await RpcSequence(sandbox, ["--mode", "rpc", "--provider", "anthropic", "--model", "claude-haiku-4-5"], """{"id":"1","type":"get_state"}""");
             Equal(false, responses[0]["data"]!["autoCompactionEnabled"]!.GetValue<bool>(), "compaction.enabled false");
         }),
         // agent-session.ts setSteeringMode/setFollowUpMode/setAutoCompactionEnabled/setAutoRetryEnabled save the global settings
@@ -39,7 +39,7 @@ internal static partial class Program
             using var sandbox = new Sandbox("rpc-setters-persist");
             var settingsPath = Path.Combine(sandbox.AgentDir, "settings.json");
             sandbox.Write(settingsPath, """{"theme":"light","compaction":{"keepRecentTokens":5}}""");
-            var responses = await RpcSequence(sandbox, ["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-5"],
+            var responses = await RpcSequence(sandbox, ["--mode", "rpc", "--provider", "anthropic", "--model", "claude-haiku-4-5"],
                 """{"id":"1","type":"set_auto_compaction","enabled":false}""",
                 """{"id":"2","type":"set_auto_retry","enabled":false}""",
                 """{"id":"3","type":"set_steering_mode","mode":"all"}""",
@@ -52,7 +52,7 @@ internal static partial class Program
             Equal("all", saved["steeringMode"]!.GetValue<string>(), "steeringMode saved");
             Equal("all", saved["followUpMode"]!.GetValue<string>(), "followUpMode saved");
             Equal("light", saved["theme"]!.GetValue<string>(), "unrelated settings kept");
-            responses = await RpcSequence(sandbox, ["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-5"], """{"id":"1","type":"get_state"}""");
+            responses = await RpcSequence(sandbox, ["--mode", "rpc", "--provider", "anthropic", "--model", "claude-haiku-4-5"], """{"id":"1","type":"get_state"}""");
             Equal(false, responses[0]["data"]!["autoCompactionEnabled"]!.GetValue<bool>(), "the next process reads the saved setting");
             Equal("all", responses[0]["data"]!["steeringMode"]!.GetValue<string>(), "the next process reads the saved steering mode");
         }),
@@ -61,7 +61,7 @@ internal static partial class Program
             using var sandbox = new Sandbox("auto-compaction-window");
             // keepRecentTokens 1: the first turn is summarized, as the interactive compaction cases do.
             sandbox.Write(Path.Combine(sandbox.AgentDir, "settings.json"), """{"compaction":{"keepRecentTokens":1}}""");
-            // 190,000 context tokens: below claude-sonnet-4-6's threshold (1,000,000 - 16,384; pi-ai 1.2.0 gives claude-sonnet-4-5 a 200,000 window), above claude-haiku-4-5's (200,000 - 16,384).
+            // 190,000 context tokens: below claude-sonnet-4-6's threshold (1,000,000 - 16,384; pi-ai 1.2.0 gives claude-haiku-4-5 a 200,000 window), above claude-haiku-4-5's (200,000 - 16,384).
             sandbox.Respond = (seen, _) => seen.Body?.Contains("<conversation>", StringComparison.Ordinal) == true
                 ? AnthropicUsageText("## Goal\nsummary", 10) : AnthropicUsageText("ok", 190_000);
             var events = new List<JsonNode>();
@@ -90,7 +90,7 @@ internal static partial class Program
             sandbox.Vars["PI_OFFLINE"] = "1";
             sandbox.Respond = (_, _) => AnthropicError(400, "prompt is too long");
             sandbox.Write(Path.Combine(sandbox.AgentDir, "settings.json"), """{"retry":{"enabled":false}}""");
-            var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "x");
+            var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "x");
             Equal(0, code, "exit; " + stderr);
             Equal("", stdout, "nothing on stdout");
             Equal("", stderr, "nothing on stderr");
@@ -105,7 +105,7 @@ internal static partial class Program
 
     /// <summary>An Anthropic Messages stream answering with one text block and <paramref name="input"/> input tokens.</summary>
     private static HttpResponseMessage AnthropicUsageText(string text, int input) => Sse(
-        Frame("message_start", new { type = "message_start", message = new { id = "msg_u", role = "assistant", model = "claude-sonnet-4-5", content = Array.Empty<object>(), usage = new { input_tokens = input, output_tokens = 0 } } })
+        Frame("message_start", new { type = "message_start", message = new { id = "msg_u", role = "assistant", model = "claude-haiku-4-5", content = Array.Empty<object>(), usage = new { input_tokens = input, output_tokens = 0 } } })
         + Frame("content_block_start", new { type = "content_block_start", index = 0, content_block = new { type = "text", text = "" } })
         + Frame("content_block_delta", new { type = "content_block_delta", index = 0, delta = new { type = "text_delta", text } })
         + Frame("content_block_stop", new { type = "content_block_stop", index = 0 })

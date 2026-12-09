@@ -224,7 +224,13 @@ public sealed class Input : IComponent, IFocusable, IInputHandler, IMouseHandler
     { this.prompt = prompt; this.placeholder = placeholder; this.placeholderStyle = placeholderStyle ?? (text => text); }
 
     public string GetValue() => value;
-    public void SetValue(string newValue) { value = newValue; cursor = Math.Min(cursor, newValue.Length); }
+    public void SetValue(string newValue)
+    {
+        lastAction = null;
+        if (newValue != value) PushUndo();
+        value = newValue;
+        cursor = newValue.Length;
+    }
 
     private static string? LastGrapheme(string text) => text.Length == 0 ? null : TextUtils.Graphemes(text).LastOrDefault();
     private static string? FirstGrapheme(string text) => text.Length == 0 ? null : TextUtils.Graphemes(text).FirstOrDefault();
@@ -272,7 +278,7 @@ public sealed class Input : IComponent, IFocusable, IInputHandler, IMouseHandler
         if (kb.Matches(data, "tui.editor.cursorLineEnd")) { lastAction = null; cursor = value.Length; return; }
         if (kb.Matches(data, "tui.editor.cursorWordLeft")) { MoveWordBackwards(); return; }
         if (kb.Matches(data, "tui.editor.cursorWordRight")) { MoveWordForwards(); return; }
-        if (Keys.DecodeKittyPrintable(data) is { } printable) { InsertCharacter(printable); return; }
+        if (Keys.DecodePrintableKey(data) is { } printable) { InsertCharacter(printable); return; }
         if (!data.Any(ch => ch < 32 || ch == 0x7f || ch is >= '\x80' and <= '\x9f')) InsertCharacter(data);
     }
 

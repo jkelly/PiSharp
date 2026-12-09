@@ -43,7 +43,7 @@ internal static class PiSessionPlanner
         if (parsed.NoSession)
         {
             var (memoryPath, memoryId, memoryTime) = PiSessions.NewSessionFile(Path.TrimEndingDirectorySeparator(Path.GetTempPath()), parsed.SessionId, host.Now());
-            return new("new-memory", memoryPath, cwd, null, memoryId, memoryTime, false);
+            return new("new-memory", memoryPath, cwd, sessionDir ?? PiSessions.DefaultSessionDirectoryPath(cwd, agentDir), memoryId, memoryTime, false);
         }
         if (parsed.Fork is { } fork)
         {
@@ -51,9 +51,9 @@ internal static class PiSessionPlanner
                 throw PiCommand.Fail($"Session already exists with id '{targetId}'");
             return ResolveSessionPath(fork, cwd, sessionDir, agentDir, home) switch
             {
-                ByPath path => Open(Fork(path.Path), sessionDir, cwd, host),
-                Local local => Open(Fork(local.Path), sessionDir, cwd, host),
-                Global global => Open(Fork(global.Path), sessionDir, cwd, host),
+                ByPath path => Open(Fork(path.Path), sessionDir, cwd, agentDir, host),
+                Local local => Open(Fork(local.Path), sessionDir, cwd, agentDir, host),
+                Global global => Open(Fork(global.Path), sessionDir, cwd, agentDir, host),
                 NotFound missing => throw PiCommand.Fail($"No session found matching '{missing.Arg}'"),
                 _ => throw new InvalidOperationException()
             };
@@ -67,8 +67,8 @@ internal static class PiSessionPlanner
         {
             switch (ResolveSessionPath(sessionArg, cwd, sessionDir, agentDir, home))
             {
-                case ByPath path: return Open(path.Path, sessionDir, cwd, host);
-                case Local local: return Open(local.Path, sessionDir, cwd, host);
+                case ByPath path: return Open(path.Path, sessionDir, cwd, agentDir, host);
+                case Local local: return Open(local.Path, sessionDir, cwd, agentDir, host);
                 case Global global:
                 {
                     await PiCommand.Line(console, host.Color ? PiCommand.Yellow + $"Session found in different project: {global.Cwd}\u001b[39m" : $"Session found in different project: {global.Cwd}").ConfigureAwait(false);
@@ -77,7 +77,7 @@ internal static class PiSessionPlanner
                         await PiCommand.Line(console, host.Color ? PiCommand.Dim + "Aborted.\u001b[22m" : "Aborted.").ConfigureAwait(false);
                         throw new PiExit(0);
                     }
-                    try { return Open(PiSessions.ForkFrom(global.Path, cwd, sessionDir, agentDir, null, host.Now()), sessionDir, cwd, host); }
+                    try { return Open(PiSessions.ForkFrom(global.Path, cwd, sessionDir, agentDir, null, host.Now()), sessionDir, cwd, agentDir, host); }
                     catch (Exception error) when (error is PiSessionException or IOException or UnauthorizedAccessException) { throw PiCommand.Fail($"Error: {error.Message}"); }
                 }
                 case NotFound missing: throw PiCommand.Fail($"No session found matching '{missing.Arg}'");
@@ -93,13 +93,13 @@ internal static class PiSessionPlanner
                 await PiCommand.Line(console, host.Color ? PiCommand.Dim + "No session selected\u001b[22m" : "No session selected").ConfigureAwait(false);
                 throw new PiExit(0);
             }
-            return Open(selected, sessionDir, cwd, host);
+            return Open(selected, sessionDir, cwd, agentDir, host);
         }
         if (parsed.Continue)
-            return PiSessions.ContinueRecent(cwd, sessionDir, agentDir) is { } recent ? Open(recent, sessionDir, cwd, host) : Create(null);
+            return PiSessions.ContinueRecent(cwd, sessionDir, agentDir) is { } recent ? Open(recent, sessionDir, cwd, agentDir, host) : Create(null);
         if (parsed.SessionId is { } sessionId)
         {
-            if (PiSessions.FindById(cwd, sessionId, sessionDir, agentDir) is { } existing) return Open(existing, sessionDir, cwd, host);
+            if (PiSessions.FindById(cwd, sessionId, sessionDir, agentDir) is { } existing) return Open(existing, sessionDir, cwd, agentDir, host);
             await PiCommand.Line(host.Stderr, host.Color
                 ? PiCommand.Yellow + $"Warning: No project session found with id '{sessionId}'; creating a new session with that id.\u001b[39m"
                 : $"Warning: No project session found with id '{sessionId}'; creating a new session with that id.").ConfigureAwait(false);
@@ -109,8 +109,7 @@ internal static class PiSessionPlanner
 
         PiSessionPlan Create(string? id)
         {
-            var directory = sessionDir ?? PiSessions.DefaultSessionDirectory(cwd, agentDir);
-            Directory.CreateDirectory(directory);
+            var directory = sessionDir ?? PiSessions.DefaultSessionDirectoryPath(cwd, agentDir);
             var (path, headerId, timestamp) = PiSessions.NewSessionFile(directory, id, host.Now());
             return new("new-lazy", path, Path.GetFullPath(cwd), directory, headerId, timestamp, false);
         }
@@ -126,26 +125,26 @@ internal static class PiSessionPlanner
 
     /// <summary>Source SessionManager.open/_setSessionFile: a missing file becomes a new session at that path, an empty file gets a
     /// header, a non-empty file that is not a session fails. The session runs in its header's cwd.</summary>
-    private static PiSessionPlan Open(string path, string? sessionDir, string cwd, PiHost host)
+    private static PiSessionPlan Open(string path, string? sessionDir, string cwd, string agentDir, PiHost host)
     {
         var resolved = Path.GetFullPath(path);
-        var directory = sessionDir ?? Path.GetDirectoryName(resolved)!;
+        var defaultCwd = Path.GetFullPath(cwd);
         if (!File.Exists(resolved))
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(resolved)!);
             var (_, id, timestamp) = PiSessions.NewSessionFile(Path.GetDirectoryName(resolved)!, null, host.Now());
-            return new("new-lazy", resolved, Path.GetFullPath(cwd), Path.GetDirectoryName(resolved), id, timestamp, false);
+            return new("new-lazy", resolved, defaultCwd, sessionDir ?? PiSessions.DefaultSessionDirectoryPath(defaultCwd, agentDir), id, timestamp, false);
         }
         var header = PiSessions.ReadHeader(resolved);
         if (header is null)
         {
             if (new FileInfo(resolved).Length > 0) throw PiCommand.Fail($"Error: Session file is not a valid {PiConfig.AppName} session: {resolved}");
             var (_, id, timestamp) = PiSessions.NewSessionFile(Path.GetDirectoryName(resolved)!, null, host.Now());
-            header = new JsonObject { ["type"] = "session", ["version"] = PiSessions.CurrentSessionVersion, ["id"] = id, ["timestamp"] = timestamp, ["cwd"] = Path.GetFullPath(cwd) };
+            header = new JsonObject { ["type"] = "session", ["version"] = PiSessions.CurrentSessionVersion, ["id"] = id, ["timestamp"] = timestamp, ["cwd"] = defaultCwd };
             File.WriteAllText(resolved, PiJson.Stringify(header) + "\n", new System.Text.UTF8Encoding(false));
         }
         var headerCwd = PiSessions.Text(header, "cwd");
-        var sessionCwd = string.IsNullOrEmpty(headerCwd) ? Path.GetFullPath(cwd) : headerCwd;
+        var sessionCwd = string.IsNullOrEmpty(headerCwd) ? defaultCwd : headerCwd;
+        var directory = sessionDir ?? PiSessions.DefaultSessionDirectoryPath(sessionCwd, agentDir);
         return new("open", resolved, sessionCwd, directory, null, null, HasMessages(resolved));
     }
 

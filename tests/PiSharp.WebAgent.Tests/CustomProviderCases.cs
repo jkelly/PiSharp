@@ -654,7 +654,7 @@ internal static partial class Program
             await using var host = new CustomHost("cp-builtin-entry");
             var key = Planted("sk-ant-");
             var account = (await host.Accounts.AddApiKeyAsync(new ApiKeyAccountRequest("anthropic", key))).Account.Id;
-            var model = ModelOf(host.Catalog, "anthropic", "anthropic-messages", "claude-sonnet-4-5");
+            var model = ModelOf(host.Catalog, "anthropic", "anthropic-messages", "claude-opus-4-5");
             var catalogUrl = host.Models.GetModel("anthropic", model)!.BaseUrl;
             await File.WriteAllTextAsync(host.Store.Path, $$"""
                 {

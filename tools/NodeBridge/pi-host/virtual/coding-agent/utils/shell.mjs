@@ -1,9 +1,10 @@
-// Pi fb0fe823539f6d04850f6e34748c01f01f212e1f (MIT): packages/coding-agent/src/utils/shell.ts.
+// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/coding-agent/src/utils/shell.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 import { accessSync, constants } from "node:fs";
 import { delimiter, join, win32 } from "node:path";
 import { spawn, spawnSync } from "child_process";
 import { getBinDir } from "../config.mjs";
+export const SHELL_COMMAND_ENV_VAR = "PI_BASH_COMMAND";
 function isLegacyWslBashPath(path) {
     const normalized = win32.normalize(path).toLowerCase();
     const systemRoot = process.env.SystemRoot;
@@ -16,19 +17,36 @@ function isLegacyWslBashPath(path) {
     }
     return /^[a-z]:\\windows\\(?:system32|sysnative)\\bash\.exe$/.test(normalized);
 }
+const WINDOWS_ENV_COMMAND_RUNNER = `: "\${${SHELL_COMMAND_ENV_VAR}?pi: the command was not passed in ${SHELL_COMMAND_ENV_VAR}}"; eval -- "unset ${SHELL_COMMAND_ENV_VAR}; $${SHELL_COMMAND_ENV_VAR}"`;
 function getBashShellConfig(shell) {
-    return isLegacyWslBashPath(shell) ? {
+    if (isLegacyWslBashPath(shell)) return {
         shell,
         args: [
             "-s"
         ],
         commandTransport: "stdin"
-    } : {
+    };
+    if (process.platform === "win32" && isWindowsBashPath(shell)) {
+        return {
+            shell,
+            args: [
+                "-c",
+                WINDOWS_ENV_COMMAND_RUNNER
+            ],
+            commandTransport: "env"
+        };
+    }
+    return {
         shell,
         args: [
             "-c"
         ]
     };
+}
+function isWindowsBashPath(path) {
+    const segments = win32.normalize(path).toLowerCase().split("\\");
+    const name = segments.pop();
+    return (name === "bash.exe" || name === "bash") && !segments.includes("windowsapps");
 }
 function shellPathExists(path) {
     try {

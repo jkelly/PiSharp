@@ -334,7 +334,7 @@ internal static partial class Program
             using (var body = System.Text.Json.JsonDocument.Parse(endpoint.Snapshot()[^1].Body!))
                 Check(body.RootElement.ToString().Contains("1000", StringComparison.Ordinal), "summary cap sent: " + body.RootElement);
             // A provider without auth ends the stream with an error message instead of throwing.
-            var anthropic = models.GetModel("anthropic", "claude-sonnet-4-5")!;
+            var anthropic = models.GetModel("anthropic", "claude-opus-4-5")!;
             answer = await models.CompleteSimpleAsync(anthropic, messages, null, CancellationToken.None);
             Equal(StopReason.Error, answer.StopReason, "anthropic without auth");
             // Thinking levels as pi-ai computes them.

@@ -152,7 +152,7 @@ internal static partial class Program
         var provider = new LiveEndpoint(seen => seen.Url == MessagesUrl ? AnthropicStream() : throw new InvalidOperationException("Unexpected URL " + seen.Url));
         var runtime = new LiveSessionRuntime(Env(("ANTHROPIC_API_KEY", "env-key")), () => provider, authPath,
             () => new HttpMessageInvoker(tokens, disposeHandler: false), time);
-        await using var rpc = new LiveRpc(LiveArgs(root, "anthropic", "claude-sonnet-4-5"), runtime);
+        await using var rpc = new LiveRpc(LiveArgs(root, "anthropic", "claude-opus-4-5"), runtime);
         await rpc.Prompt("first", "first");
         time.Now = expires - 300_000; // Within the five-minute window: the next request refreshes first.
         await rpc.Prompt("second", "second");
@@ -188,7 +188,7 @@ internal static partial class Program
         {
             var provider = new LiveEndpoint(respond ?? (seen => seen.Url == MessagesUrl ? AnthropicStream() : throw new InvalidOperationException("Unexpected URL " + seen.Url)));
             var tokens = new TokenEndpoint();
-            await using var rpc = new LiveRpc(LiveArgs(root, "anthropic", "claude-sonnet-4-5"), new(environment, () => provider, authPath,
+            await using var rpc = new LiveRpc(LiveArgs(root, "anthropic", "claude-opus-4-5"), new(environment, () => provider, authPath,
                 () => new HttpMessageInvoker(tokens, disposeHandler: false)));
             await RunPrompts(rpc, [.. Enumerable.Range(1, prompts).Select(index => "prompt" + index)]);
             Check(tokens.Bodies.Count == 0, "no OAuth refresh");
@@ -227,20 +227,20 @@ internal static partial class Program
 
         // Nothing stored or configured: the session is refused before any request.
         var none = new LiveEndpoint(_ => throw new InvalidOperationException("No request expected."));
-        await using var refused = new LiveRpc(LiveArgs(root, "anthropic", "claude-sonnet-4-5"), new(Env(), () => none, Path.Combine(root, "absent", "auth.json")));
+        await using var refused = new LiveRpc(LiveArgs(root, "anthropic", "claude-opus-4-5"), new(Env(), () => none, Path.Combine(root, "absent", "auth.json")));
         Equal(2, await refused.Finish(), "missing credential exit");
         Check(refused.Error.ToString().Contains("\"MissingLiveApiKey\"", StringComparison.Ordinal), "missing credential code: " + refused.Error);
         Check(none.Snapshot().Length == 0 && !Directory.Exists(Path.Combine(root, "absent")), "no request and no auth.json directory");
         // auth-storage.ts read: a stored `!command` key runs through the shell and its trimmed stdout is the key (owner decision 0004).
         await File.WriteAllTextAsync(authPath, "{\"anthropic\":{\"type\":\"api_key\",\"key\":\"!echo stored-command-key\"}}");
         var commandEndpoint = new LiveEndpoint(seen => seen.Url == MessagesUrl ? AnthropicStream() : throw new InvalidOperationException("Unexpected URL " + seen.Url));
-        await using (var command = new LiveRpc(LiveArgs(root, "anthropic", "claude-sonnet-4-5"), new(Env(("ANTHROPIC_API_KEY", "env-key")), () => commandEndpoint, authPath)))
+        await using (var command = new LiveRpc(LiveArgs(root, "anthropic", "claude-opus-4-5"), new(Env(("ANTHROPIC_API_KEY", "env-key")), () => commandEndpoint, authPath)))
             await RunPrompts(command, "command");
         Equal("stored-command-key", commandEndpoint.Snapshot().Single().Headers["x-api-key"], "stored command key");
         // A command that resolves nothing leaves the stored key absent, so anthropicApiKeyAuth falls back to the environment.
         await File.WriteAllTextAsync(authPath, "{\"anthropic\":{\"type\":\"api_key\",\"key\":\"!exit 1\"}}");
         var failedEndpoint = new LiveEndpoint(seen => seen.Url == MessagesUrl ? AnthropicStream() : throw new InvalidOperationException("Unexpected URL " + seen.Url));
-        await using (var failed = new LiveRpc(LiveArgs(root, "anthropic", "claude-sonnet-4-5"), new(Env(("ANTHROPIC_API_KEY", "env-key")), () => failedEndpoint, authPath)))
+        await using (var failed = new LiveRpc(LiveArgs(root, "anthropic", "claude-opus-4-5"), new(Env(("ANTHROPIC_API_KEY", "env-key")), () => failedEndpoint, authPath)))
             await RunPrompts(failed, "failed command");
         Equal("env-key", failedEndpoint.Snapshot().Single().Headers["x-api-key"], "failed command falls back to the environment");
     });

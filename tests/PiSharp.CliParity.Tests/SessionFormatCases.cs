@@ -41,7 +41,10 @@ internal static partial class Program
         foreach (var (relative, text) in scenario["files"]!.AsObject()) sandbox.Write(Path.Combine(sandbox.Cwd, relative), text!.GetValue<string>());
         // The capture pointed the providers at the fake server through models.json base URLs ({base}); the injected handler answers
         // every address here, and the request paths the overrides produce are compared with Pi's.
-        sandbox.Write(Path.Combine(sandbox.AgentDir, "models.json"), scenario["models"]!.ToJsonString().Replace("{base}", "http://127.0.0.1:9", StringComparison.Ordinal));
+        var models = JsonNode.Parse(scenario["models"]!.ToJsonString().Replace("{base}", "http://127.0.0.1:9", StringComparison.Ordinal))!.AsObject();
+        if (models["providers"] is JsonObject providers && providers["anthropic"] is JsonObject anthropic && !anthropic.ContainsKey("models"))
+            anthropic["models"] = JsonNode.Parse("""[{"id":"claude-sonnet-4-5","name":"Claude Sonnet 4.5 (latest)","api":"anthropic-messages","reasoning":true,"input":["text","image"],"cost":{"input":3,"output":15,"cacheRead":0.3,"cacheWrite":3.75},"contextWindow":200000,"maxTokens":64000,"compat":{"supportsStrictTools":true}}]""");
+        sandbox.Write(Path.Combine(sandbox.AgentDir, "models.json"), models.ToJsonString());
         if (scenario["settings"] is JsonObject settings) sandbox.Write(Path.Combine(sandbox.AgentDir, "settings.json"), settings.ToJsonString());
         sandbox.Vars["OPENAI_API_KEY"] = "sk-test-key";
         foreach (var (variable, value) in scenario["env"]?.AsObject() ?? []) sandbox.Vars[variable] = value!.GetValue<string>();

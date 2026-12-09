@@ -352,7 +352,7 @@ internal static partial class Program
             var user = "user" + Planted("x");
             ChordObject Metadata(string account) => ChatMetadata(account, tier, op).SetItem("user_id", user);
             var openaiModel = ModelOf(host.Catalog, "openai", "openai-responses", "gpt-4.1");
-            var anthropicModel = ModelOf(host.Catalog, "anthropic", "anthropic-messages", "claude-sonnet-4-5");
+            var anthropicModel = ModelOf(host.Catalog, "anthropic", "anthropic-messages", "claude-opus-4-5");
             var headers = new Dictionary<string, string> { ["x-pisharp-account"] = openai };
             var sent = new[]
             {
@@ -506,7 +506,7 @@ internal static partial class Program
             var b = await host.AddKeyAsync("anthropic", anthropicKey);
             host.Provider.Answer = request => request.Url.Host == "api.anthropic.com" ? FakeOAuth.Json(401, new JsonObject
                 { ["type"] = "error", ["error"] = new JsonObject { ["type"] = "authentication_error", ["message"] = "invalid x-api-key" } }) : null;
-            (_, error) = await host.SendAsync("anthropic", ModelOf(host.Catalog, "anthropic", "anthropic-messages", "claude-sonnet-4-5"), b, "anthropic-401");
+            (_, error) = await host.SendAsync("anthropic", ModelOf(host.Catalog, "anthropic", "anthropic-messages", "claude-opus-4-5"), b, "anthropic-401");
             Equal(AccountRouteErrors.Expired, AccountRouteErrors.Reason(error), "Anthropic's 401 is expired too: " + error);
             Equal(AccountStatus.Expired, host.Accounts.Get(b)!.Status, "and marks that account expired");
             Equal(AccountStatus.Connected, host.Accounts.Get(a)!.Status, "and no other");
@@ -544,7 +544,7 @@ internal static partial class Program
                 "the OpenAI key is sent as typed");
             var anthropicKey = "$HOME!" + Planted("sk-ant-");
             var b = await host.AddKeyAsync("anthropic", anthropicKey);
-            (_, error) = await host.SendAsync("anthropic", ModelOf(host.Catalog, "anthropic", "anthropic-messages", "claude-sonnet-4-5"), b, "literal-anthropic");
+            (_, error) = await host.SendAsync("anthropic", ModelOf(host.Catalog, "anthropic", "anthropic-messages", "claude-opus-4-5"), b, "literal-anthropic");
             Equal(null, error, "the Anthropic key answers");
             Equal(anthropicKey, host.Provider.Requests.Single(request => request.Body!.Contains("literal-anthropic", StringComparison.Ordinal)).Header("x-api-key"),
                 "the Anthropic key is sent as typed");

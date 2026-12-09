@@ -1,11 +1,11 @@
-// Pi fb0fe823539f6d04850f6e34748c01f01f212e1f (MIT): packages/coding-agent/src/core/compaction/branch-summarization.ts.
+// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/coding-agent/src/core/compaction/branch-summarization.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 import { contentText, normalizeContext } from "../../../pi-ai.mjs";
 import { convertToLlm, createBranchSummaryMessage, createCompactionSummaryMessage, createCustomMessage } from "../messages.mjs";
 import { projectContextEntry } from "../session-manager.mjs";
 import { completeSummarization, estimateTokens, getSummarizationFailure } from "./compaction.mjs";
 import { computeFileLists, createFileOps, extractFileOpsFromMessage, formatFileOperations, SUMMARIZATION_SYSTEM_PROMPT, serializeConversation } from "./utils.mjs";
-export function collectEntriesForBranchSummary(session, oldLeafId, targetId) {
+export function collectEntriesForBranchSummary(session, oldLeafId, newLeafId) {
     if (!oldLeafId) {
         return {
             entries: [],
@@ -13,11 +13,11 @@ export function collectEntriesForBranchSummary(session, oldLeafId, targetId) {
         };
     }
     const oldPath = new Set(session.getBranch(oldLeafId).map((e)=>e.id));
-    const targetPath = session.getBranch(targetId);
+    const newLeafPath = newLeafId === null ? [] : session.getBranch(newLeafId);
     let commonAncestorId = null;
-    for(let i = targetPath.length - 1; i >= 0; i--){
-        if (oldPath.has(targetPath[i].id)) {
-            commonAncestorId = targetPath[i].id;
+    for(let i = newLeafPath.length - 1; i >= 0; i--){
+        if (oldPath.has(newLeafPath[i].id)) {
+            commonAncestorId = newLeafPath[i].id;
             break;
         }
     }

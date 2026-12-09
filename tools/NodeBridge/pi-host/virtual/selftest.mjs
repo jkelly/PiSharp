@@ -651,7 +651,7 @@ await test("pi-coding-agent: defineTool, guards, truncation, frontmatter, config
 	assert.equal(fm.body, "Body text");
 	assert.equal(ca.stripFrontmatter("---\na: 1\n---\nrest"), "rest");
 	assert.equal(ca.CONFIG_DIR_NAME, ".pi");
-	assert.equal(ca.VERSION, "1.7.0");
+	assert.equal(ca.VERSION, "1.8.0");
 	const previous = process.env.PI_CODING_AGENT_DIR;
 	process.env.PI_CODING_AGENT_DIR = path.join(here, "agent-dir-test");
 	assert.equal(ca.getAgentDir(), path.join(here, "agent-dir-test"));
@@ -728,11 +728,11 @@ await test("(1.2.0) tui fake cursor: Input draws it with renderFakeCursor and th
 	input.focused = true;
 	input.setValue("ab");
 	const [line] = input.render(WIDTH);
-	assert.ok(line.includes(`${tui.CURSOR_MARKER}${tui.renderFakeCursor("a")}`), JSON.stringify(line));
+	assert.ok(line.includes(`${tui.CURSOR_MARKER}${tui.renderFakeCursor(" ")}`), JSON.stringify(line));
 	const resolve = tui.TuiMainScreen.prototype.resolveFakeCursors;
 	// Without the hardware cursor the fake cursor is drawn reversed; with it, the focused fake cursor disappears.
 	assert.deepEqual(resolve.call({ showHardwareCursor: false }, [line, "plain"]), [line.replace("_pi:fc", "[7m").replace("_pi:/fc", "[27m"), "plain"]);
-	assert.equal(resolve.call({ showHardwareCursor: true }, [line])[0], line.replace("_pi:fca_pi:/fc", "a"));
+	assert.equal(resolve.call({ showHardwareCursor: true }, [line])[0], line.replace("_pi:fc _pi:/fc", " "));
 });
 
 await test("(1.2.0) ai retry: 'provider returned an error' is retryable", () => {

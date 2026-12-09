@@ -8,7 +8,7 @@ using PiSharp.Durable.Env.Local;
 // fails the configured call of one operation before it runs, after it ran ("after": the effect happened but the call reports failure),
 // or after writing only the first half of the bytes ("short": a torn append or write). Upstream subclasses NodeExecutionEnv; this
 // decorator wraps any IFileSystem.
-internal enum FailureOperation { Append, Flush, Write, Rename, Remove }
+internal enum FailureOperation { Append, Flush, FlushDir, Write, Rename, Remove }
 
 internal enum FailureMode { Before, After, Short }
 
@@ -76,6 +76,17 @@ internal sealed class InstrumentedFileSystem(IFileSystem inner) : IFileSystem
             if (!flushed.IsOk) return flushed;
         }
         return Injected("flush failure", path);
+    }
+
+    public async Task<Result<Unit, FileError>> FlushDirAsync(string path, DurableContext context)
+    {
+        if (Observe(FailureOperation.FlushDir, "flushDir:" + Path.GetFileName(path)) is not { } injected) return await inner.FlushDirAsync(path, context);
+        if (injected.Mode == FailureMode.After)
+        {
+            var flushed = await inner.FlushDirAsync(path, context);
+            if (!flushed.IsOk) return flushed;
+        }
+        return Injected("flushDir failure", path);
     }
 
     public async Task<Result<Unit, FileError>> WriteFileAsync(string path, ReadOnlyMemory<byte> content, DurableContext context)

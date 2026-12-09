@@ -33,7 +33,7 @@ internal static partial class Program
     private static string Frame(string type, object value) => "event: " + type + "\ndata: " + JsonSerializer.Serialize(value) + "\n\n";
     private static HttpResponseMessage Stream(object block, string? delta, string stop, string responseId = "authored")
     {
-        var start = Frame("message_start", new { type = "message_start", message = new { id = responseId, role = "assistant", model = "claude-sonnet-4-5",
+        var start = Frame("message_start", new { type = "message_start", message = new { id = responseId, role = "assistant", model = "claude-sonnet-4-6",
             content = Array.Empty<object>(), usage = new { input_tokens = 2, output_tokens = 0 } } });
         var body = start + Frame("content_block_start", new { type = "content_block_start", index = 0, content_block = block })
             + (delta is null ? "" : Frame("content_block_delta", new { type = "content_block_delta", index = 0,
@@ -150,7 +150,7 @@ internal static partial class Program
 
     internal static string[] Args(string root, string mode, params string[] extra) =>
         ["session", "rpc", "--session", Path.Combine(root, "session.jsonl"), "--workspace", Path.Combine(root, "project"), "--live", "--provider", "anthropic",
-            "--model", "claude-sonnet-4-5", "--session-mode", mode, .. extra];
+            "--model", "claude-sonnet-4-6", "--session-mode", mode, .. extra];
 
     /// <summary>A temp root with <c>agent/</c> (the agent directory) and <c>project/</c> (the workspace).</summary>
     internal sealed class Fixture(string root)

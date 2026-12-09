@@ -1,9 +1,10 @@
-// Pi fb0fe823539f6d04850f6e34748c01f01f212e1f (MIT): packages/ai/src/utils/overflow.ts.
+// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/ai/src/utils/overflow.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 const OVERFLOW_PATTERNS = [
     /prompt (?:is )?too long/i,
     /prompt exceeds max length/i,
     /(?<![a-z0-9_])request_too_large(?![a-z0-9_])/i,
+    /decoded body exceeds \d+ bytes/i,
     /input is too long for requested model/i,
     /exceeds the context window/i,
     /exceeds (?:the )?(?:model'?s )?maximum context length(?: of [\d,]+ tokens?|\s*\([\d,]+\))/i,

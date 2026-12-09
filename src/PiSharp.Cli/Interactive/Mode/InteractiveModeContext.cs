@@ -5,7 +5,7 @@ using PiSharp.Tui.Pi;
 
 namespace PiSharp.Cli.Interactive.Mode;
 
-internal sealed record CrashNoticeInfo(string When, string Message);
+internal sealed record CrashNoticeInfo(string When, string Message, string? Kind = null);
 internal sealed record InstallChange(string Kind, string? Version);
 internal sealed record ProcessResult(int ExitCode, string Stdout);
 internal sealed record CacheMissNotice(double MissedTokens, double MissedCost, bool ModelChanged, double IdleMs)
@@ -71,6 +71,7 @@ internal sealed record InteractiveModeContext
     public Func<string, PiSharp.Cli.Pi.ProjectTrustStoreEntry?> GetTrustEntry { get; init; } = _ => null;
     public Action<System.Collections.Immutable.ImmutableArray<PiSharp.Cli.Pi.ProjectTrustUpdate>> SaveTrustDecisions { get; init; } = _ => { };
     public Action<bool, int> RequestExitImpl { get; init; } = (_, _) => { };
+    public Action<int> ForceExitImpl { get; init; } = static code => Environment.Exit(code);
     public Action<Action, Action> Suspend { get; init; } = (stop, resume) => { stop(); resume(); };
     public Func<JsonObject, bool> IsRetryableAssistantError { get; init; } = _ => false;
     public Func<Task<bool>> IsAnthropicSubscriptionAuth { get; init; } = () => Task.FromResult(false);
@@ -130,6 +131,7 @@ internal sealed record InteractiveModeContext
 
     public bool RecordCrash(string kind, object? error, string? sessionFile, string cwd) => RecordCrashImpl(kind, error, sessionFile, cwd);
     public void RequestExit(bool fromSignal, int code = 0) => RequestExitImpl(fromSignal, code);
+    public void ForceExit(int code) => ForceExitImpl(code);
 
     public IReadOnlyList<string> ParseChangelog() =>
         ParseChangelogEntries().Select(entry => Changelog.NormalizeChangelogLinks(entry.Content, entry)).ToList();

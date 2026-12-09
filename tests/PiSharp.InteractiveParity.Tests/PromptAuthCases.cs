@@ -43,8 +43,8 @@ internal static class PromptAuthCases
             var outside = pi.Write(Path.Combine(elsewhere, "outside.jsonl"), string.Join("\n",
                 "{\"type\":\"session\",\"version\":3,\"id\":\"01a00000-0000-7000-8000-000000000009\",\"timestamp\":\"2026-10-09T10:00:00.000Z\",\"cwd\":" + cwd + "}",
                 "{\"type\":\"message\",\"id\":\"a3\",\"parentId\":null,\"timestamp\":\"2026-10-09T10:00:00.003Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"outside question\"}],\"timestamp\":1}}",
-                "{\"type\":\"message\",\"id\":\"a4\",\"parentId\":\"a3\",\"timestamp\":\"2026-10-09T10:00:00.004Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"outside answer\"}],\"api\":\"anthropic-messages\",\"provider\":\"anthropic\",\"model\":\"claude-sonnet-4-5\",\"usage\":{\"input\":3,\"output\":2,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":5,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0}},\"stopReason\":\"stop\",\"timestamp\":2}}") + "\n");
-            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular");
+                "{\"type\":\"message\",\"id\":\"a4\",\"parentId\":\"a3\",\"timestamp\":\"2026-10-09T10:00:00.004Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"outside answer\"}],\"api\":\"anthropic-messages\",\"provider\":\"anthropic\",\"model\":\"claude-sonnet-4-6\",\"usage\":{\"input\":3,\"output\":2,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":5,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0}},\"stopReason\":\"stop\",\"timestamp\":2}}") + "\n");
+            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular");
             await pi.WaitFor("escape interrupt");
             var data = await pi.Mode!.Rpc.RequestAsync(new System.Text.Json.Nodes.JsonObject { ["type"] = "switch_session", ["sessionPath"] = outside });
             Check(data?["cancelled"]?.GetValue<bool>() == false, "switched: " + data?.ToJsonString());
@@ -59,9 +59,9 @@ internal static class PromptAuthCases
         yield return ("e2e.models.model-command-refreshes-when-nothing-cached-matches", async () =>
         {
             await using var pi = new InteractiveHarness("model-refresh");
-            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular");
+            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular");
             await pi.WaitFor("escape interrupt");
-            await pi.WaitUntil(text => text.Contains("claude-sonnet-4-5", StringComparison.Ordinal), "footer");
+            await pi.WaitUntil(text => text.Contains("claude-sonnet-4-6", StringComparison.Ordinal), "footer");
             // Another process stores an OpenAI key: the cached available snapshot does not have OpenAI's models yet.
             pi.Write(Path.Combine(pi.AgentDir, "auth.json"), """{"openai":{"type":"api_key","key":"sk-openai-later"}}""");
             pi.Type("/model openai/gpt-4o");
@@ -127,9 +127,9 @@ internal static class PromptAuthCases
             await using var pi = new InteractiveHarness("prompt-no-key");
             pi.Vars.Remove("ANTHROPIC_API_KEY");
             LoginHost(pi);
-            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular");
+            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular");
             await pi.WaitFor("escape interrupt");
-            await pi.WaitUntil(text => text.Contains("claude-sonnet-4-5", StringComparison.Ordinal), "footer shows the selected model");
+            await pi.WaitUntil(text => text.Contains("claude-sonnet-4-6", StringComparison.Ordinal), "footer shows the selected model");
             await pi.Submit("first try");
             await pi.WaitFor("No API key found for anthropic.");
             Equal(0, pi.Requests.Count, "nothing sent");
@@ -155,19 +155,19 @@ internal static class PromptAuthCases
             await pi.WaitFor("No API key found for the selected model.");
             Equal(0, pi.Requests.Count, "nothing sent");
             await LoginAnthropicAsync(pi);
-            pi.Type("/model claude-sonnet-4-5");
+            pi.Type("/model claude-sonnet-4-6");
             await Task.Delay(300);
             pi.Type("\r");
             await Task.Delay(300);
             pi.Type("\r");
-            await pi.WaitUntil(text => text.Contains("claude-sonnet-4-5 •", StringComparison.Ordinal), "footer shows the selected model");
+            await pi.WaitUntil(text => text.Contains("claude-sonnet-4-6 •", StringComparison.Ordinal), "footer shows the selected model");
             await pi.Submit("second try");
             await pi.WaitFor("Hello from the fake model.");
             Equal(1, pi.Requests.Count, "one request after /login and /model");
-            Contains(pi.Requests[0], "\"model\":\"claude-sonnet-4-5\"", "the request goes to the selected model");
+            Contains(pi.Requests[0], "\"model\":\"claude-sonnet-4-6\"", "the request goes to the selected model");
             Check(!pi.Requests[0].Contains("first try", StringComparison.Ordinal), "the refused prompt never reached the history");
             var file = pi.SessionFiles().Single();
-            await pi.WaitUntil(_ => InteractiveHarness.ReadShared(file).Contains("\"modelId\":\"claude-sonnet-4-5\"", StringComparison.Ordinal), "model_change recorded");
+            await pi.WaitUntil(_ => InteractiveHarness.ReadShared(file).Contains("\"modelId\":\"claude-sonnet-4-6\"", StringComparison.Ordinal), "model_change recorded");
             Check(!InteractiveHarness.ReadShared(file).Contains("\"modelId\":\"unknown\"", StringComparison.Ordinal), "no model_change for the unknown model");
         });
     }

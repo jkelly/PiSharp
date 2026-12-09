@@ -73,7 +73,7 @@ internal static partial class Program
             var host = new McpSessionHost(agent, Path.Combine(root, "home"), () => [KeyValuePair.Create("PATH", root)])
             { CreateChannel = entry => (actual, token) => ValueTask.FromResult<IMcpAdmittedRequestChannel>(new FakeMcpChannel("search")) };
             var provider = new LiveEndpoint(seen => seen.Url == MessagesUrl ? AnthropicStream() : throw new InvalidOperationException("Unexpected URL " + seen.Url));
-            await using var rpc = new LiveRpc([.. LiveArgs(root, "anthropic", "claude-sonnet-4-5"), "--tools", "read,mcp__docs__search,mcp__docs__missing,missing_tool"],
+            await using var rpc = new LiveRpc([.. LiveArgs(root, "anthropic", "claude-opus-4-5"), "--tools", "read,mcp__docs__search,mcp__docs__missing,missing_tool"],
                 new(Env(("ANTHROPIC_API_KEY", "env-key")), () => provider), host);
             await RunPrompts(rpc, "first");
             Equal("", string.Join("\n", McpDiagnostics(rpc.Error.ToString())), "MCP diagnostics");

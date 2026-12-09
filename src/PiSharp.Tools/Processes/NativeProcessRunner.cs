@@ -391,7 +391,7 @@ public sealed class NativeProcessRunner : ISeparatedProcessRunner
             if (string.IsNullOrEmpty(key) || key.Contains('=') || !Text(key) || !Text(value) || !keys.Add(key))
                 return ProcessDiagnostic.InvalidRequest;
             environmentCharacters += (long)key.Length + value.Length + 2;
-            if (environmentCharacters > 32767) return ProcessDiagnostic.InvalidRequest;
+            if (environmentCharacters > 128 * 1024) return ProcessDiagnostic.InvalidRequest;
         }
         if (!File.Exists(request.Executable)) return ProcessDiagnostic.ExecutableUnavailable;
         if (!Directory.Exists(request.WorkingDirectory)) return ProcessDiagnostic.WorkingDirectoryUnavailable;

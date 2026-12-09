@@ -525,8 +525,23 @@ internal sealed partial class InteractiveMode
         if (tree.Count == 0) { ShowStatus("No entries in session"); return; }
         ShowSelector(done =>
         {
+            static bool MovesLeaf(string id, List<SessionTreeNode> nodes)
+            {
+                foreach (var n in nodes)
+                {
+                    if (S(n.Entry["id"]) == id)
+                    {
+                        var type = SessionEntries.Type(n.Entry);
+                        if (type == "custom_message") return true;
+                        if (type == "message" && S(n.Entry["message"]?["role"]) == "user") return true;
+                        return false;
+                    }
+                    if (MovesLeaf(id, n.Children)) return true;
+                }
+                return false;
+            }
             var selector = new TreeSelectorComponent(tree, realLeafId, ui.Terminal.Rows,
-                entryId => Run(() => NavigateTreeAsync(entryId, done)),
+                entryId => Run(() => NavigateTreeAsync(entryId, done, MovesLeaf(entryId, tree))),
                 () => { done(); ui.RequestRender(); },
                 (entryId, label) => Run(async () =>
                 {
@@ -549,9 +564,9 @@ internal sealed partial class InteractiveMode
         });
     });
 
-    private async Task NavigateTreeAsync(string entryId, Action done)
+    private async Task NavigateTreeAsync(string entryId, Action done, bool movesLeaf = false)
     {
-        if (entryId == state.LeafId)
+        if (entryId == state.LeafId && !movesLeaf)
         {
             done();
             ShowStatus("Already at this point");

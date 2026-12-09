@@ -190,7 +190,7 @@ public static class CodemodeExecutor
 
         var globals = DiscoveryGlobals(callable, samples).ToList();
         if (models && host?.Models is { } runtime)
-            globals.AddRange(ModelGlobals(runtime, toolCallId, calls, gate, Publish,
+            globals.AddRange(ModelGlobals(runtime, toolCallId, host.SessionId, calls, gate, Publish,
                 usage => { lock (gate) modelUsage = CombineUsage(modelUsage, usage); },
                 count => Interlocked.Add(ref generatedImages, count)));
 
@@ -637,7 +637,7 @@ public static class CodemodeExecutor
         }
     }
 
-    private static IEnumerable<CodemodeTool> ModelGlobals(ICodemodeModelRuntime models, string toolCallId, List<NestedCall> calls, object gate,
+    private static IEnumerable<CodemodeTool> ModelGlobals(ICodemodeModelRuntime models, string toolCallId, string? sessionId, List<NestedCall> calls, object gate,
         Func<ValueTask> publish, Action<JsonData> addUsage, Action<int> addGeneratedImages)
     {
         var limiter = new Limiter(MaxConcurrentModelCalls);
@@ -712,7 +712,9 @@ public static class CodemodeExecutor
         yield return new("models.classify", async (arguments, token) => await RunModelCall("models.classify", ModelType.Classifier, Spread(arguments),
             CheckClassifierContext, async (resolved, context) =>
             {
-                var result = await models.ClassifyAsync(resolved, context, token).ConfigureAwait(false);
+                var result = string.IsNullOrEmpty(sessionId)
+                    ? await models.ClassifyAsync(resolved, context, token).ConfigureAwait(false)
+                    : await models.ClassifyAsync(resolved, context, sessionId, token).ConfigureAwait(false);
                 return (ModelOperationJson.WriteClassifierResult(result), result.StopReason, result.ErrorMessage, result.Usage);
             }).ConfigureAwait(false)) { Spread = true };
         yield return new("models.generateImages", async (arguments, token) =>
@@ -721,7 +723,10 @@ public static class CodemodeExecutor
             return await RunModelCall("models.generateImages", ModelType.Image, args,
                 context => (Context: CheckImagesContext(context), Options: CheckImageOptions(At(args, 2))), async (resolved, request) =>
                 {
-                    var result = await models.GenerateImagesAsync(resolved, request.Context, request.Options, token).ConfigureAwait(false);
+                    var effectiveOptions = string.IsNullOrEmpty(sessionId)
+                        ? request.Options
+                        : new CodemodeImageOptions(request.Options?.AspectRatio, request.Options?.Size) { SessionId = sessionId };
+                    var result = await models.GenerateImagesAsync(resolved, request.Context, effectiveOptions, token).ConfigureAwait(false);
                     addGeneratedImages(result.Output.IsDefault ? 0 : result.Output.Count(block => block is ImageContent));
                     return (ModelOperationJson.WriteAssistantImages(result), result.StopReason, result.ErrorMessage, result.Usage);
                 }).ConfigureAwait(false);

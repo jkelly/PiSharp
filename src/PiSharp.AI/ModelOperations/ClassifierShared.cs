@@ -64,7 +64,7 @@ internal static class ClassifierShared
     /// <summary><c>postClassifierRequest</c>: one JSON POST with bearer auth, the payload and response hooks, a fresh
     /// timeout per attempt and provider retries (default 2). <paramref name="noRetryStatuses"/> fail at once.</summary>
     internal static async Task<JsonElement> PostAsync(string label, Uri url, OperationModel model, JsonNode body,
-        ModelRequestOptions? options, CancellationToken signal, IReadOnlyCollection<int>? noRetryStatuses = null)
+        ModelRequestOptions? options, CancellationToken signal, IReadOnlyCollection<int>? noRetryStatuses = null, int? defaultMaxRetries = null)
     {
         if (string.IsNullOrEmpty(options?.ApiKey)) throw new InvalidOperationException($"No API key for provider: {model.Provider}");
         var payload = body;
@@ -82,7 +82,7 @@ internal static class ClassifierShared
             if (!ProviderRequest.IsSuccess(info.Status))
                 throw new ProviderRequestException($"{label} returned {info.Status}", info.Status, info.Headers, responseText);
             return ProviderRequest.ParseJson(label, responseText);
-        }, options.MaxRetries ?? 2, options, noRetryStatuses, signal).ConfigureAwait(false);
+        }, options.MaxRetries ?? defaultMaxRetries ?? 2, options, noRetryStatuses, signal).ConfigureAwait(false);
     }
 
     // tokenCount: a finite positive number as it is (a fraction included), else 0.

@@ -18,7 +18,8 @@ public sealed class McpStreamableHttpTransport : IMcpWireTransport
     private sealed class Cursor { internal string? Id; internal int? Retry; internal bool Answered; }
     private readonly McpHttpBinding binding; private readonly McpAdmittedHttpRequestFactory createOperation; private readonly McpTransportLimits limits;
     private readonly TimeProvider clock; private readonly McpOperationSet operations = new(); private readonly object gate = new();
-    private readonly Lazy<Task> close; private McpWireCallbacks? callbacks; private string? session, protocol; private Task? get;
+    private readonly Lazy<Task> close; private McpWireCallbacks? callbacks; private string? session, protocol; private bool stateless; private Task? get;
+    public bool SendsHeaders => true;
     private readonly List<McpHttpOwnedReadAbort> ownedReadAborts = [];
     public IReadOnlyList<McpHttpOwnedReadAbort> OwnedReadAborts { get { lock (gate) return ownedReadAborts.ToArray(); } }
     public McpStreamableHttpTransport(McpHttpBinding binding, McpAdmittedHttpRequestFactory createOperation, McpTransportLimits? limits = null, TimeProvider? clock = null)
@@ -42,26 +43,67 @@ public sealed class McpStreamableHttpTransport : IMcpWireTransport
         { ArgumentNullException.ThrowIfNull(receiver); lock (gate) { if (callbacks is not null) throw new InvalidOperationException("MCP HTTP already started"); callbacks = receiver; } return Task.CompletedTask; }, token);
     }
     public Task SetProtocolVersionAsync(string version, CancellationToken token)
-    { RejectOwnerReentry(); return operations.RunAsync(_ => { lock (gate) protocol = version; return Task.CompletedTask; }, token); }
-    public Task SendAsync(JsonData message, CancellationToken token)
+    { RejectOwnerReentry(); return operations.RunAsync(_ => { lock (gate) { protocol = version; stateless = version == "2026-07-28"; if (stateless) session = null; } return Task.CompletedTask; }, token); }
+    public Task SendAsync(JsonData message, CancellationToken token) => SendAsync(message, null, token);
+    public Task SendAsync(JsonData message, IReadOnlyDictionary<string, string>? headers, CancellationToken token)
     {
         RejectOwnerReentry();
+        var value = message.Value;
+        var methodName = value.TryGetProperty("method", out var methodProp) && methodProp.ValueKind == JsonValueKind.String ? methodProp.GetString() : null;
+        var isRequest = methodName is not null && value.TryGetProperty("id", out _);
+        bool isStateless; lock (gate) isStateless = stateless;
+        if (isStateless && !isRequest && methodName == "notifications/cancelled")
+        {
+            return operations.RunAsync(_ => { lock (gate) if (callbacks is null) throw new McpRuntimeDisconnectedException("MCP HTTP not started"); return Task.CompletedTask; }, token);
+        }
         var bytes = McpWireJson.Encode(message, limits.MaximumFrameBytes);
+        Dictionary<string, string>? statelessHeaders = null;
+        if (isStateless && isRequest)
+        {
+            statelessHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (headers is not null)
+                foreach (var pair in headers)
+                {
+                    if (string.IsNullOrEmpty(pair.Key) || pair.Value is null || pair.Key.Contains('\r') || pair.Key.Contains('\n') || pair.Value.Contains('\r') || pair.Value.Contains('\n'))
+                        throw new ArgumentException("Invalid supplied MCP HTTP header");
+                    statelessHeaders[pair.Key] = pair.Value;
+                }
+            var paramObj = value.TryGetProperty("params", out var p) ? p : (JsonElement?)null;
+            foreach (var pair in McpHttpHeaders.StandardRequestHeaders(methodName!, paramObj))
+                statelessHeaders[pair.Key] = pair.Value;
+        }
         return operations.RunAsync(async owned =>
         {
             McpWireCallbacks receiver; lock (gate) receiver = callbacks ?? throw new McpRuntimeDisconnectedException("MCP HTTP not started");
             using var request = Request(HttpMethod.Post, "application/json, text/event-stream");
+            if (statelessHeaders is not null)
+                foreach (var pair in statelessHeaders)
+                {
+                    request.Headers.Remove(pair.Key);
+                    if (!request.Headers.TryAddWithoutValidation(pair.Key, pair.Value)) { request.Dispose(); throw new ArgumentException("Unsupported supplied MCP HTTP header"); }
+                }
             request.Content = new ByteArrayContent(bytes); request.Content.Headers.ContentType = new("application/json");
             owned.ThrowIfCancellationRequested();
             var response = await ExchangeAsync(request, owned).ConfigureAwait(false);
             await OwnResponse(response, async lease =>
             {
-                owned.ThrowIfCancellationRequested(); await StatusAsync(response, lease, owned).ConfigureAwait(false); Capture(response);
-                var value = message.Value; var isRequest = value.TryGetProperty("method", out _) && value.TryGetProperty("id", out _);
+                owned.ThrowIfCancellationRequested();
+                if (isStateless && isRequest && (int)response.StatusCode is >= 400 and < 500 && response.StatusCode != HttpStatusCode.Unauthorized)
+                {
+                    var (errorText, _) = await ReadErrorBodyAsync(lease, owned).ConfigureAwait(false);
+                    if (TryParseJsonRpcError(errorText, out var errorElement))
+                    {
+                        var responseMessage = McpWireJson.Json(new { jsonrpc = "2.0", id = value.GetProperty("id"), error = errorElement });
+                        await receiver.Receive(McpWireJson.Validate(responseMessage)).ConfigureAwait(false);
+                        return true;
+                    }
+                    throw new McpHttpStatusException((int)response.StatusCode, false, errorText, false);
+                }
+                await StatusAsync(response, lease, owned).ConfigureAwait(false); Capture(response);
                 if (!isRequest)
                 {
                     // Disposal cancels an ignored body without unnecessary body acquisition.
-                    if (value.TryGetProperty("method", out var method) && method.GetString() == "notifications/initialized" && binding.Profile.OpenGetStream)
+                    if (methodName == "notifications/initialized" && binding.Profile.OpenGetStream)
                         lock (gate) get ??= operations.RunAsync(lifetime => RunGetAsync(receiver, lifetime));
                     return true;
                 }
@@ -103,6 +145,12 @@ public sealed class McpStreamableHttpTransport : IMcpWireTransport
     {
         if (response.IsSuccessStatusCode) return;
         bool expired; lock (gate) expired = response.StatusCode == HttpStatusCode.NotFound && !string.IsNullOrEmpty(session);
+        var (text, truncated) = await ReadErrorBodyAsync(lease, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        throw new McpHttpStatusException((int)response.StatusCode, expired, text, truncated);
+    }
+    private async Task<(string Text, bool Truncated)> ReadErrorBodyAsync(ResponseLease lease, CancellationToken token)
+    {
         var text = ""; var truncated = false;
         try
         {
@@ -124,11 +172,31 @@ public sealed class McpStreamableHttpTransport : IMcpWireTransport
             text = new string(chars, 0, length).TrimStart('\uFEFF');
         }
         catch (Exception) when (!token.IsCancellationRequested) { /* Diagnostics must not replace the HTTP status. */ }
-        token.ThrowIfCancellationRequested();
-        throw new McpHttpStatusException((int)response.StatusCode, expired, text, truncated);
+        return (text, truncated);
+    }
+    private static bool TryParseJsonRpcError(string body, out JsonElement errorElement)
+    {
+        errorElement = default;
+        if (string.IsNullOrWhiteSpace(body)) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("jsonrpc", out var ver) || ver.ValueKind != JsonValueKind.String || ver.GetString() != "2.0" ||
+                !root.TryGetProperty("error", out var err) || err.ValueKind != JsonValueKind.Object ||
+                !err.TryGetProperty("code", out var code) || code.ValueKind != JsonValueKind.Number ||
+                !err.TryGetProperty("message", out var msg) || msg.ValueKind != JsonValueKind.String)
+                return false;
+            errorElement = err.Clone();
+            return true;
+        }
+        catch { return false; }
     }
     private void Capture(HttpResponseMessage response)
     {
+        bool isStateless; lock (gate) isStateless = stateless;
+        if (isStateless) return;
         if (!response.Headers.TryGetValues("mcp-session-id", out var values)) return;
         var id = values.FirstOrDefault(); if (string.IsNullOrEmpty(id)) return;
         if (id.Length > limits.MaximumFrameBytes || id.Any(c => c < 0x21 || c > 0x7e)) throw new McpRuntimeProtocolException("Invalid MCP session header");
@@ -144,7 +212,8 @@ public sealed class McpStreamableHttpTransport : IMcpWireTransport
         Exception? failure = null;
         try { await Sse(body, receiver, cursor, id, token).ConfigureAwait(false); }
         catch (Exception error) when (!token.IsCancellationRequested && Retryable(error)) { failure = error; }
-        for (var attempt = 0; !cursor.Answered && cursor.Id is not null && attempt < binding.Profile.MaximumReconnects; attempt++)
+        bool isStateless; lock (gate) isStateless = stateless;
+        for (var attempt = 0; !isStateless && !cursor.Answered && cursor.Id is not null && attempt < binding.Profile.MaximumReconnects; attempt++)
         {
             await Delay(attempt, cursor, token).ConfigureAwait(false);
             var cleanupFailed = false;

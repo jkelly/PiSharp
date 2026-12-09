@@ -108,7 +108,7 @@ internal static partial class Program
         {
             var database = await SqliteConnectionDatabase.OpenAsync(":memory:");
             var storage = await SqliteStorage.OpenAsync(database);
-            Equal("{\"version\":2}", (await database.GetAsync("SELECT version FROM durable_schema"))?.ToString(), "schema version");
+            Equal($"{{\"version\":{SqliteMigrations.CurrentSchemaVersion}}}", (await database.GetAsync("SELECT version FROM durable_schema"))?.ToString(), "schema version");
             Equal<SqliteRow?>(null, await database.GetAsync("SELECT name FROM sqlite_master WHERE name = 'pi_durable_schema'"), "prefixed schema table");
             await storage.CloseAsync(SqliteContext);
         });

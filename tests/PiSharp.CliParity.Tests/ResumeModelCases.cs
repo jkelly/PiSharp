@@ -23,7 +23,7 @@ internal static partial class Program
             Equal("claude-haiku-4-5", sandbox.Requests[^1].Json.GetProperty("model").GetString(), "the request goes to the restored model");
             Equal(3, sandbox.Requests[^1].Json.GetProperty("messages").GetArrayLength(), "the history is continued");
             // --model wins over the session's model (buildSessionOptions sets options.model).
-            Equal("anthropic/claude-sonnet-4-5", await StateModel(sandbox, "--session", haiku, "--provider", "anthropic", "--model", "claude-sonnet-4-5"), "--model");
+            Equal("anthropic/claude-sonnet-4-6", await StateModel(sandbox, "--session", haiku, "--provider", "anthropic", "--model", "claude-sonnet-4-6"), "--model");
             // A model that no longer exists: findInitialModel's reviewed Anthropic default (F09, upstream 7d073328).
             var gone = SeedSession(sandbox, "gone.jsonl", "anthropic", "claude-gone-9");
             Equal("anthropic/claude-opus-5-5", await StateModel(sandbox, "--session", gone), "unknown model falls back");
@@ -69,24 +69,24 @@ internal static partial class Program
             var haiku = SeedSession(sandbox, "haiku.jsonl", "anthropic", "claude-haiku-4-5");
             // main.ts buildSessionOptions on every runtime creation: --model wins over a usable session model (switch_session) and over
             // the model in use (new_session) — Pi 1.1.0 run with node reports claude-sonnet-4-5 for both.
-            var responses = await RpcSequence(sandbox, ["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-5"],
+            var responses = await RpcSequence(sandbox, ["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-6"],
                 """{"id":"1","type":"switch_session","sessionPath":""" + JsonValue.Create(haiku)!.ToJsonString() + "}",
                 """{"id":"2","type":"get_state"}""",
                 """{"id":"3","type":"set_model","provider":"anthropic","modelId":"claude-opus-4-8"}""",
                 """{"id":"4","type":"new_session"}""",
                 """{"id":"5","type":"get_state"}""");
             Check(responses[0]["success"]!.GetValue<bool>() && responses[3]["success"]!.GetValue<bool>(), "switched and created: " + responses[3].ToJsonString());
-            Equal("claude-sonnet-4-5", responses[1]["data"]!["model"]!["id"]!.GetValue<string>(), "switch_session keeps --model");
-            Equal("claude-sonnet-4-5", responses[4]["data"]!["model"]!["id"]!.GetValue<string>(), "new_session uses --model");
+            Equal("claude-sonnet-4-6", responses[1]["data"]!["model"]!["id"]!.GetValue<string>(), "switch_session keeps --model");
+            Equal("claude-sonnet-4-6", responses[4]["data"]!["model"]!["id"]!.GetValue<string>(), "new_session uses --model");
             // Without --model the usable session model is restored (the case above), and a prompt goes to the --model one here.
             var before = File.ReadAllLines(haiku).Length;
-            var (code, stdout, stderr) = await sandbox.Run("-p", "--session", haiku, "--provider", "anthropic", "--model", "claude-sonnet-4-5", "again");
+            var (code, stdout, stderr) = await sandbox.Run("-p", "--session", haiku, "--provider", "anthropic", "--model", "claude-sonnet-4-6", "again");
             Check(code == 0 && stdout == "ok\n", $"print: {code} {stdout} {stderr}");
-            Equal("claude-sonnet-4-5", sandbox.Requests[^1].Json.GetProperty("model").GetString(), "the request goes to --model");
+            Equal("claude-sonnet-4-6", sandbox.Requests[^1].Json.GetProperty("model").GetString(), "the request goes to --model");
             // _recordSelection records only virtual selections; the response names the physical model.
             Check(!File.ReadLines(haiku).Skip(before).Any(line => line.Contains("\"type\":\"model_change\"", StringComparison.Ordinal)), "no model_change recorded");
             // The next continuation (no --model) restores the model that answered last.
-            Equal("anthropic/claude-sonnet-4-5", await StateModel(sandbox, "--session", haiku), "the response's model is the branch selection");
+            Equal("anthropic/claude-sonnet-4-6", await StateModel(sandbox, "--session", haiku), "the response's model is the branch selection");
         }),
     ];
 

@@ -28,7 +28,7 @@ internal static partial class Program
         {
             var handler = new RecordingHandler(_ => Sse(AnthropicText));
             using var models = Models(new() { ["ANTHROPIC_API_KEY"] = "test-key" }, handler);
-            var model = models.GetModel("anthropic", "claude-sonnet-4-5")!;
+            var model = models.GetModel("anthropic", "claude-opus-4-5")!;
             var answer = await models.CompleteSimpleAsync(model, UserTurn("hi"), new DurableStreamOptions
             { Reasoning = "high", MaxTokens = 8000, ThinkingBudgets = O("""{"high":4321}""") }, CancellationToken.None);
             Equal(StopReason.Stop, answer.StopReason, "native request succeeds");

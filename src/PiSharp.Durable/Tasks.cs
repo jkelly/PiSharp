@@ -66,6 +66,7 @@ public static class Tasks
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(definition.Name);
+        Ids.CheckIdentity(DurableIdentityKind.TaskKind, definition.Name);
         ArgumentNullException.ThrowIfNull(definition.Initial);
         ArgumentNullException.ThrowIfNull(definition.Phases);
         return new(definition);

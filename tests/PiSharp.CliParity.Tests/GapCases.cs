@@ -68,7 +68,7 @@ internal static partial class Program
                 using var stdout = new StringWriter(); using var stderr = new StringWriter();
                 Task? refresh = null;
                 var host = sandbox.Host(stdout, stderr, null, rpcInput: gate, rpcOutput: output) with { StdoutIsTty = false, CatalogRefreshStarted = task => refresh = task };
-                string[] args = ["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-5", .. offline ? ["--offline"] : Array.Empty<string>()];
+                string[] args = ["--mode", "rpc", "--provider", "anthropic", "--model", "claude-haiku-4-5", .. offline ? ["--offline"] : Array.Empty<string>()];
                 Equal(0, await PiCommand.RunAsync(args, host, CancellationToken.None), "exit; " + stderr);
                 if (offline) { Equal(null, refresh, "no refresh offline"); Equal(0, sandbox.CatalogRequests.Count, "no catalog request offline"); continue; }
                 Check(refresh is not null, "the refresh starts with RPC mode");
@@ -111,14 +111,14 @@ internal static partial class Program
             // Through the entry: an invalid setting stops startup; a stalled provider stream fails after the configured timeout.
             using var sandbox = new Sandbox("idle-timeout");
             sandbox.Write(Path.Combine(sandbox.AgentDir, "settings.json"), """{"httpIdleTimeoutMs":"soon"}""");
-            var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi");
+            var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "hi");
             Check(code == 1 && stderr.Contains("Error: Invalid httpIdleTimeoutMs setting: soon", StringComparison.Ordinal), "invalid setting: " + code + " " + stderr);
             Equal(0, sandbox.Requests.Count, "nothing sent");
             sandbox.Write(Path.Combine(sandbox.AgentDir, "settings.json"), """{"httpIdleTimeoutMs":300,"retry":{"enabled":false}}""");
             sandbox.Respond = (_, _) => new(HttpStatusCode.OK) { Content = new StreamContent(new StallingStream(Encoding.UTF8.GetBytes(
-                Frame("message_start", new { type = "message_start", message = new { id = "msg_1", role = "assistant", model = "claude-sonnet-4-5", content = Array.Empty<object>(), usage = new { input_tokens = 3, output_tokens = 0 } } })))) };
+                Frame("message_start", new { type = "message_start", message = new { id = "msg_1", role = "assistant", model = "claude-haiku-4-5", content = Array.Empty<object>(), usage = new { input_tokens = 3, output_tokens = 0 } } })))) };
             var started = DateTime.UtcNow;
-            (code, var stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi");
+            (code, var stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "hi");
             // The provider stream reports the interrupted body in its own words; without the idle timeout this request would hang.
             Check(code == 1 && stderr.Length > 0, $"stalled stream fails: {code} {stdout} {stderr}");
             Check(DateTime.UtcNow - started < TimeSpan.FromSeconds(30), "fails after the idle timeout");
@@ -176,7 +176,7 @@ internal static partial class Program
                 sandbox.Vars["PI_TELEMETRY"] = value;
                 sandbox.Write(Path.Combine(sandbox.AgentDir, "settings.json"), """{"enableInstallTelemetry":true}""");
                 sandbox.Write(Path.Combine(sandbox.Cwd, ".pi", "settings.json"), """{"enableInstallTelemetry":false}""");
-                var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi");
+                var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "hi");
                 Check(code == 0 && stdout == "ok\n" && stderr == "", $"PI_TELEMETRY={value}: {code} {stdout} {stderr}");
                 Check(sandbox.Requests.All(request => request.Url.StartsWith("https://api.anthropic.com/", StringComparison.Ordinal)), "only the provider is contacted");
             }

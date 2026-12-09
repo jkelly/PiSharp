@@ -160,7 +160,7 @@ internal static partial class Program
         yield return ("sync152.catalog.azure-all-tiered-counterparts", Sync(() =>
         {
             var registry = ModelRegistry.Create(new());
-            var tiered = BuiltinModelCatalog.Get("openai").Models.Where(m => m.DeclaredApi == "openai-responses" && m.Cost.Value.TryGetProperty("tiers", out _)).ToArray();
+            var tiered = CurrentModelCatalog.Get("openai")!.Models.Where(m => m.DeclaredApi == "openai-responses" && m.Cost.Value.TryGetProperty("tiers", out _)).ToArray();
             var count = 0;
             foreach (var openai in tiered)
             {
@@ -169,7 +169,7 @@ internal static partial class Program
                 Check(JsonNode.DeepEquals(JsonNode.Parse(openai.Cost.ToString()), azure.CloneJson()["cost"]), openai.Id + " retains complete OpenAI price table");
                 count++;
             }
-            Equal(13, count, "all tiered Azure counterparts, including Daybreak alias");
+            Equal(20, count, "all tiered Azure counterparts, including Daybreak alias");
             var oldDeepSeek = BuiltinModelCatalog.Get("azure").Models.Single(m => m.Id == "deepseek-v4-pro");
             Check(JsonNode.DeepEquals(JsonNode.Parse(oldDeepSeek.Cost.ToString()), registry.Find("azure", oldDeepSeek.Id)!.CloneJson()["cost"]), "Azure-specific DeepSeek rates retained");
         }));

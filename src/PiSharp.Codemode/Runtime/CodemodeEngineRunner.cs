@@ -172,7 +172,7 @@ internal sealed class CodemodeEngineRunner(CodemodeStartMessage start, Action<Co
             if (clock is not null) post(new CodemodeStartedMessage(Fingerprint(start)));
             JsValue function;
             // The prefix shares the first line with the script so reported line numbers match the script as written.
-            try { function = engine.Evaluate("(async (tools, console) => {" + start.Code + "\n})", "codemode.js"); }
+            try { function = engine.Evaluate("(async () => {" + start.Code + "\n})", "codemode.js"); }
             catch (JavaScriptException error) { post(new CodemodeDoneMessage(false, null, null, DescribeException(error))); return; }
             post(new CodemodeReadyMessage());
             if (interruptBudget is not null) interruptBudget.Armed = true;

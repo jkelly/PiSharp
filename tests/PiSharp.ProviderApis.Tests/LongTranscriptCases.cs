@@ -100,7 +100,7 @@ internal static partial class Program
             ("openai-completions", completions, LongModel(completions, "openai-completions")),
             ("azure-openai-responses", "azure", "gpt-5.4"), ("azure-openai-completions", "azure", "deepseek-v4-pro"),
             ("google-generative-ai", "google", LongModel("google", "google-generative-ai")),
-            ("google-vertex", "google-vertex", "gemini-2.5-flash"),
+            ("google-vertex", "google-vertex", "gemini-3.5-flash"),
             ("mistral-conversations", "mistral", LongModel("mistral", "mistral-conversations")),
             ("pi-messages", "radius", LongModel("radius", "pi-messages")),
             ("bedrock-converse-stream", "amazon-bedrock", "amazon.nova-lite-v1:0"),

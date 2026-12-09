@@ -189,12 +189,19 @@ internal static class SessionTreeNavigationTests
 
     private static async Task CurrentLeaf()
     {
-        await using var f = await Fixture.Open(selected: "left-user");
+        // In Pi 1.8.0 a user or custom message at the current leaf moves to its parent with editorText; a non-user leaf short-circuits before veto.
+        await using (var user = await Fixture.Open(selected: "left-user"))
+        {
+            var moved = await Select(user, "left-user");
+            Check(!moved.NoOp && !moved.Cancelled, "Current user leaf stayed no-op instead of moving to parent.");
+            Equal("left-system", moved.LeafId); Equal("leftdraft", moved.EditorText);
+        }
+        await using var f = await Fixture.Open(selected: "left-system");
         var before = f.Session.Snapshot; var view = f.Owner.CaptureTree(f.Owner.Current); var calls = 0;
-        var result = await f.Owner.NavigateTreeAsync(view.Attachment, new("left-user", view.Revision), beforeTree: (_, _) =>
+        var result = await f.Owner.NavigateTreeAsync(view.Attachment, new("left-system", view.Revision), beforeTree: (_, _) =>
         { calls++; return ValueTask.FromResult(false); });
-        Check(result.NoOp && !result.Cancelled && result.EditorText is null, "Current user leaf was resolved to parent or editor text.");
-        Equal(0, calls); Equal("left-user", result.LeafId);
+        Check(result.NoOp && !result.Cancelled && result.EditorText is null, "Non-user current leaf was not treated as no-op.");
+        Equal(0, calls); Equal("left-system", result.LeafId);
         Check(ReferenceEquals(before.Context, f.Session.Snapshot.Context) && ReferenceEquals(before.Log, f.Session.Snapshot.Log), "No-op changed state.");
         SameMessages(before.Agent.Messages, result.Agent.Messages);
     }

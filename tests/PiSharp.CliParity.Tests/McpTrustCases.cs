@@ -43,7 +43,7 @@ internal static partial class Program
                         CreateChannel = entry => (actual, token) => { lock (connected) connected.Add(entry.Name); return ValueTask.FromResult<IMcpAdmittedRequestChannel>(new FakeMcpChannel("lookup")); }
                     }
                 };
-                var code = await PiCommand.RunAsync(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi"], host, CancellationToken.None);
+                var code = await PiCommand.RunAsync(["-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "hi"], host, CancellationToken.None);
                 Equal(0, code, "exit; " + stderr);
                 var tools = sandbox.Requests[0].Json.TryGetProperty("tools", out var declared)
                     ? declared.EnumerateArray().Select(tool => tool.GetProperty("name").GetString()!).ToArray() : [];

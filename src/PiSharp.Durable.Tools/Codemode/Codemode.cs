@@ -177,6 +177,8 @@ internal sealed class DurableCodemodeCall
     private const int ArgsPreviewChars = 200;
     private const int ErrorPreviewChars = 500;
     private const int DefaultSearchLimit = 8;
+    private const int MaxTruncationExamples = 5;
+    private const int MaxTruncationMessageChars = 2048;
     /// <summary>Globals for finding tools, answered from the start data, so a replay sees what the first run saw.</summary>
     private static readonly ImmutableArray<string> DiscoveryGlobals = ["searchTools", "describeTool", "describeNamespace"];
 
@@ -260,6 +262,8 @@ internal sealed class DurableCodemodeCall
     private int generatedImages;
     /// <summary>The script's tool calls for <c>details</c>, by VM call ID.</summary>
     private readonly Dictionary<long, Row> rows = [];
+    private readonly List<(long Id, string Message)> truncations = [];
+    private int truncatedCalls;
     /// <summary>Completes once the VM's fingerprint is checked or recorded; nothing is delivered or admitted before.</summary>
     private readonly TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -576,9 +580,22 @@ internal sealed class DurableCodemodeCall
     private async Task<ToolExecutionResult> Complete(CodemodeResult result)
     {
         var calls = SortedRows();
+        var diagnostics = truncations.Select(entry => new ToolDiagnostic(ToolDiagnosticSeverity.Warn, entry.Message, "nested_output_truncated")).ToList();
+        var omitted = truncatedCalls - diagnostics.Count;
+        if (omitted > 0)
+        {
+            diagnostics.Add(new ToolDiagnostic(ToolDiagnosticSeverity.Warn,
+                $"Additional nested calls with truncated output: {omitted}.", "nested_output_truncated"));
+        }
         var formatted = await CodemodeOutput.FormatResult(result, generatedImages, Now() - start.StartedAt, start.MaxOutputTokens,
             [.. calls.Select(row => (row.Name, row.Status == "running" ? "cancelled" : row.Status))], DurableCodemode.OutputLimits, OutputFiles());
-        var tool = new ToolExecutionResult { Output = formatted.Content, IsError = !result.Ok, Details = DetailsJson(formatted.FullOutputPath) };
+        var tool = new ToolExecutionResult
+        {
+            Output = formatted.Content,
+            IsError = !result.Ok,
+            Diagnostics = diagnostics.Count > 0 ? [.. diagnostics] : null,
+            Details = DetailsJson(formatted.FullOutputPath),
+        };
         var writes = result.Ok ? result.StoreWrites : null;
         return await api.CommitAsync(async tx =>
         {
@@ -953,6 +970,7 @@ internal sealed class DurableCodemodeCall
         }
         if (call.Name == CodemodeModels.GenerateImagesTool) generatedImages += CountImages(result.StructuredOutput);
         var structured = start.Tools.FirstOrDefault(tool => tool.Name == call.Name)?.Structured == true;
+        if (!structured && !result.Diagnostics.IsDefaultOrEmpty && !Stopped) NoteTruncation(call, result.Diagnostics);
         var outcome = OutcomeOf(call.Name, structured, result);
         FinishRow(call.Id, outcome, result);
         return outcome;
@@ -1003,6 +1021,23 @@ internal sealed class DurableCodemodeCall
         var errors = result.Diagnostics.Where(diagnostic => diagnostic.Severity == ToolDiagnosticSeverity.Error).Select(diagnostic => diagnostic.Message);
         var error = !outcome.Ok ? outcome.Message! : string.Join("\n", errors);
         if (result.IsError && error.Length != 0) row.Error = JsString.Cut(error, ErrorPreviewChars);
+    }
+
+    private void NoteTruncation(CodemodeHostCall call, ImmutableArray<ToolDiagnostic> diagnostics)
+    {
+        var truncated = diagnostics.FirstOrDefault(note => note.Code == "truncated");
+        if (truncated is null) return;
+        truncatedCalls++;
+        if (truncations.Count == MaxTruncationExamples)
+        {
+            if (call.Id > truncations[^1].Id) return;
+            truncations.RemoveAt(truncations.Count - 1);
+        }
+        var spill = diagnostics.FirstOrDefault(note => note.Code == "full_output");
+        var message = JsString.Cut($"tools.{CodemodeIdentifier.ToIdentifier(call.Name)}: {truncated.Message}", MaxTruncationMessageChars);
+        if (spill is not null) message += $"\n{JsString.Cut(spill.Message, MaxTruncationMessageChars)}";
+        truncations.Add((call.Id, message));
+        truncations.Sort((a, b) => a.Id.CompareTo(b.Id));
     }
 
     private List<Row> SortedRows() => [.. rows.Values.OrderBy(row => row.Id)];

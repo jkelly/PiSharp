@@ -65,7 +65,8 @@ internal sealed class CodecImageProcessor(IImageCodec codec) : IImageProcessor
             // Decoded even when it is returned as it is: a damaged file is an error, not an image the provider rejects.
             if (codec.ProbeDimensions(bytes, mimeType) is not { } dimensions) return null;
             var (width, height) = dimensions;
-            if (inline && orientation == 1 && width <= limits.MaxWidth && height <= limits.MaxHeight &&
+            if (inline && ImageDetection.DetectSupportedImageMimeType(bytes) == mimeType &&
+                orientation == 1 && width <= limits.MaxWidth && height <= limits.MaxHeight &&
                 ImageFormats.Base64Length(bytes.Length) <= limits.MaxBytes)
                 return new PreparedImage(ImageFormats.ToBase64(bytes), mimeType);
             // The dimensions are the upright image's: the codec turns it upright before resampling.

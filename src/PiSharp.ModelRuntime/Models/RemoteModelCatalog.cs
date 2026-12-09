@@ -317,10 +317,20 @@ internal sealed class PersonalizedCatalogOverlay(string providerId, Func<HttpCli
 
     public List<RegistryModel> Apply(IReadOnlyList<RegistryModel> baseline) => personalModels.Length > 0 ? [.. personalModels] : [.. baseline];
 
+    internal static List<RegistryModel> MigrateOpenRouterChatImageApi(IReadOnlyList<RegistryModel> models)
+    {
+        if (!models.Any(model => model.Api == "openrouter-images") || models.Any(model => model.Api == "openrouter-chat-images"))
+            return [.. models];
+        return [.. models.Select(model => model.Api == "openrouter-images"
+            ? model.With(json => json["api"] = "openrouter-chat-images")
+            : model)];
+    }
+
     public async Task RefreshAsync(RemoteRefreshContext context)
     {
         var token = context.CancellationToken;
-        var restored = context.Stored is null ? [] : RemoteCatalogOverlay.ParseStored(context.Stored).Where(model => model.Provider == providerId).ToArray();
+        var restored = context.Stored is null ? []
+            : MigrateOpenRouterChatImageApi(RemoteCatalogOverlay.ParseStored(context.Stored).Where(model => model.Provider == providerId).ToArray()).ToArray();
         if (!await context.Publish(new(Update: () => personalModels = restored)).ConfigureAwait(false)) return;
         if (!context.AllowNetwork || token.IsCancellationRequested) return;
         using var response = await RemoteCatalogOverlay.RequestCatalogAsync(providerId, catalogBaseUrl, createClient, null, token).ConfigureAwait(false);
@@ -330,7 +340,7 @@ internal sealed class PersonalizedCatalogOverlay(string providerId, Func<HttpCli
         {
             if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Model catalog request failed for {providerId}: {(int)response.StatusCode}");
             var catalog = await RemoteCatalogOverlay.ReadCatalogAsync(providerId, response, token).ConfigureAwait(false);
-            if (RemoteCatalogOverlay.IsNewer(catalog.LastModified, localGeneratedAt)) remote = catalog.Models;
+            if (RemoteCatalogOverlay.IsNewer(catalog.LastModified, localGeneratedAt)) remote = MigrateOpenRouterChatImageApi(catalog.Models);
         }
         var personalized = (await personalize(RemoteCatalogOverlay.Merge(builtinModels(), remote), context).ConfigureAwait(false)).ToArray();
         if (token.IsCancellationRequested) return;

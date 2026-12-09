@@ -84,22 +84,22 @@ public sealed class BashTool : IToolArgumentSchemaAdapter
             _options.ExposeSessionEnvironment ? _options.SessionEnvironment?.Invoke() : null);
         var context = new BashSpawnContext(Resolve(input.Command), _options.WorkingDirectory, environment);
         if (_options.SpawnHook is { } hook) context = hook(context) ?? throw Invalid();
+        var effectiveEnv = _options.CommandTransport == ShellCommandTransport.Env
+            ? context.Environment.SetItem(ShellDiscovery.CommandEnvironmentVariable, context.Command)
+            : context.Environment;
         // Source spawn(shell, [...args, command], { cwd, env }): Node rejects a NUL byte in the file, an argument, the cwd or the
-        // environment before spawning, on every platform (posix_spawn would otherwise cut the string and run something else). With
-        // commandTransport "stdin" the command is not a spawn argument.
-        // With no shell found, getShellConfig's error (after resolveTimeoutMs) comes before spawn's: the action cannot carry the NUL, so
-        // the command fails here with the error exec would give.
+        // environment before spawning, on every platform. With commandTransport "stdin" the command is not a spawn string.
         if (NodeArgumentErrors.SpawnNullBytes(_options.Executable, Shell.CommandArguments(context.Command), context.WorkingDirectory,
-            context.Environment) is { } spawnError)
+            effectiveEnv) is { } spawnError)
             throw new ToolSourceErrorException(_options.UnavailableShellError is { } shellError ? TimeoutError(input.Timeout) ?? shellError : spawnError);
         if (!Text(context.Command, allowNul: StdinTransport) || context.Command.Length > _options.MaximumCommandCharacters + (_options.CommandPrefix?.Length + 1 ?? 0) &&
-            _options.SpawnHook is null || !Absolute(context.WorkingDirectory) || !EnvironmentValid(context.Environment)) throw Invalid();
+            _options.SpawnHook is null || !Absolute(context.WorkingDirectory) || !EnvironmentValid(effectiveEnv)) throw Invalid();
         var arguments = new Dictionary<string, object?> { ["command"] = input.Command, ["outputPath"] = outputPath };
         if (input.TimeoutToken is { } timeout) arguments["timeout"] = timeout;
         if (_options.CommandTransport == ShellCommandTransport.Stdin) arguments["standardInput"] = context.Command;
         var action = new PreparedToolAction(Name, Name, PreparedToolActionKind.Command, _options.Executable,
             JsonData.Parse(JsonSerializer.Serialize(arguments)), Shell.CommandArguments(context.Command),
-            context.WorkingDirectory, context.Environment.ToImmutableDictionary(StringComparer.Ordinal));
+            context.WorkingDirectory, effectiveEnv.ToImmutableDictionary(StringComparer.Ordinal));
         return ValueTask.FromResult(action);
     }
 
@@ -128,14 +128,18 @@ public sealed class BashTool : IToolArgumentSchemaAdapter
             if (action is null) return ValueTask.FromResult(false);
             var input = Parse(action.Arguments, normalized: true);
             // Without a spawn hook the shell command is exactly the prefixed model command; a hook may rewrite it.
-            var shellCommand = _options.CommandTransport == ShellCommandTransport.Stdin ? input.StandardInput
-                : action.CommandArguments.IsDefault || action.CommandArguments.Length == 0 ? null : action.CommandArguments[^1];
+            var shellCommand = _options.CommandTransport switch
+            {
+                ShellCommandTransport.Stdin => input.StandardInput,
+                ShellCommandTransport.Env => action.Environment is not null && action.Environment.TryGetValue(ShellDiscovery.CommandEnvironmentVariable, out var cmd) ? cmd : null,
+                _ => action.CommandArguments.IsDefault || action.CommandArguments.Length == 0 ? null : action.CommandArguments[^1]
+            };
             var valid = action.ToolName == Name && action.Operation == Name && action.Kind == PreparedToolActionKind.Command &&
                 action.Target == _options.Executable && (_options.UnavailableShellError is not null || ShellExists(action.Target)) &&
                 shellCommand is not null && Text(shellCommand, allowNul: StdinTransport) &&
                 (_options.SpawnHook is not null || shellCommand == Shell.PrepareCommand(Resolve(input.Command))) &&
                 !action.CommandArguments.IsDefault && action.CommandArguments.SequenceEqual(Shell.CommandArguments(shellCommand)) &&
-                (input.StandardInput is null) == (_options.CommandTransport == ShellCommandTransport.Argv) &&
+                (input.StandardInput is null) == (_options.CommandTransport != ShellCommandTransport.Stdin) &&
                 Absolute(action.WorkingDirectory) && EnvironmentValid(action.Environment) && SpillPath(input.OutputPath);
             cancellationToken.ThrowIfCancellationRequested();
             return ValueTask.FromResult(valid);
@@ -160,7 +164,10 @@ public sealed class BashTool : IToolArgumentSchemaAdapter
         var setupError = TimeoutError(input.Timeout) ?? _options.UnavailableShellError;
         if (setupError is null)
         {
-            try { ShellSpawnPreflight.Check(Shell, StdinTransport ? input.StandardInput! : action.CommandArguments[^1], action.WorkingDirectory!, action.Environment); }
+            var effectiveCommand = StdinTransport ? input.StandardInput!
+                : _options.CommandTransport == ShellCommandTransport.Env ? action.Environment[ShellDiscovery.CommandEnvironmentVariable]
+                : action.CommandArguments[^1];
+            try { ShellSpawnPreflight.Check(Shell, effectiveCommand, action.WorkingDirectory!, action.Environment); }
             catch (ToolSourceErrorException error) { setupError = error.Message; }
         }
         if (setupError is not null)
@@ -256,7 +263,7 @@ public sealed class BashTool : IToolArgumentSchemaAdapter
         {
             if (!Text(key) || key.Length == 0 || key.Contains('=') || !names.Add(key) || !Text(value)) return false;
             characters += (long)key.Length + value.Length + 2;
-            if (characters > (OperatingSystem.IsWindows() ? 32767 : 128 * 1024)) return false; // The Windows environment block limit; Unix argv+env share a larger budget.
+            if (characters > 128 * 1024) return false; // Unicode Windows CreateProcessW env block and Unix argv+env both support >= 128 KiB.
         }
         return true;
     }

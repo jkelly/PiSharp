@@ -8,7 +8,7 @@ using static Expect;
 /// (LlamaServer). Texts are upstream's; nothing is captured from a real server.</summary>
 internal static class LlamaCases
 {
-    private static readonly string[] Regular = ["--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular"];
+    private static readonly string[] Regular = ["--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular"];
     private const string Down = "\u001b[B", Up = "\u001b[A", Enter = "\r", Escape = "\u001b";
 
     private static async Task<InteractiveHarness> Started(string name, Action<InteractiveHarness>? setup = null)
@@ -17,7 +17,7 @@ internal static class LlamaCases
         setup?.Invoke(pi);
         pi.Start(Regular);
         await pi.WaitFor("escape interrupt");
-        await pi.WaitUntil(text => text.Contains("claude-sonnet-4-5", StringComparison.Ordinal), "footer");
+        await pi.WaitUntil(text => text.Contains("claude-sonnet-4-6", StringComparison.Ordinal), "footer");
         return pi;
     }
 

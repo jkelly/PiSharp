@@ -59,7 +59,6 @@ public static class StorageConformance
             Case("keeps document lifecycle failures atomic and gives create-plus-retire an empty lifetime", KeepsDocumentLifecycleAtomic),
             Case("refuses a creation and a change of one document in one commit, in either order", RefusesCreateAndChange),
             Case("rolls back record tables and secondary indexes when a document command fails", RollsBackOnDocumentFailure),
-            Case("keeps indexed string identities lossless", KeepsStringIdentitiesLossless),
             Case("keeps one global record ID namespace and rejects exhausted ID minting", KeepsOneIdNamespace),
             Case("commits batches in order, each with its seq, checked against the earlier ones", CommitsBatchesInOrder),
             Case("stores the batches before the first one refused, and none after it", StoresBatchesBeforeFirstRefused),
@@ -886,44 +885,6 @@ public static class StorageConformance
         Equal(documentId, (await storage.FindDocumentAsync(DocumentAddress.Of(record), DocumentPoint.Current, Context))?.Id, "current incarnation");
         var afterRollbackSeq = await Commit(storage, new DocumentChangeWrite(documentId, DocumentContent.Delta(1, Ops("[[\"s\",[\"count\"],3]]"))));
         Greater(afterRollbackSeq.Value, baselineSeq.Value, "sequence after rollback");
-    }
-
-    private static async Task KeepsStringIdentitiesLossless(IStorage storage)
-    {
-        var rootId = await CreateRoot(storage);
-        var first = ((char)0xD800).ToString();
-        var second = ((char)0xD801).ToString();
-        var firstTaskId = await storage.MintIdAsync<TaskId>();
-        var secondTaskId = await storage.MintIdAsync<TaskId>();
-        var firstSubmissionId = await storage.MintIdAsync<SubmissionId>();
-        var secondSubmissionId = await storage.MintIdAsync<SubmissionId>();
-        var firstKindDocumentId = await storage.MintIdAsync<DocumentId>();
-        var secondKindDocumentId = await storage.MintIdAsync<DocumentId>();
-        var firstKeyDocumentId = await storage.MintIdAsync<DocumentId>();
-        var secondKeyDocumentId = await storage.MintIdAsync<DocumentId>();
-        await Commit(storage,
-            new TaskWrite(PendingTask(firstTaskId, rootId) with { Kind = first }),
-            new TaskWrite(PendingTask(secondTaskId, rootId) with { Kind = second }),
-            new SubmissionWrite(new() { Id = firstSubmissionId, ConversationId = rootId, RequestId = first, Type = SubmissionType.Input, Status = SubmissionStatus.Queued }),
-            new SubmissionWrite(new() { Id = secondSubmissionId, ConversationId = rootId, RequestId = second, Type = SubmissionType.Input, Status = SubmissionStatus.Queued }),
-            new DocumentCreateWrite(new() { Id = firstKindDocumentId, Kind = first, Scope = DocumentScope.Session }, DocumentContent.Base(1, O("{\"identity\":\"first kind\"}"))),
-            new DocumentCreateWrite(new() { Id = secondKindDocumentId, Kind = second, Scope = DocumentScope.Session }, DocumentContent.Base(1, O("{\"identity\":\"second kind\"}"))),
-            new DocumentCreateWrite(new() { Id = firstKeyDocumentId, Kind = "family", Key = first, Scope = DocumentScope.Session }, DocumentContent.Base(1, O("{\"identity\":\"first key\"}"))),
-            new DocumentCreateWrite(new() { Id = secondKeyDocumentId, Kind = "family", Key = second, Scope = DocumentScope.Session }, DocumentContent.Base(1, O("{\"identity\":\"second key\"}"))));
-
-        IdsEqual([firstTaskId.Value], TaskIds(await storage.ScanTasksAsync(new() { Kind = first }, 10, null, Context)), "tasks of the first kind");
-        IdsEqual([secondTaskId.Value], TaskIds(await storage.ScanTasksAsync(new() { Kind = second }, 10, null, Context)), "tasks of the second kind");
-        Equal(first, (await storage.GetTaskAsync(firstTaskId, Context))?.Kind, "first task kind");
-        Equal(second, (await storage.GetTaskAsync(secondTaskId, Context))?.Kind, "second task kind");
-        Equal(first, (await storage.GetSubmissionByRequestAsync(rootId, first, Context))?.RequestId, "first request ID");
-        Equal(firstSubmissionId, (await storage.GetSubmissionByRequestAsync(rootId, first, Context))?.Id, "first request");
-        Equal(secondSubmissionId, (await storage.GetSubmissionByRequestAsync(rootId, second, Context))?.Id, "second request");
-        Equal(firstKindDocumentId, (await storage.FindDocumentAsync(new(first, DocumentScope.Session), DocumentPoint.Current, Context))?.Id, "first kind document");
-        Equal(secondKindDocumentId, (await storage.FindDocumentAsync(new(second, DocumentScope.Session), DocumentPoint.Current, Context))?.Id, "second kind document");
-        Equal(firstKeyDocumentId, (await storage.FindDocumentAsync(new("family", DocumentScope.Session, first), DocumentPoint.Current, Context))?.Id, "first key document");
-        Equal(secondKeyDocumentId, (await storage.FindDocumentAsync(new("family", DocumentScope.Session, second), DocumentPoint.Current, Context))?.Id, "second key document");
-        IdsEqual([firstKindDocumentId.Value], DocumentIds(await storage.ScanDocumentsAsync(
-            new(DocumentScope.Session, DocumentPoint.Current) { Kind = first }, 10, null, Context)), "documents of the first kind");
     }
 
     private static async Task KeepsOneIdNamespace(IStorage storage)

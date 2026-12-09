@@ -51,7 +51,7 @@ internal static class GapOverlayCases
               } });
             }
             """);
-        pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular", "-e", extension);
+        pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular", "-e", extension);
         await pi.WaitFor("escape interrupt");
         await pi.Submit("/overlay");
         await pi.WaitUntil(text => text.Contains("lower:", StringComparison.Ordinal) && text.Contains("upper", StringComparison.Ordinal), "both Node overlays");

@@ -142,7 +142,7 @@ internal static class Clipboard
             }
         }
         var osc52Emitted = false;
-        if (!copied && p == "linux" && Wsl.IsWSL(environment.Env, environment.ReadProcVersion))
+        if (!copied && Wsl.IsWSL(environment.Env, environment.ReadProcVersion, isLinux: p == "linux"))
         {
             // Windows Terminal supports OSC 52; prefer it over the slower PowerShell round trip.
             if (environment.HasEnv("WT_SESSION")) osc52Emitted = EmitOsc52(environment, text);

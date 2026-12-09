@@ -136,7 +136,7 @@ internal static partial class Program
         // Projection/replay cases explicitly exercise the supported legacy wire form. Other cases keep threads enabled.
         public void UseFullAnthropicTranscript()
         {
-            Write(Path.Combine(AgentDir, "models.json"), """{"providers":{"anthropic":{"modelOverrides":{"claude-sonnet-4-5":{"compat":{"supportsMessageThreads":false}}}}}}""");
+            Write(Path.Combine(AgentDir, "models.json"), """{"providers":{"anthropic":{"modelOverrides":{"claude-haiku-4-5":{"compat":{"supportsMessageThreads":false}}}}}}""");
             RequireFullAnthropicTranscript = true;
         }
         public LiveSessionRuntime Runtime() => new(name => Vars.GetValueOrDefault(name), () => new Endpoint(this),
@@ -203,7 +203,7 @@ internal static partial class Program
 
     /// <summary>An Anthropic Messages stream answering with one text block.</summary>
     internal static HttpResponseMessage AnthropicText(string text, string stopReason = "end_turn", string responseId = "msg_1") => Sse(
-        Frame("message_start", new { type = "message_start", message = new { id = responseId, role = "assistant", model = "claude-sonnet-4-5", content = Array.Empty<object>(), usage = new { input_tokens = 3, output_tokens = 0 } } })
+        Frame("message_start", new { type = "message_start", message = new { id = responseId, role = "assistant", model = "claude-haiku-4-5", content = Array.Empty<object>(), usage = new { input_tokens = 3, output_tokens = 0 } } })
         + Frame("content_block_start", new { type = "content_block_start", index = 0, content_block = new { type = "text", text = "" } })
         + Frame("content_block_delta", new { type = "content_block_delta", index = 0, delta = new { type = "text_delta", text } })
         + Frame("content_block_stop", new { type = "content_block_stop", index = 0 })
@@ -212,7 +212,7 @@ internal static partial class Program
 
     /// <summary>An Anthropic Messages stream calling one tool.</summary>
     internal static HttpResponseMessage AnthropicToolCall(string name, object input, string id = "toolu_01") => Sse(
-        Frame("message_start", new { type = "message_start", message = new { id = "msg_t", role = "assistant", model = "claude-sonnet-4-5", content = Array.Empty<object>(), usage = new { input_tokens = 3, output_tokens = 0 } } })
+        Frame("message_start", new { type = "message_start", message = new { id = "msg_t", role = "assistant", model = "claude-haiku-4-5", content = Array.Empty<object>(), usage = new { input_tokens = 3, output_tokens = 0 } } })
         + Frame("content_block_start", new { type = "content_block_start", index = 0, content_block = new { type = "tool_use", id, name, input = new { } } })
         + Frame("content_block_delta", new { type = "content_block_delta", index = 0, delta = new { type = "input_json_delta", partial_json = JsonSerializer.Serialize(input) } })
         + Frame("content_block_stop", new { type = "content_block_stop", index = 0 })

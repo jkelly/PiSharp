@@ -54,7 +54,7 @@ internal static partial class Program
             sandbox.UseFullAnthropicTranscript();
             var file = sandbox.Write(Path.Combine(sandbox.Cwd, "lines.txt"), "one\ntwo\nthree\nfour");
             sandbox.Respond = (_, index) => index == 0 ? AnthropicToolCall("read", new { path = file, offset = "2", limit = "2" }) : AnthropicText("done");
-            var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "read it");
+            var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "read it");
             Equal(0, code, "exit; " + stderr);
             Equal("done\n", stdout, "answer");
             var (text, isError) = ToolResultBlock(sandbox.Requests[1]);
@@ -74,7 +74,7 @@ internal static partial class Program
         {
             using var sandbox = new Sandbox("validation-missing");
             sandbox.Respond = (_, index) => index == 0 ? AnthropicToolCall("read", new { limit = "ten" }) : AnthropicText("done");
-            var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "read it");
+            var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "read it");
             Equal(0, code, "exit; " + stderr);
             var (text, isError) = ToolResultBlock(sandbox.Requests[1]);
             Equal(true, isError, "validation failure is an error result");
@@ -99,7 +99,7 @@ internal static partial class Program
                 CreateMcpHost = agentDir => new McpSessionHost(agentDir, sandbox.Home, () => [])
                 { CreateChannel = entry => (actual, token) => ValueTask.FromResult<IMcpAdmittedRequestChannel>(channel) }
             };
-            var code = await PiCommand.RunAsync(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "count"], host, CancellationToken.None);
+            var code = await PiCommand.RunAsync(["-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "count"], host, CancellationToken.None);
             Equal(0, code, "exit; " + stderr);
             // pi-schema coercion: "5" -> 5 and "true" -> true; the unknown null property is kept (only declared optional nulls are dropped).
             Equal("{\"n\":5,\"flag\":true,\"extra\":null}", channel.Calls.Single(), "the server received the coerced arguments");
@@ -122,17 +122,16 @@ internal static partial class Program
             using var output = new SignalingStream("\"id\":\"b1\"", gate.Release);
             using var stdout = new StringWriter(); using var stderr = new StringWriter();
             var host = sandbox.Host(stdout, stderr, null, rpcInput: gate, rpcOutput: output) with { StdoutIsTty = false };
-            Equal(0, await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-5"], host, CancellationToken.None), "exit; " + stderr);
+            Equal(0, await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-haiku-4-5"], host, CancellationToken.None), "exit; " + stderr);
             var responses = System.Text.Encoding.UTF8.GetString(output.ToArray()).Split('\n')
                 .Where(line => line.Contains("\"command\":\"bash\"", StringComparison.Ordinal)).Select(line => JsonDocument.Parse(line).RootElement).ToArray();
             var first = responses.Single(response => response.GetProperty("id").GetString() == "b0");
             Check(first.GetProperty("success").GetBoolean() && first.GetProperty("data").GetProperty("output").GetString()!.StartsWith("yyyy", StringComparison.Ordinal),
                 "20k user command runs: " + first.GetRawText()[..Math.Min(300, first.GetRawText().Length)]);
             var second = responses.Single(response => response.GetProperty("id").GetString() == "b1");
-            if (OperatingSystem.IsWindows())
-                Check(!second.GetProperty("success").GetBoolean() && second.GetProperty("error").GetString() == "spawn ENAMETOOLONG",
-                    "40k user command: " + second.GetRawText()[..Math.Min(300, second.GetRawText().Length)]);
-            else Check(second.GetProperty("success").GetBoolean(), "40k user command runs on Unix");
+            // With v1.8.0 PI_BASH_COMMAND transport, 40k commands fit within the Unicode Windows environment block without hitting the 32 KiB argv cap.
+            Check(second.GetProperty("success").GetBoolean(),
+                "40k user command: " + second.GetRawText()[..Math.Min(300, second.GetRawText().Length)]);
         }),
         // rpc-mode.ts "bash" -> executeBash -> spawn: a NUL byte fails as Node's argument error (captured from Pi 1.1.0 on Windows,
         // where the shell's arguments are ["-c", command]).
@@ -147,21 +146,27 @@ internal static partial class Program
             using var output = new SignalingStream("\"command\":\"bash\"", gate.Release);
             using var stdout = new StringWriter(); using var stderr = new StringWriter();
             var host = sandbox.Host(stdout, stderr, null, rpcInput: gate, rpcOutput: output) with { StdoutIsTty = false };
-            Equal(0, await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-5"], host, CancellationToken.None), "exit; " + stderr);
+            Equal(0, await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-haiku-4-5"], host, CancellationToken.None), "exit; " + stderr);
             var response = JsonDocument.Parse(System.Text.Encoding.UTF8.GetString(output.ToArray()).Split('\n')
                 .First(text => text.Contains("\"command\":\"bash\"", StringComparison.Ordinal))).RootElement;
             Equal(false, response.GetProperty("success").GetBoolean(), "NUL command fails: " + response.GetRawText());
-            Equal("The argument 'args[1]' must be a string without null bytes. Received 'touch nul-marker\\x00b'", response.GetProperty("error").GetString(), "spawn error");
+            var expectedRpcNul = OperatingSystem.IsWindows()
+                ? "The property 'options.env['PI_BASH_COMMAND']' must be a string without null bytes. Received 'touch nul-marker\\x00b'"
+                : "The argument 'args[1]' must be a string without null bytes. Received 'touch nul-marker\\x00b'";
+            Equal(expectedRpcNul, response.GetProperty("error").GetString(), "spawn error");
             Check(!File.Exists(Path.Combine(sandbox.Cwd, "nul-marker")), "the command ran cut at the NUL (posix_spawn truncation)");
             // The model's bash tool refuses the same way (bash.ts spawn), and nothing runs.
             using var model = new Sandbox("validation-model-nul");
             model.Respond = (_, index) => index == 0 ? AnthropicToolCall("bash", new { command = "touch model-marker\0b" }, "toolu_nul") : AnthropicText("done");
-            var (code, _, modelError) = await model.Run("-p", "--tools", "bash", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "run it");
+            var (code, _, modelError) = await model.Run("-p", "--tools", "bash", "--provider", "anthropic", "--model", "claude-haiku-4-5", "run it");
             Equal(0, code, "model run; " + modelError);
             var messages = model.Requests[1].Json.GetProperty("messages");
             var result = messages[messages.GetArrayLength() - 1].GetProperty("content")[0];
             Check(result.GetProperty("is_error").GetBoolean(), "the model's NUL command is an error result");
-            Equal("The argument 'args[1]' must be a string without null bytes. Received 'touch model-marker\\x00b'",
+            var expectedModelNul = OperatingSystem.IsWindows()
+                ? "The property 'options.env['PI_BASH_COMMAND']' must be a string without null bytes. Received 'touch model-marker\\x00b'"
+                : "The argument 'args[1]' must be a string without null bytes. Received 'touch model-marker\\x00b'";
+            Equal(expectedModelNul,
                 result.GetProperty("content").GetString(), "model bash spawn error");
             Check(!File.Exists(Path.Combine(model.Cwd, "model-marker")), "the model's command ran cut at the NUL");
             // child_process.spawn's normalizeSpawnArguments order and texts (Node 22): file, args[N], options.cwd, options.env.
@@ -192,7 +197,7 @@ internal static partial class Program
                 using var output = new SignalingStream("\"command\":\"get_messages\"", gate.Release);
                 using var stdout = new StringWriter(); using var stderr = new StringWriter();
                 var host = sandbox.Host(stdout, stderr, null, rpcInput: gate, rpcOutput: output) with { StdoutIsTty = false };
-                Equal(0, await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-5"], host, CancellationToken.None), "exit; " + stderr);
+                Equal(0, await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-haiku-4-5"], host, CancellationToken.None), "exit; " + stderr);
                 var lines = System.Text.Encoding.UTF8.GetString(output.ToArray()).Split('\n');
                 var messages = JsonDocument.Parse(lines.First(text => text.Contains("\"command\":\"get_messages\"", StringComparison.Ordinal))).RootElement;
                 Equal(0, messages.GetProperty("data").GetProperty("messages").GetArrayLength(), name + ": nothing recorded");
@@ -233,7 +238,7 @@ internal static partial class Program
                     using var model = new Sandbox("validation-model-shell-" + name);
                     model.Write(Path.Combine(model.AgentDir, "settings.json"), System.Text.Json.JsonSerializer.Serialize(new { shellPath }));
                     model.Respond = (_, index) => index == 0 ? AnthropicToolCall("bash", new { command = "echo hi" }, "toolu_shell") : AnthropicText("done");
-                    var (code, _, error) = await model.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "run it");
+                    var (code, _, error) = await model.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "run it");
                     Equal(0, code, name + " run; " + error);
                     var messages = model.Requests[1].Json.GetProperty("messages");
                     return (model.Requests[0].Json.Clone(), messages[messages.GetArrayLength() - 1].GetProperty("content")[0].Clone());
@@ -265,10 +270,10 @@ internal static partial class Program
                 (new { command = "echo hi", timeout = 0.5 }, "hi\n", false),
                 // Runs (the old native cap was 12,000 characters); Git Bash's echo prints its own prefix of the argument, as under Pi.
                 (new { command = long20k }, null, false),
-                (new { command = long40k }, OperatingSystem.IsWindows() ? "spawn ENAMETOOLONG" : null, OperatingSystem.IsWindows()),
+                (new { command = long40k }, null, false),
             };
             sandbox.Respond = (_, index) => index < calls.Length ? AnthropicToolCall("bash", calls[index].Input, "toolu_b" + index) : AnthropicText("done");
-            var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "run");
+            var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "run");
             Equal(0, code, "exit; " + stderr);
             for (var index = 0; index < calls.Length; index++)
             {

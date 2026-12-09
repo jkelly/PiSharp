@@ -139,15 +139,15 @@ internal sealed class LlamaCatalog
 
     // ---------------------------------------------------------------------------------------------------------------- model rules
 
-    /// <summary>provider.ts <c>modelIsSelectable</c>: loaded and sleeping models (requests wake sleeping ones); unloaded presets only
+    /// <summary>provider.ts <c>modelIsSelectable</c>: loaded and sleeping models (requests wake sleeping ones); unloaded models
     /// when the router autoloads them.</summary>
     internal static bool ModelIsSelectable(LlamaModelInfo model, bool routerAutoload) =>
-        model.Status is "loaded" or "sleeping" || routerAutoload && model.Status == "unloaded" && !model.Failed && model.Source == "preset";
+        model.Status is "loaded" or "sleeping" || routerAutoload && model.Status == "unloaded" && !model.Failed;
 
-    /// <summary>provider.ts <c>routerAutoloadEnabled</c>: <c>/props</c> <c>models_autoload</c>, asked only when an unloaded preset exists.</summary>
+    /// <summary>provider.ts <c>routerAutoloadEnabled</c>: <c>/props</c> <c>models_autoload</c>, asked when an unloaded model exists.</summary>
     internal static async Task<bool> RouterAutoloadEnabledAsync(LlamaClient client, IReadOnlyList<LlamaModelInfo> catalog, CancellationToken token)
     {
-        if (!catalog.Any(model => model.Status == "unloaded" && model.Source == "preset")) return false;
+        if (!catalog.Any(model => model.Status == "unloaded")) return false;
         try { return (await client.PropsAsync(token: token).ConfigureAwait(false)).ModelsAutoload == true; }
         catch (Exception) { return false; }
     }
@@ -179,7 +179,7 @@ internal sealed class LlamaCatalog
         if (model.Meta("n_ctx") is { } runtime && runtime > 0) return runtime;
         if (ConfiguredContextWindow(model) is { } configured) return configured;
         if (cachedContextWindow is { } cached && cached > 0) return cached;
-        return model.Meta("n_ctx_train") is { } training && training > 0 ? training : 128000;
+        return (model.Meta("n_ctx_train") ?? model.ContextLength) is { } training && training > 0 ? training : 128000;
     }
 
     /// <summary>provider.ts <c>isDecisionModel</c>: llama.cpp 0.6.0 and later list <c>decisions</c> in

@@ -58,6 +58,7 @@ public interface ITerminal
     /// <paramref name="before"/>, then this terminal's own mode resets, then <paramref name="after"/>. Does nothing by default.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("PISHARP_TUI001")]
     void RestoreOnExit(string before, string after) { }
+    event Action<Exception>? TerminalLost { add { } remove { } }
 }
 
 /// <summary>Raw terminal I/O over the process's standard streams: Windows console handles with VT input and output, or a
@@ -71,6 +72,8 @@ public sealed partial class ProcessTerminal : ITerminal
     private readonly Func<string, string?> env;
     private Action<string>? inputHandler;
     private Action? resizeHandler;
+    private bool terminalLost;
+    public event Action<Exception>? TerminalLost;
     private bool kittyActive, modifyOtherKeysActive, keyboardProtocolPushed;
     private int pendingDeviceAttributes;
     private string negotiationBuffer = "";
@@ -115,6 +118,7 @@ public sealed partial class ProcessTerminal : ITerminal
     public void Start(Action<string> onInput, Action onResize)
     {
         inputHandler = onInput; resizeHandler = onResize;
+        io.TerminalLost += OnIoTerminalLost;
         io.EnterRawMode();
         Write("\u001b[?2004h");
         var size = io.Size(); lastColumns = size.Columns; lastRows = size.Rows;
@@ -282,8 +286,16 @@ public sealed partial class ProcessTerminal : ITerminal
         inputHandler = null;
         resizePoll?.Dispose(); resizePoll = null;
         io.StopWatchingResize(); resizeHandler = null;
+        io.TerminalLost -= OnIoTerminalLost;
         io.ExitRawMode();
     }
+
+    private void OnIoTerminalLost(Exception error) => loop.Post(() =>
+    {
+        if (terminalLost) return;
+        terminalLost = true;
+        TerminalLost?.Invoke(error);
+    });
 
     [System.Diagnostics.CodeAnalysis.Experimental("PISHARP_TUI001")]
     public void RestoreOnExit(string before, string after)
@@ -345,5 +357,6 @@ public interface IRawTerminalIo
     void WatchResize(Action onResize);
     void StopWatchingResize();
     bool IsShiftPressed();
+    event Action<Exception>? TerminalLost { add { } remove { } }
 }
 

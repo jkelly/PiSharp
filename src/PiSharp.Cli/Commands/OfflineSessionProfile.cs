@@ -934,8 +934,8 @@ internal sealed partial class OfflineSessionProfile : IAsyncDisposable, IRpcExte
                 // The configured environment exactly, plus only the PI_* session variables the tool adds.
                 if (action.ToolName != "bash" || action.Operation != "bash" || action.Kind != PreparedToolActionKind.Command ||
                     action.Target != Executable || action.WorkingDirectory != Workspace || action.CommandArguments.IsDefault ||
-                    !Environment.All(pair => action.Environment.TryGetValue(pair.Key, out var value) && value == pair.Value) ||
-                    action.Environment.Keys.Any(key => !Environment.ContainsKey(key) && !BashSessionEnvironment.VariableNames.Contains(key)) ||
+                    !Environment.All(pair => (Shell.CommandTransport == ShellCommandTransport.Env && pair.Key == ShellDiscovery.CommandEnvironmentVariable) || action.Environment.TryGetValue(pair.Key, out var value) && value == pair.Value) ||
+                    action.Environment.Keys.Any(key => !Environment.ContainsKey(key) && !BashSessionEnvironment.VariableNames.Contains(key) && !(Shell.CommandTransport == ShellCommandTransport.Env && key == ShellDiscovery.CommandEnvironmentVariable)) ||
                     action.Arguments.ToString().Length > 96_000) return false;
                 var raw = JsonData.Parse(action.Arguments.ToString()).Value;
                 if (raw.ValueKind != JsonValueKind.Object || raw.EnumerateObject().Any(pair => pair.Name is not ("command" or "timeout" or "outputPath" or "standardInput")) ||
@@ -946,7 +946,7 @@ internal sealed partial class OfflineSessionProfile : IAsyncDisposable, IRpcExte
                     !ArtifactName(Path.GetFileName(output)) || File.Exists(output) || Directory.Exists(output)) return false;
                 // Pi runs `${shellCommandPrefix}\n${command}`; the shell receives it as its last argument or over stdin.
                 var resolved = string.IsNullOrEmpty(Prefix) ? text : Prefix + "\n" + text;
-                if (!action.CommandArguments.SequenceEqual(Shell.CommandArguments(resolved))) return false;
+                if (!action.CommandArguments.SequenceEqual(Shell.CommandArguments(resolved)) || (Shell.CommandTransport == ShellCommandTransport.Env && (!action.Environment.TryGetValue(ShellDiscovery.CommandEnvironmentVariable, out var envCommand) || envCommand != resolved))) return false;
                 var hasInput = raw.TryGetProperty("standardInput", out var input);
                 if (Shell.CommandTransport == ShellCommandTransport.Stdin
                     ? !hasInput || input.ValueKind != JsonValueKind.String || input.GetString() != resolved : hasInput) return false;

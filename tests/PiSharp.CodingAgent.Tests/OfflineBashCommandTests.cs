@@ -102,8 +102,7 @@ internal static class OfflineBashCommandTests
             var actions = first.GetProperty("actions"); Equal(1, actions.GetArrayLength());
             var action = actions[0]; Check(action.GetProperty("allowed").GetBoolean(), "Qualified action denied.");
             Equal(Bash, action.GetProperty("Target").GetString()); Equal(files.Root, action.GetProperty("WorkingDirectory").GetString());
-            Check(action.GetProperty("CommandArguments").EnumerateArray().Select(item => item.GetString()).SequenceEqual(["-c", command]),
-                "Authorized argv did not preserve the exact command.");
+            CheckBashAction(action, command, "Authorized argv did not preserve the exact command.");
             Equal(command, action.GetProperty("arguments").GetProperty("command").GetString());
             Equal(10, action.GetProperty("arguments").GetProperty("timeout").GetInt32());
             CheckEnvironment(action.GetProperty("Environment"), action.GetProperty("arguments").GetProperty("outputPath").GetString()!, files);
@@ -176,9 +175,9 @@ internal static class OfflineBashCommandTests
             Success(await OneShot(files, CreateArgs(files, api, allowed)));
             await Script(files.Script, Tool(api, "extra", new { command = allowed, unexpected = true }), Text(api, "extra admitted"));
             var admitted = Success(await OneShot(files, PromptArgs(files, api, "extra property", allowed))).GetProperty("actions").EnumerateArray().Single();
-            Check(admitted.GetProperty("allowed").GetBoolean() && !admitted.GetProperty("arguments").TryGetProperty("unexpected", out _) &&
-                admitted.GetProperty("CommandArguments").EnumerateArray().Select(item => item.GetString()).SequenceEqual(["-c", allowed]),
+            Check(admitted.GetProperty("allowed").GetBoolean() && !admitted.GetProperty("arguments").TryGetProperty("unexpected", out _),
                 "An admitted extra property changed the exact allowed action.");
+            CheckBashAction(admitted, allowed, "An admitted extra property changed the exact allowed action.");
             var ran = Messages(await new SessionLogReader().ReadFileAsync(files.Session)).Single(message => message.GetProperty("role").GetString() == "toolResult");
             Check(!ran.GetProperty("isError").GetBoolean(), "Allowed action with an extra property was not durably successful."); Equal("allowed", ResultText(ran));
         }
@@ -462,13 +461,24 @@ internal static class OfflineBashCommandTests
 
     private static IEnumerable<JsonElement> Messages(SessionLogReadResult log) => log.ValidatedPrefix
         .Where(record => record.Entry.Type == "message").Select(record => record.Entry.WireBody.Value.GetProperty("message"));
+    private static void CheckBashAction(JsonElement action, string command, string message)
+    {
+        var expectedShell = PiSharp.Tools.Processes.ShellDiscovery.ForBash(Bash);
+        Check(action.GetProperty("CommandArguments").EnumerateArray().Select(item => item.GetString()).SequenceEqual(expectedShell.CommandArguments(command)) &&
+            (expectedShell.CommandTransport != PiSharp.Tools.Processes.ShellCommandTransport.Env ||
+                action.GetProperty("Environment").GetProperty(PiSharp.Tools.Processes.ShellDiscovery.CommandEnvironmentVariable).GetString() == command),
+            message);
+    }
+
     private static string ResultText(JsonElement result) => string.Concat(result.GetProperty("content").EnumerateArray()
         .Where(value => value.GetProperty("type").GetString() == "text").Select(value => value.GetProperty("text").GetString()));
     private static void CheckEnvironment(JsonElement env, string artifact, Files files)
     {
         var expected = new[] { "LANG", "LC_ALL", "SystemRoot", "TEMP", "TMP" };
         // Pi bash.ts resolveSpawnContext adds the session's PI_* variables; nothing else beyond the declared environment.
-        var session = new[] { "PI_SESSION_ID", "PI_SESSION_FILE", "PI_PROVIDER", "PI_MODEL", "PI_REASONING_LEVEL" };
+        var session = PiSharp.Tools.Processes.ShellDiscovery.ForBash(Bash).CommandTransport == PiSharp.Tools.Processes.ShellCommandTransport.Env
+            ? new[] { "PI_SESSION_ID", "PI_SESSION_FILE", "PI_PROVIDER", "PI_MODEL", "PI_REASONING_LEVEL", PiSharp.Tools.Processes.ShellDiscovery.CommandEnvironmentVariable }
+            : new[] { "PI_SESSION_ID", "PI_SESSION_FILE", "PI_PROVIDER", "PI_MODEL", "PI_REASONING_LEVEL" };
         var names = env.EnumerateObject().Select(value => value.Name).ToArray();
         Check(expected.All(names.Contains) && names.All(name => expected.Contains(name) || session.Contains(name)) && names.Contains("PI_SESSION_ID") &&
             names.Contains("PI_PROVIDER") && names.Contains("PI_MODEL"), "Child environment inherited undeclared credentials/PATH/home.");

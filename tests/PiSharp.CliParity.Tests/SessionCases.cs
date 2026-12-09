@@ -28,7 +28,7 @@ internal static partial class Program
         ("sessions.continue-reuses-the-latest-session-and-no-session-writes-nothing", async () =>
         {
             using var sandbox = new Sandbox("continue");
-            var model = new[] { "--provider", "anthropic", "--model", "claude-sonnet-4-5" };
+            var model = new[] { "--provider", "anthropic", "--model", "claude-haiku-4-5" };
             Equal(0, (await sandbox.Run(["-p", .. model, "first"])).Code, "first run");
             var first = sandbox.SessionFiles().Single();
             Equal(0, (await sandbox.Run(["-p", "-c", .. model, "second"])).Code, "continue run");
@@ -45,7 +45,7 @@ internal static partial class Program
         ("sessions.session-id-open-or-create-name-and-session-dir", async () =>
         {
             using var sandbox = new Sandbox("session-id");
-            var model = new[] { "--provider", "anthropic", "--model", "claude-sonnet-4-5" };
+            var model = new[] { "--provider", "anthropic", "--model", "claude-haiku-4-5" };
             var (code, _, stderr) = await sandbox.Run(["-p", "--session-id", "build-42", "--name", "  Nightly build  ", .. model, "hi"]);
             Equal(0, code, "exit");
             Equal("Warning: No project session found with id 'build-42'; creating a new session with that id.\n", stderr, "creation warning");
@@ -68,7 +68,7 @@ internal static partial class Program
         ("sessions.session-by-path-prefix-fork-and-errors", async () =>
         {
             using var sandbox = new Sandbox("session-select");
-            var model = new[] { "--provider", "anthropic", "--model", "claude-sonnet-4-5" };
+            var model = new[] { "--provider", "anthropic", "--model", "claude-haiku-4-5" };
             Equal(0, (await sandbox.Run(["-p", .. model, "origin"])).Code, "origin run");
             var origin = sandbox.SessionFiles().Single();
             var id = JsonNode.Parse(File.ReadLines(origin).First())!["id"]!.GetValue<string>();
@@ -96,21 +96,21 @@ internal static partial class Program
         ("sessions.resume-without-a-picker-and-console-output-goes-to-stderr", async () =>
         {
             using var sandbox = new Sandbox("resume");
-            var (code, stdout, stderr) = await sandbox.RunWith("", "-p", "-r", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "x");
+            var (code, stdout, stderr) = await sandbox.RunWith("", "-p", "-r", "--provider", "anthropic", "--model", "claude-haiku-4-5", "x");
             Check(code == 0 && stdout == "" && stderr == "No session selected\n", "print mode console text on stderr: " + stderr);
             Equal(0, sandbox.Requests.Count, "no prompt sent");
             using var interactiveOut = new StringWriter(); using var interactiveErr = new StringWriter();
             var selected = Path.Combine(sandbox.Root, "picked.jsonl");
             var host = sandbox.Host(interactiveOut, interactiveErr, null, interactive: true, runInteractive: (args, _, _) => Task.FromResult(args.Contains(selected) ? 0 : 3))
                 with { SelectSession = (current, all, _) => Task.FromResult<string?>(selected) };
-            Equal(0, await PiCommand.RunAsync(["-r", "--provider", "anthropic", "--model", "claude-sonnet-4-5"], host, CancellationToken.None), "the selector's session is used");
+            Equal(0, await PiCommand.RunAsync(["-r", "--provider", "anthropic", "--model", "claude-haiku-4-5"], host, CancellationToken.None), "the selector's session is used");
         }),
         ("sessions.missing-session-cwd-stops-non-interactive-runs", async () =>
         {
             using var sandbox = new Sandbox("missing-cwd");
             var gone = Path.Combine(sandbox.Root, "gone");
             var file = sandbox.Write("old.jsonl", new JsonObject { ["type"] = "session", ["version"] = 3, ["id"] = "old-session", ["timestamp"] = "2026-01-01T00:00:00.000Z", ["cwd"] = gone }.ToJsonString() + "\n");
-            var (code, _, stderr) = await sandbox.Run("-p", "--session", file, "--provider", "anthropic", "--model", "claude-sonnet-4-5", "x");
+            var (code, _, stderr) = await sandbox.Run("-p", "--session", file, "--provider", "anthropic", "--model", "claude-haiku-4-5", "x");
             Equal(1, code, "exit");
             Equal($"Stored session working directory does not exist: {gone}\nSession file: {file}\nCurrent working directory: {sandbox.Cwd}\n", stderr, "message");
         }),
@@ -124,7 +124,7 @@ internal static partial class Program
             Equal(int.MaxValue, PiSharp.Cli.Commands.RpcSessionCommand.ReaderOptions(pi: true).MaximumRecords, "records");
             Equal(int.MaxValue, PiSharp.Cli.Commands.RpcSessionCommand.ContextOptions(pi: true).MaximumEntries, "context entries");
             using var sandbox = new Sandbox("no-caps");
-            var model = new[] { "--provider", "anthropic", "--model", "claude-sonnet-4-5" };
+            var model = new[] { "--provider", "anthropic", "--model", "claude-haiku-4-5" };
             const int toolTurns = 70;
             sandbox.Respond = (_, index) => index < toolTurns ? AnthropicToolCall("ls", new { path = "." }, "toolu_" + index) : AnthropicText("done");
             var (code, stdout, stderr) = await sandbox.Run(["-p", "--tools", "ls", .. model, "list"]);
@@ -156,7 +156,7 @@ internal static partial class Program
     private static async Task ResumeRecordsLoadoutAtNextPrompt()
     {
         using var sandbox = new Sandbox("restored-loadout");
-        var model = new[] { "--provider", "anthropic", "--model", "claude-sonnet-4-5" };
+        var model = new[] { "--provider", "anthropic", "--model", "claude-haiku-4-5" };
         Equal(0, (await sandbox.Run(["-p", "--tools", "read,ls", .. model, "first"])).Code, "first run");
         var file = sandbox.SessionFiles().Single();
         // The recorded loadout is stale: ls was declared differently and an MCP server's tool is no longer registered.

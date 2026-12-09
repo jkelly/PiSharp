@@ -17,7 +17,7 @@ internal static partial class Program
         {
             using var sandbox = new Sandbox("prompt-no-key");
             sandbox.Vars.Remove("ANTHROPIC_API_KEY");
-            var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi");
+            var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "hi");
             // agent-session.ts prompt: formatNoApiKeyFoundMessage; print-mode.ts: console.error(error.message), exit 1.
             Equal(1, code, "exit; " + stderr);
             Equal(ModelListing.NoApiKeyFoundMessage("anthropic") + "\n", stderr, "stderr");
@@ -29,7 +29,7 @@ internal static partial class Program
             Check(code == 1 && stderr == ModelListing.NoApiKeyFoundMessage("openai") + "\n", $"openai: {code} {stderr}");
             NoPromptPersisted(sandbox, "openai");
             // JSON mode writes the session header, then the refusal on stderr.
-            (code, stdout, stderr) = await sandbox.Run("--mode", "json", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi");
+            (code, stdout, stderr) = await sandbox.Run("--mode", "json", "--provider", "anthropic", "--model", "claude-haiku-4-5", "hi");
             Check(code == 1 && stderr == ModelListing.NoApiKeyFoundMessage("anthropic") + "\n", $"json: {code} {stderr}");
             var lines = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries);
             Check(lines.Length == 1 && JsonNode.Parse(lines[0])!["type"]!.GetValue<string>() == "session", "json mode prints only the header: " + stdout);
@@ -37,7 +37,7 @@ internal static partial class Program
             NoPromptPersisted(sandbox, "json");
             // A credential stored since (auth.json) is picked up by the next run's prompt.
             sandbox.Write(Path.Combine(sandbox.AgentDir, "auth.json"), """{"anthropic":{"type":"api_key","key":"sk-stored"}}""");
-            (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi");
+            (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "hi");
             Check(code == 0 && stdout == "ok\n", $"stored key: {code} {stdout} {stderr}");
             Equal("sk-stored", sandbox.Requests.Single().Headers["x-api-key"], "the stored key is used");
         }),
@@ -104,13 +104,13 @@ internal static partial class Program
             using var stdout = new StringWriter(); using var stderr = new StringWriter();
             var host = sandbox.Host(stdout, stderr, null, rpcInput: input, rpcOutput: output) with { StdoutIsTty = false };
             input.Send("""{"id":"1","type":"prompt","message":"first"}""");
-            var code = await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-5"], host, CancellationToken.None);
+            var code = await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-haiku-4-5"], host, CancellationToken.None);
             Equal(0, code, "exit; " + stderr);
             // rpc-mode.ts: the prompt command's error response carries the preflight's message; no run starts for it.
             var refused = responses["1"];
             Check(refused["command"]!.GetValue<string>() == "prompt" && !refused["success"]!.GetValue<bool>() &&
                 refused["error"]!.GetValue<string>() == ModelListing.NoApiKeyFoundMessage("anthropic"), "refused prompt: " + refused.ToJsonString());
-            Equal("claude-sonnet-4-5", responses["2"]["data"]!["model"]!["id"]!.GetValue<string>(), "the session keeps its selected model");
+            Equal("claude-haiku-4-5", responses["2"]["data"]!["model"]!["id"]!.GetValue<string>(), "the session keeps its selected model");
             Check(responses["3"]["success"]!.GetValue<bool>(), "second prompt accepted: " + responses["3"].ToJsonString());
             Equal(1, types.Count(type => type == "agent_start"), "one run: " + string.Join(",", types));
             var request = sandbox.Requests.Single();

@@ -59,7 +59,7 @@ internal static partial class Program
             var haiku = SeedSession(sandbox, "haiku.jsonl", "anthropic", "claude-haiku-4-5");
             (code, _, stderr) = await sandbox.Run("-p", "--session", haiku, "again");
             Check(code == 0 && stderr == "", $"restored model: {code} {stderr}");
-            (code, _, stderr) = await sandbox.Run("-p", "--session", SeedSession(sandbox, "gone-model.jsonl", "anthropic", "claude-gone-9"), "--provider", "anthropic", "--model", "claude-sonnet-4-5", "again");
+            (code, _, stderr) = await sandbox.Run("-p", "--session", SeedSession(sandbox, "gone-model.jsonl", "anthropic", "claude-gone-9"), "--provider", "anthropic", "--model", "claude-haiku-4-5", "again");
             Check(code == 0 && stderr == "", $"--model: {code} {stderr}");
             // Interactive mode gets it as a startup diagnostic (shown in the chat), no longer as the separate fallback message, which
             // stays for the session without any model (login guidance).
@@ -85,7 +85,7 @@ internal static partial class Program
         ("sync160.diagnostics.unmatched-enabled-models-pattern-is-reported-once-not-again-on-new-session", async () =>
         {
             using var sandbox = new Sandbox("sync160-scope-once");
-            Sync160Settings(sandbox, "anthropic/claude-sonnet-4-5", "github-copilot/missing-model");
+            Sync160Settings(sandbox, "anthropic/claude-haiku-4-5", "github-copilot/missing-model");
             var haiku = SeedSession(sandbox, "haiku.jsonl", "anthropic", "claude-haiku-4-5");
             var (responses, stdout, stderr) = await Sync160Rpc(sandbox, ["--mode", "rpc"], null,
                 """{"id":"1","type":"new_session"}""",
@@ -100,10 +100,10 @@ internal static partial class Program
         ("sync160.diagnostics.a-diagnostic-that-first-appears-on-rpc-new-session-is-written-to-stderr-once", async () =>
         {
             using var sandbox = new Sandbox("sync160-replacement-diagnostic");
-            Sync160Settings(sandbox, "anthropic/claude-sonnet-4-5");
+            Sync160Settings(sandbox, "anthropic/claude-haiku-4-5");
             var (responses, stdout, stderr) = await Sync160Rpc(sandbox, ["--mode", "rpc", "--no-session"], answered =>
             {
-                if (answered == 1) Sync160Settings(sandbox, "anthropic/claude-sonnet-4-5", "github-copilot/missing-model");
+                if (answered == 1) Sync160Settings(sandbox, "anthropic/claude-haiku-4-5", "github-copilot/missing-model");
             }, """{"id":"1","type":"new_session"}""", """{"id":"2","type":"new_session"}""", """{"id":"3","type":"new_session"}""");
             Check(responses.All(response => response["success"]!.GetValue<bool>()), "every command succeeded: " + Sync160Failed(responses));
             Equal(1, Regex.Matches(stderr, "Warning: No models match pattern \"github-copilot/missing-model\"").Count, "reported once: " + stderr);
@@ -153,7 +153,7 @@ internal static partial class Program
     private static void Sync160Settings(Sandbox sandbox, params string[] enabledModels) =>
         sandbox.Write(Path.Combine(sandbox.AgentDir, "settings.json"), new JsonObject
         {
-            ["defaultProvider"] = "anthropic", ["defaultModel"] = "claude-sonnet-4-5",
+            ["defaultProvider"] = "anthropic", ["defaultModel"] = "claude-haiku-4-5",
             ["enabledModels"] = new JsonArray([.. enabledModels.Select(pattern => (JsonNode)pattern)])
         }.ToJsonString());
 

@@ -60,7 +60,7 @@ internal static partial class Program
             sandbox.Write(Path.Combine(sandbox.AgentDir, "skills", "big", "SKILL.md"), "---\nname: big\ndescription: Big skill\n---\n" + new string('b', 200_000) + "\n");
             sandbox.Write(Path.Combine(sandbox.AgentDir, "prompts", "hello.md"), "Hello $1");
             var arguments = new string('y', 100_000);
-            var (code, stdout, stderr) = await sandbox.Run(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "/skill:big " + arguments]);
+            var (code, stdout, stderr) = await sandbox.Run(["-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "/skill:big " + arguments]);
             Equal(0, code, "exit; " + stderr);
             Equal("ok\n", stdout, "final text");
             var system = string.Join("\n\n", sandbox.Requests[0].Json.GetProperty("system").EnumerateArray().Select(block => block.GetProperty("text").GetString()));
@@ -83,7 +83,7 @@ internal static partial class Program
                 var message = index % 2 == 0
                     ? new System.Text.Json.Nodes.JsonObject { ["role"] = "user", ["content"] = "question " + index, ["timestamp"] = index }
                     : new System.Text.Json.Nodes.JsonObject { ["role"] = "assistant", ["content"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["type"] = "text", ["text"] = "answer" }),
-                        ["api"] = "anthropic-messages", ["provider"] = "anthropic", ["model"] = "claude-sonnet-4-5", ["stopReason"] = "stop", ["timestamp"] = index,
+                        ["api"] = "anthropic-messages", ["provider"] = "anthropic", ["model"] = "claude-haiku-4-5", ["stopReason"] = "stop", ["timestamp"] = index,
                         ["usage"] = new System.Text.Json.Nodes.JsonObject { ["input"] = 1, ["output"] = 1, ["cacheRead"] = 0, ["cacheWrite"] = 0, ["totalTokens"] = 2,
                             ["cost"] = new System.Text.Json.Nodes.JsonObject { ["input"] = 0, ["output"] = 0, ["cacheRead"] = 0, ["cacheWrite"] = 0, ["total"] = 0 } } };
                 lines.Add(new System.Text.Json.Nodes.JsonObject { ["type"] = "message", ["id"] = "m" + index, ["parentId"] = parent,
@@ -92,7 +92,7 @@ internal static partial class Program
             }
             var file = sandbox.Write("long-error.jsonl", string.Join("\n", lines) + "\n");
             sandbox.Respond = (_, _) => AnthropicError(400, "fixture refusal");
-            var (code, stdout, stderr) = await sandbox.Run(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "--session", file, "go"]);
+            var (code, stdout, stderr) = await sandbox.Run(["-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "--session", file, "go"]);
             Equal(1, code, "exit; " + stderr);
             Equal("", stdout, "nothing on stdout");
             var last = System.Text.Json.JsonDocument.Parse(File.ReadLines(file).Last()).RootElement.GetProperty("message");
@@ -104,7 +104,7 @@ internal static partial class Program
         ("caps.long-streamed-response", async () =>
         {
             using var sandbox = new Sandbox("caps-long-stream");
-            var body = Frame("message_start", new { type = "message_start", message = new { id = "msg_l", role = "assistant", model = "claude-sonnet-4-5", content = Array.Empty<object>(), usage = new { input_tokens = 3, output_tokens = 0 } } })
+            var body = Frame("message_start", new { type = "message_start", message = new { id = "msg_l", role = "assistant", model = "claude-haiku-4-5", content = Array.Empty<object>(), usage = new { input_tokens = 3, output_tokens = 0 } } })
                 + Frame("content_block_start", new { type = "content_block_start", index = 0, content_block = new { type = "text", text = "" } });
             var text = new System.Text.StringBuilder(body);
             for (var index = 0; index < 6000; index++)
@@ -115,7 +115,7 @@ internal static partial class Program
                 Frame("message_stop", new { type = "message_stop" }));
             var wire = text.ToString();
             sandbox.Respond = (_, _) => Sse(wire);
-            var (code, stdout, stderr) = await sandbox.Run(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "write"]);
+            var (code, stdout, stderr) = await sandbox.Run(["-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "write"]);
             Equal(0, code, "exit; " + stderr);
             Equal(new string('a', 6000) + new string('b', 100_000) + "\n", stdout, "the whole response");
         }),
@@ -124,7 +124,7 @@ internal static partial class Program
         {
             using var sandbox = new Sandbox("caps-parallel-calls");
             const int calls = 80;
-            var body = Frame("message_start", new { type = "message_start", message = new { id = "msg_m", role = "assistant", model = "claude-sonnet-4-5", content = Array.Empty<object>(), usage = new { input_tokens = 3, output_tokens = 0 } } });
+            var body = Frame("message_start", new { type = "message_start", message = new { id = "msg_m", role = "assistant", model = "claude-haiku-4-5", content = Array.Empty<object>(), usage = new { input_tokens = 3, output_tokens = 0 } } });
             for (var index = 0; index < calls; index++)
                 body += Frame("content_block_start", new { type = "content_block_start", index, content_block = new { type = "tool_use", id = "toolu_" + index, name = "ls", input = new { } } })
                     + Frame("content_block_delta", new { type = "content_block_delta", index, delta = new { type = "input_json_delta", partial_json = "{\"path\":\".\"}" } })
@@ -132,7 +132,7 @@ internal static partial class Program
             body += Frame("message_delta", new { type = "message_delta", delta = new { stop_reason = "tool_use" }, usage = new { output_tokens = 2 } })
                 + Frame("message_stop", new { type = "message_stop" });
             sandbox.Respond = (_, index) => index == 0 ? Sse(body) : AnthropicText("done");
-            var (code, stdout, stderr) = await sandbox.Run(["-p", "--tools", "ls", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "list"]);
+            var (code, stdout, stderr) = await sandbox.Run(["-p", "--tools", "ls", "--provider", "anthropic", "--model", "claude-haiku-4-5", "list"]);
             Equal(0, code, "exit; " + stderr);
             Equal("done\n", stdout, "final text");
             var results = sandbox.Requests[1].Json.GetProperty("messages").EnumerateArray().Last().GetProperty("content").EnumerateArray()
@@ -147,7 +147,7 @@ internal static partial class Program
             using var sandbox = new Sandbox("caps-write");
             var content = string.Concat(Enumerable.Repeat("<p>héllo & wörld</p>\n", 50_000));
             sandbox.Respond = (_, index) => index == 0 ? AnthropicToolCall("write", new { path = "big.html", content }) : AnthropicText("done");
-            var (code, stdout, stderr) = await sandbox.Run(["-p", "--tools", "write", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "write it"]);
+            var (code, stdout, stderr) = await sandbox.Run(["-p", "--tools", "write", "--provider", "anthropic", "--model", "claude-haiku-4-5", "write it"]);
             Equal(0, code, "exit; " + stderr);
             Equal("done\n", stdout, "final text");
             var result = sandbox.Requests[1].Json.GetProperty("messages").EnumerateArray().Last().GetProperty("content").EnumerateArray()
@@ -170,7 +170,7 @@ internal static partial class Program
                 CreateMcpHost = agentDir => new McpSessionHost(agentDir, sandbox.Home, () => [])
                 { CreateChannel = entry => (actual, token) => ValueTask.FromResult<IMcpAdmittedRequestChannel>(new CapMcpChannel(entry.Name)) }
             };
-            var code = await PiCommand.RunAsync(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "call it"], host, CancellationToken.None);
+            var code = await PiCommand.RunAsync(["-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "call it"], host, CancellationToken.None);
             Equal(0, code, "exit; " + stderr);
             var tools = sandbox.Requests[0].Json.GetProperty("tools").EnumerateArray().Select(tool => tool.GetProperty("name").GetString()!).ToHashSet();
             Check(Enumerable.Range(0, 200).All(index => tools.Contains("mcp__s0__t" + index)) && tools.Contains("mcp__s0__big") &&

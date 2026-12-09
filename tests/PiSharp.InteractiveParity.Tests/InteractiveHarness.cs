@@ -199,7 +199,7 @@ internal sealed class InteractiveHarness : IAsyncDisposable
     private static HttpResponseMessage Sse(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "text/event-stream") };
 
     public static HttpResponseMessage AnthropicText(string text) => Sse(
-        Frame("message_start", new { type = "message_start", message = new { id = "msg_1", role = "assistant", model = "claude-sonnet-4-5", content = Array.Empty<object>(), usage = new { input_tokens = 3, output_tokens = 0 } } })
+        Frame("message_start", new { type = "message_start", message = new { id = "msg_1", role = "assistant", model = "claude-sonnet-4-6", content = Array.Empty<object>(), usage = new { input_tokens = 3, output_tokens = 0 } } })
         + Frame("content_block_start", new { type = "content_block_start", index = 0, content_block = new { type = "text", text = "" } })
         + Frame("content_block_delta", new { type = "content_block_delta", index = 0, delta = new { type = "text_delta", text } })
         + Frame("content_block_stop", new { type = "content_block_stop", index = 0 })
@@ -207,7 +207,7 @@ internal sealed class InteractiveHarness : IAsyncDisposable
         + Frame("message_stop", new { type = "message_stop" }));
 
     public static HttpResponseMessage AnthropicToolCall(string name, object input, string id = "toolu_01") => Sse(
-        Frame("message_start", new { type = "message_start", message = new { id = "msg_t", role = "assistant", model = "claude-sonnet-4-5", content = Array.Empty<object>(), usage = new { input_tokens = 3, output_tokens = 0 } } })
+        Frame("message_start", new { type = "message_start", message = new { id = "msg_t", role = "assistant", model = "claude-sonnet-4-6", content = Array.Empty<object>(), usage = new { input_tokens = 3, output_tokens = 0 } } })
         + Frame("content_block_start", new { type = "content_block_start", index = 0, content_block = new { type = "tool_use", id, name, input = new { } } })
         + Frame("content_block_delta", new { type = "content_block_delta", index = 0, delta = new { type = "input_json_delta", partial_json = JsonSerializer.Serialize(input) } })
         + Frame("content_block_stop", new { type = "content_block_stop", index = 0 })

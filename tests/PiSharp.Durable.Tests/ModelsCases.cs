@@ -44,7 +44,7 @@ internal static partial class Program
         {
             var handler = new RecordingHandler(_ => Sse(AnthropicText));
             using var models = Models(new() { ["ANTHROPIC_API_KEY"] = "test-key" }, handler);
-            var original = models.GetModel("anthropic", "claude-sonnet-4-5")!;
+            var original = models.GetModel("anthropic", "claude-opus-4-5")!;
             var model = original with { ContextWindow = 14_000, Wire = original.Wire!.SetItem("contextWindow", 14_000) };
             await models.CompleteSimpleAsync(model, UserTurn(new string('x', 14_000)), new DurableStreamOptions { MaxTokens = 8000, Reasoning = "medium" }, CancellationToken.None);
             var body = handler.Requests.Single().Json;
@@ -119,7 +119,7 @@ internal static partial class Program
                 """{"openai-completions":{"chat:tiny":{"type":"chat","id":"tiny","name":"Tiny","api":"openai-completions","provider":"local","baseUrl":"http://127.0.0.1:9/v1","reasoning":false,"input":["text"],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":4096,"maxTokens":512}}}"""));
             using var models = new NativeDurableModels(new() { Providers = ["openai"], Catalogs = [host], Environment = _ => null });
             Equal("local,openai", string.Join(",", models.Providers), "providers");
-            Check(models.GetModel("anthropic", "claude-sonnet-4-5") is null, "anthropic is not registered");
+            Check(models.GetModel("anthropic", "claude-opus-4-5") is null, "anthropic is not registered");
             Equal(512d, models.GetModel("local", "tiny")!.MaxTokens, "host model");
             Throws<ArgumentException>(() => new NativeDurableModels(new() { Providers = ["nope"] }), "unknown built-in provider");
         }),
@@ -169,12 +169,12 @@ internal static partial class Program
             var handler = new RecordingHandler(_ => Sse(AnthropicText));
             using (var oauth = Models(new() { ["ANTHROPIC_OAUTH_TOKEN"] = "test-oauth-token" }, handler))
             {
-                var message = await oauth.CompleteSimpleAsync(oauth.GetModel("anthropic", "claude-sonnet-4-5")!, UserTurn("hi"), null, CancellationToken.None);
+                var message = await oauth.CompleteSimpleAsync(oauth.GetModel("anthropic", "claude-opus-4-5")!, UserTurn("hi"), null, CancellationToken.None);
                 Equal(StopReason.Error, message.StopReason, "refused");
                 Check(ErrorText(message).Contains("ANTHROPIC_API_KEY", StringComparison.Ordinal), "names the variable: " + ErrorText(message));
             }
             using var models = Models(new() { ["ANTHROPIC_API_KEY"] = "test-anthropic-key" }, handler);
-            var answer = await models.CompleteSimpleAsync(models.GetModel("anthropic", "claude-sonnet-4-5")!, UserTurn("hi"), null, CancellationToken.None);
+            var answer = await models.CompleteSimpleAsync(models.GetModel("anthropic", "claude-opus-4-5")!, UserTurn("hi"), null, CancellationToken.None);
             Equal(StopReason.Stop, answer.StopReason, "answered");
             Equal("test-anthropic-key", handler.Requests.Single().Header("x-api-key"), "x-api-key");
         }),
@@ -234,7 +234,7 @@ internal static partial class Program
                 new DurableStreamOptions { Identity = new PiSharp.AI.ClientIdentity { UserAgent = PiSharp.AI.ClientUserAgent.Custom("acme-agent/2") } },
                 CancellationToken.None);
             var detailed = PiSharp.AI.ClientIdentities.FormatUserAgent(null);
-            Check(detailed.StartsWith("pi/1.7.0 (", StringComparison.Ordinal), "the default user agent: " + detailed);
+            Check(detailed.StartsWith("pi/1.8.0 (", StringComparison.Ordinal), "the default user agent: " + detailed);
             // RecordingHandler joins a header's values with commas, and HttpHeaders splits User-Agent into its products and comment.
             static string Recorded(string userAgent)
             {
@@ -265,7 +265,7 @@ internal static partial class Program
         {
             var handler = new RecordingHandler(_ => Sse(AnthropicText));
             using var models = Models(new() { ["ANTHROPIC_API_KEY"] = "test-anthropic-key" }, handler);
-            await models.CompleteSimpleAsync(models.GetModel("anthropic", "claude-sonnet-4-5")!, UserTurn("hi"), new DurableStreamOptions
+            await models.CompleteSimpleAsync(models.GetModel("anthropic", "claude-opus-4-5")!, UserTurn("hi"), new DurableStreamOptions
             {
                 MaxTokens = 4000, Reasoning = "medium", CacheRetention = "long",
                 Metadata = JsonValue.Object([new("user_id", "user-7"), new("ignored", 1)]),

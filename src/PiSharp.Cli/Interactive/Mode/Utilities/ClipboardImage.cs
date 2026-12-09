@@ -144,7 +144,7 @@ internal static partial class ClipboardImageReader
         (bool Available, ClipboardImage? Image) image = (false, null);
         if (environment.Platform == "linux")
         {
-            var wsl = Wsl.IsWSL(environment.Env, environment.ReadProcVersion);
+            var wsl = Wsl.IsWSL(environment.Env, environment.ReadProcVersion, isLinux: environment.Platform == "linux");
             if (IsWaylandSession(environment.Env) || wsl) image = await ReadClipboardImageViaWlPaste(environment).ConfigureAwait(false);
             if (!image.Available) image = await ReadClipboardImageViaXclip(environment).ConfigureAwait(false);
             // Preserve Linux's empty/unavailable distinction if Windows has no image.

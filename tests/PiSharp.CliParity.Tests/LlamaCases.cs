@@ -177,8 +177,10 @@ internal static partial class Program
         await LlamaRefresh(catalog, server.Url, publish);
         Names(["GET /models", "GET /props"], server.Seen(), "one props request (router autoload)");
         Check(server.Requests.All(request => request.Header("authorization") == "Bearer local"), "bearer key");
-        Names(["preset"], catalog.ChatModels.Select(model => model.Id), "chat models");
-        Names(["\"preset\" \"openai-completions\"", "\"preset\" \"llama-cpp-classify\""], Rows(publish.Persisted!.Models.OfType<JsonObject>(), "id", "api"), "persisted");
+        Names(["preset", "cache", "models-dir"], catalog.ChatModels.Select(model => model.Id), "chat models");
+        Names(["\"preset\" \"openai-completions\"", "\"cache\" \"openai-completions\"", "\"models-dir\" \"openai-completions\"",
+            "\"preset\" \"llama-cpp-classify\"", "\"cache\" \"llama-cpp-classify\"", "\"models-dir\" \"llama-cpp-classify\""],
+            Rows(publish.Persisted!.Models.OfType<JsonObject>(), "id", "api"), "persisted");
     }
 
     private static async Task LlamaNoAutoload()
@@ -481,19 +483,18 @@ internal static partial class Program
     }
 
     // packages/coding-agent/docs/llama-cpp.md ships with the CLI as docs/llama-cpp.md (as docs/codemode.md does): the attribution comment,
-    // then upstream's file byte for byte (its git blob 2bb0cd49a52db9622eccd49f7368ae7447cd1500 at v1.6.0, unchanged since v1.5.2: the
-    // unified llama entry point and the 9931 default port).
+    // then upstream's file byte for byte (its git blob 6574f8a4ced86edf9449e62894f3c4ed1d655e44 at v1.8.0).
     private static void LlamaGuide()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "docs", "llama-cpp.md");
         Check(File.Exists(path), "docs/llama-cpp.md next to the CLI: " + path);
         var bytes = File.ReadAllBytes(path);
         var newline = Array.IndexOf(bytes, (byte)'\n');
-        Equal("<!-- Pi faac585884ae2c013a6b1400f3e9e77f10b34bac (MIT, Copyright (c) 2025 Mario Zechner): packages/coding-agent/docs/llama-cpp.md, unchanged except this comment. -->",
+        Equal("<!-- Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT, Copyright (c) 2025 Mario Zechner): packages/coding-agent/docs/llama-cpp.md, unchanged except this comment. -->",
             System.Text.Encoding.UTF8.GetString(bytes, 0, newline), "attribution line");
         var upstream = bytes[(newline + 1)..];
         var blob = Convert.ToHexStringLower(System.Security.Cryptography.SHA1.HashData([.. System.Text.Encoding.ASCII.GetBytes($"blob {upstream.Length}\0"), .. upstream]));
-        Equal("2bb0cd49a52db9622eccd49f7368ae7447cd1500", blob, "the rest is upstream's v1.6.0 blob");
+        Equal("6574f8a4ced86edf9449e62894f3c4ed1d655e44", blob, "the rest is upstream's v1.8.0 blob");
         Check(File.Exists(Path.Combine(AppContext.BaseDirectory, "docs", "codemode.md")), "next to docs/codemode.md");
     }
 
@@ -501,7 +502,7 @@ internal static partial class Program
     private static async Task LlamaOutsideInteractive()
     {
         using var sandbox = new Sandbox("llama-noninteractive");
-        var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "/llama");
+        var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "/llama");
         Equal(0, code, "print exit; " + stderr);
         Equal("", stdout, "print output");
         Equal(0, sandbox.Requests.Count, "print: no model request");

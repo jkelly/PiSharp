@@ -43,7 +43,7 @@ internal static class InteractiveModeHost
             Rpc = client, Settings = settings, Startup = startup, Terminal = terminal, Loop = loop,
             ConsoleLog = line => { lock (consoleLines) consoleLines.Add(line); },
             TakeUnnotifiedCrash = () => PiSharp.CodingAgent.Diagnostics.CrashLog.TakeUnnotifiedCrash(crashLogPath) is { } crash
-                ? new CrashNoticeInfo(DateTimeOffset.TryParse(crash.Timestamp, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at.ToLocalTime().ToString("G", System.Globalization.CultureInfo.CurrentCulture) : crash.Timestamp, crash.Message)
+                ? new CrashNoticeInfo(DateTimeOffset.TryParse(crash.Timestamp, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at.ToLocalTime().ToString("G", System.Globalization.CultureInfo.CurrentCulture) : crash.Timestamp, crash.Message, crash.Kind)
                 : null,
             RecordCrashImpl = (kind, error, sessionFile, cwd) => PiSharp.Cli.Diagnostics.CrashReporting.RecordCrash(kind, error, sessionFile, cwd, crashLogPath),
             HasTrustRequiringProjectResources = cwd => ProjectTrustStore.HasTrustRequiringProjectResources(cwd, startup.Home),

@@ -49,7 +49,7 @@ public static partial class TerminalImage
         var termProgram = Env("TERM_PROGRAM"); var terminalEmulator = Env("TERMINAL_EMULATOR"); var term = Env("TERM"); var colorTerm = Env("COLORTERM");
         var trueColorHint = colorTerm is "truecolor" or "24bit" || term.EndsWith("-direct", StringComparison.Ordinal);
         if (Has("TMUX") || term.StartsWith("tmux", StringComparison.Ordinal)) return new(ImageProtocol.None, trueColorHint, tmuxForwardsHyperlinks());
-        if (term.StartsWith("screen", StringComparison.Ordinal)) return new(ImageProtocol.None, trueColorHint, false);
+        if (term.StartsWith("screen", StringComparison.Ordinal)) return new(ImageProtocol.None, term.EndsWith("-direct", StringComparison.Ordinal), false);
         // Herdr forwards OSC 8 hyperlinks and supports the Kitty graphics protocol. Check it before outer-terminal detection because
         // variables like KITTY_WINDOW_ID can leak into its panes.
         if (termProgram == "herdr") return new(ImageProtocol.Kitty, trueColorHint, true);
