@@ -131,7 +131,7 @@ internal static partial class Program
             using var sandbox = new Sandbox("prompt-resources");
             sandbox.Write(Path.Combine(sandbox.Cwd, "AGENTS.md"), "Use tabs.");
             var skill = sandbox.Write(Path.Combine(sandbox.AgentDir, "skills", "deploy", "SKILL.md"), "---\nname: deploy\ndescription: Deploy the app <safely>\n---\nSteps.");
-            var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "--append-system-prompt", "Extra rule.", "hi");
+            var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "--append-system-prompt", "Extra rule.", "hi");
             Equal(0, code, "exit; " + stderr);
             var body = sandbox.Requests[0].Json;
             var system = string.Join("\n\n", body.GetProperty("system").EnumerateArray().Select(block => block.GetProperty("text").GetString()));

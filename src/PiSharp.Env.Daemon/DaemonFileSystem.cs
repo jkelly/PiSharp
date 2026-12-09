@@ -73,6 +73,7 @@ internal sealed class DaemonFileSystem(string cwd, int maxHandles) : IAsyncDispo
             }
             case "truncate": (await local.TruncateFileAsync(PathArg(), Number(json, "size"), context).ConfigureAwait(false)).GetOrThrow(); return EnvDaemonReply.Empty;
             case "fsync": (await local.FlushFileAsync(PathArg(), context).ConfigureAwait(false)).GetOrThrow(); return EnvDaemonReply.Empty;
+            case "fsyncdir": (await local.FlushDirAsync(PathArg(), context).ConfigureAwait(false)).GetOrThrow(); return EnvDaemonReply.Empty;
             case "rename": (await local.RenameFileAsync(PathArg(), PathArg("to"), context).ConfigureAwait(false)).GetOrThrow(); return EnvDaemonReply.Empty;
             case "mkdir": (await local.CreateDirAsync(PathArg(), new() { Recursive = Flag(json, "recursive") }, context).ConfigureAwait(false)).GetOrThrow(); return EnvDaemonReply.Empty;
             case "rm":

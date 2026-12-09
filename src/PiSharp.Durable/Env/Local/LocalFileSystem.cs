@@ -191,6 +191,43 @@ public class LocalFileSystem : IFileSystem
     internal virtual void SyncFile(FileStream stream) => stream.Flush(flushToDisk: true);
 
     /// <inheritdoc/>
+    public virtual Task<Result<Unit, FileError>> FlushDirAsync(string path, DurableContext context) => Run<Unit>(path, context, resolved =>
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            if (!Directory.Exists(resolved))
+                return File.Exists(resolved)
+                    ? new FileError(FileErrorCode.NotDirectory, "Not a directory", resolved)
+                    : new FileError(FileErrorCode.NotFound, "ENOENT: no such file or directory", resolved);
+        }
+        SyncDirectory(resolved);
+        return After(context, resolved, Unit.Value);
+    });
+
+    /// <summary>Flushes a directory's list of names to the storage device (upstream <c>flushDir</c>; a seam for tests).</summary>
+    internal virtual void SyncDirectory(string resolved)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Retry(() =>
+            {
+                using var handle = NativeFiles.OpenDirectoryForFlush(resolved);
+                if (handle.IsInvalid)
+                    throw System.Runtime.InteropServices.Marshal.GetExceptionForHR(System.Runtime.InteropServices.Marshal.GetHRForLastWin32Error())
+                        ?? new IOException($"Win32 open directory error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}");
+                if (!NativeFiles.IsDirectoryHandle(handle))
+                    throw new FileError(FileErrorCode.NotDirectory, "Not a directory", resolved);
+                if (!NativeFiles.FlushBuffers(handle))
+                    throw System.Runtime.InteropServices.Marshal.GetExceptionForHR(System.Runtime.InteropServices.Marshal.GetHRForLastWin32Error())
+                        ?? new IOException($"FlushFileBuffers error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}");
+            });
+            return;
+        }
+        if (NativeFiles.FlushPosixDirectory(resolved, out var message) is { } code)
+            throw new FileError(code, message, resolved);
+    }
+
+    /// <inheritdoc/>
     public virtual Task<Result<Unit, FileError>> RenameFileAsync(string sourcePath, string destinationPath, DurableContext context)
     {
         string source, destination;

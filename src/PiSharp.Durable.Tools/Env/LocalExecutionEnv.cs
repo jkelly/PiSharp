@@ -81,6 +81,7 @@ public class LocalExecutionEnv : LocalFileSystem, IExecutionEnv
         string program;
         ImmutableArray<string> arguments;
         byte[]? standardInput = null;
+        string? envCommand = null;
         if (command.IsScript)
         {
             ShellConfiguration shell;
@@ -93,6 +94,7 @@ public class LocalExecutionEnv : LocalFileSystem, IExecutionEnv
             program = shell.Shell;
             arguments = shell.CommandArguments(command.Script!);
             if (shell.CommandTransport == ShellCommandTransport.Stdin) standardInput = Encoding.UTF8.GetBytes(command.Script!);
+            else if (shell.CommandTransport == ShellCommandTransport.Env) envCommand = command.Script!;
         }
         else
         {
@@ -104,6 +106,8 @@ public class LocalExecutionEnv : LocalFileSystem, IExecutionEnv
             return new ExecutionError(ExecutionErrorCode.SpawnError, $"Working directory does not exist: {cwd}\nCannot execute bash commands.");
 
         var environment = Environment(options);
+        if (envCommand is not null)
+            environment = environment.SetItem(ShellDiscovery.CommandEnvironmentVariable, envCommand);
         LocalProcess process;
         try
         {

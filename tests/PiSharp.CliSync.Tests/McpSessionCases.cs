@@ -122,7 +122,7 @@ internal static partial class Program
                 replies.Add(id);
                 return AnthropicStream(id);
             });
-            await using var rpc = new LiveRpc([.. LiveArgs(root, "anthropic", "claude-sonnet-4-5"), .. extra],
+            await using var rpc = new LiveRpc([.. LiveArgs(root, "anthropic", "claude-opus-4-5"), .. extra],
                 new(Env(("ANTHROPIC_API_KEY", "env-key")), () => provider), host);
             await rpc.Prompt("first", "first");
             // The background server connected and its tools were published at an idle boundary before the next prompt.
@@ -197,7 +197,7 @@ internal static partial class Program
         });
         var provider = new LiveEndpoint(seen => seen.Url == MessagesUrl ? AnthropicStream() : throw new InvalidOperationException("Unexpected URL " + seen.Url));
         var host = new McpSessionHost(agent, Path.Combine(root, "home"), () => []) { CreateHttpHandler = () => mcp };
-        await using (var rpc = new LiveRpc(LiveArgs(root, "anthropic", "claude-sonnet-4-5"), new(Env(("ANTHROPIC_API_KEY", "env-key")), () => provider), host))
+        await using (var rpc = new LiveRpc(LiveArgs(root, "anthropic", "claude-opus-4-5"), new(Env(("ANTHROPIC_API_KEY", "env-key")), () => provider), host))
             await RunPrompts(rpc, "hello");
         Check(ToolNames(provider.Snapshot().Single()).Contains("mcp__remote__fetch"), "OAuth server tool declared");
         Names(["initialize", "notifications/initialized", "tools/list"], methods.Select(row => row.Method).Distinct(), "MCP methods");

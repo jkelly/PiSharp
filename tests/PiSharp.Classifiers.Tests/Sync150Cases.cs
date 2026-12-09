@@ -119,7 +119,7 @@ internal static partial class Program
         ("sync150.catalog-compat-drives-the-image-form", async () =>
         {
             var registry = PiSharp.Cli.Extensions.NativeExtensionModelOperations.CreateDefaultRegistry(
-                name => name switch { "OPENROUTER_API_KEY" => "router", "TYPESAFE_API_KEY" => "typesafe", "OPENCODE_API_KEY" => "opencode", _ => null }, authPath: null);
+                name => name switch { "OPENROUTER_API_KEY" => "router", "TYPESAFE_API_KEY" => "typesafe", "OPENCODE_API_KEY" => "opencode", "AI_GATEWAY_API_KEY" => "vercel", _ => null }, authPath: null);
             var router = (ClassifierModel)registry.GetModelOfType(ModelType.Classifier, "openrouter", "~typesafe/jev-latest")!;
             var http = FakeHttp.Always(() => FakeHttp.Json(ApprovalAnswer));
             await registry.ClassifyAsync(router, ImagesContext(("cG5n", "image/png")), new ClassifierOptions { Http = http.Client });
@@ -129,13 +129,13 @@ internal static partial class Program
             await registry.ClassifyAsync(typesafe, ImagesContext(("cG5n", "image/png")), new ClassifierOptions { Http = http.Client });
             Equal("https://api.typesafe.ai/v1/systemone", http.Requests[1].Url, "typesafe url");
             Equal("true", http.Requests[1].Headers["typesafe-danger-zone-images"], "typesafe opt-in");
-            // OpenCode's Jev classifiers are text-only and moved to the System One endpoint.
+            // OpenCode's Jev classifiers moved to the System One endpoint (1.8.0 adds image support; text-only rejection is checked on a text-only catalog model).
             var opencode = (ClassifierModel)registry.GetModelOfType(ModelType.Classifier, "opencode", "jev-1.13")!;
             await registry.ClassifyAsync(opencode, ApprovalContext, new ClassifierOptions { Http = http.Client });
             Equal("https://opencode.ai/inference/systemone/v1/systemone", http.Requests[2].Url, "opencode url");
-            // model-operations.ts rejects images for a text-only catalog entry before the API runs.
-            Equal("Model opencode/jev-1.13 does not accept image input",
-                (await registry.ClassifyAsync(opencode, ImagesContext(("cG5n", "image/png")), new ClassifierOptions { Http = http.Client })).ErrorMessage, "opencode text-only");
+            var textOnly = (ClassifierModel)registry.GetModelOfType(ModelType.Classifier, "vercel-ai-gateway", "typesafe-ai/jev-1.13.0")!;
+            Equal("Model vercel-ai-gateway/typesafe-ai/jev-1.13.0 does not accept image input",
+                (await registry.ClassifyAsync(textOnly, ImagesContext(("cG5n", "image/png")), new ClassifierOptions { Http = http.Client })).ErrorMessage, "vercel text-only");
             Equal(3, http.Requests.Count, "the text-only rejection sends nothing");
         }),
     ];

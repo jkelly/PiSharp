@@ -1,7 +1,7 @@
 import { defineSourceChecks } from './sync-source-checks.mjs';
 
 defineSourceChecks({
-  lockPath: 'compatibility/target.lock.json',
+  lockPath: 'compatibility/target.v1.7.0.lock.json',
   previousLockPath: 'compatibility/target.v1.6.0.lock.json',
   previousLockSha256: '14f2d8111180f457616cd5041168f11d5991d9d6eadf6008256e409a3b0eaacd',
   inventoryPath: 'compatibility/sync-1.7.0-files.json',

@@ -18,7 +18,8 @@ public static class PiConfigurationSchemas
     public const string SettingsFileName = "settings.schema.json";
     public const string KeybindingsFileName = "keybindings.schema.json";
     public const string ThemeFileName = "theme.schema.json";
-    public static IReadOnlyList<string> FileNames { get; } = [ModelsFileName, SettingsFileName, KeybindingsFileName, ThemeFileName];
+    public const string McpFileName = "mcp.schema.json";
+    public static IReadOnlyList<string> FileNames { get; } = [ModelsFileName, SettingsFileName, KeybindingsFileName, ThemeFileName, McpFileName];
 
     /// <summary>The published URL of a schema file (its <c>$id</c>).</summary>
     public static string Url(string fileName) => BaseUrl + "/" + fileName;
@@ -38,6 +39,7 @@ public static class PiConfigurationSchemas
     private static readonly Lazy<TypeBoxJsonSchema> settings = new(() => TypeBoxJsonSchema.FromPublished(Read(SettingsFileName)));
     private static readonly Lazy<TypeBoxJsonSchema> keybindings = new(() => TypeBoxJsonSchema.FromPublished(Read(KeybindingsFileName)));
     private static readonly Lazy<TypeBoxJsonSchema> theme = new(() => TypeBoxJsonSchema.FromPublished(Read(ThemeFileName)));
+    private static readonly Lazy<TypeBoxJsonSchema> mcp = new(() => TypeBoxJsonSchema.FromPublished(Read(McpFileName)));
     private static readonly Lazy<TypeBoxJsonSchema> keybindingValue = new(() => Definition(KeybindingsFileName, "KeybindingValue"));
 
     /// <summary>model-config.ts ModelsConfigSchema.</summary>
@@ -48,6 +50,8 @@ public static class PiConfigurationSchemas
     public static TypeBoxJsonSchema Keybindings => keybindings.Value;
     /// <summary>theme-schema.ts ThemeJsonSchema.</summary>
     public static TypeBoxJsonSchema Theme => theme.Value;
+    /// <summary>mcp-config-schema.ts McpConfigSchema.</summary>
+    public static TypeBoxJsonSchema Mcp => mcp.Value;
     /// <summary>key-id-schema.ts KeybindingValueSchema: a key id or an array of key ids.</summary>
     public static TypeBoxJsonSchema KeybindingValue => keybindingValue.Value;
 

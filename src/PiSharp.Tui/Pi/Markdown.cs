@@ -200,6 +200,8 @@ public sealed partial class Markdown : IComponent
         return index >= 0 ? styled[..index] : "";
     }
 
+    private string ApplyBlockTextStyle(string value, StyleContext? context) => context is not null ? context.ApplyText(value) : ApplyDefaultStyle(value);
+
     private StyleContext DefaultContext() => new(ApplyDefaultStyle, DefaultStylePrefix());
 
     private List<string> RenderToken(MarkdownToken token, int width, string? nextType, StyleContext? context = null)
@@ -226,7 +228,7 @@ public sealed partial class Markdown : IComponent
                 var rendered = !token.Pending && options.RenderLatex ? Latex.Render(token.Text, display: true) : null;
                 // A 2D layout cannot be wrapped row by row; fall back to the raw source when it does not fit.
                 if (rendered is null || rendered.Split('\n').Any(line => TextUtils.VisibleWidth(line) > width)) rendered = token.Raw.Trim();
-                foreach (var line in rendered.Split('\n')) lines.Add(ApplyDefaultStyle(line));
+                foreach (var line in rendered.Split('\n')) lines.Add(ApplyBlockTextStyle(line, context));
                 if (nextType is not null && nextType != "space") lines.Add("");
                 break;
             }
@@ -281,7 +283,7 @@ public sealed partial class Markdown : IComponent
                 lines.Add(theme.Hr(TextUtils.Repeat("─", Math.Min(width, 80))));
                 if (nextType is not null && nextType != "space") lines.Add("");
                 break;
-            case "html": lines.Add(ApplyDefaultStyle(TextUtils.JsTrim(StripHtmlComments(token.Raw)))); break;
+            case "html": lines.Add(ApplyBlockTextStyle(TextUtils.JsTrim(StripHtmlComments(token.Raw)), context)); break;
             case "space": lines.Add(""); break;
             default: if (token.Text.Length > 0 || token.Type is "image") lines.Add(token.Text); break;
         }
@@ -356,7 +358,7 @@ public sealed partial class Markdown : IComponent
                 ? options.PreserveOrderedListMarkers && OrderedMarker().Match(item.Raw) is { Success: true } ordered ? ordered.Groups[1].Value + " " : $"{start + i}. "
                 : options.PreserveOrderedListMarkers && UnorderedMarker().Match(item.Raw) is { Success: true } unordered ? unordered.Groups[1].Value + " " : "- ";
             var marker = bullet + (item.Task ? $"[{(item.Checked ? "x" : " ")}] " : "");
-            var firstPrefix = indent + theme.ListBullet(marker);
+            var firstPrefix = indent + theme.ListBullet(marker) + (context?.StylePrefix ?? "");
             var continuation = indent + new string(' ', TextUtils.VisibleWidth(marker));
             var itemWidth = Math.Max(1, width - TextUtils.VisibleWidth(firstPrefix));
             var any = false;

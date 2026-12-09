@@ -68,6 +68,7 @@ internal static partial class Program
             ("results.tool-annotations-reach-the-plan", ToolAnnotationsReachThePlan)
         };
         cases.AddRange(Sync160McpCases());
+        cases.AddRange(Sync180McpCases());
         var results = new List<object>(); var failures = 0;
         if (args is ["--only", var prefix]) cases.RemoveAll(test => !test.Id.StartsWith(prefix, StringComparison.Ordinal));
         foreach (var test in cases)

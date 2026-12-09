@@ -34,8 +34,9 @@ internal static partial class Program
             [PiConfigurationSchemas.SettingsFileName] = "f1dce702684ae821d249db442f745ec38a847b1f", // v1.7.0
             [PiConfigurationSchemas.KeybindingsFileName] = "aa3b3e9be501475ce465855ee676abe32b8b9c2e",
             [PiConfigurationSchemas.ThemeFileName] = "95350a58db931d116d982d3212dbfd2c5c946760",
+            [PiConfigurationSchemas.McpFileName] = "1c5f8ed5542c929758a8a64ce625da7395237cbc", // v1.8.0
         };
-        Names(blobs.Keys, PiConfigurationSchemas.FileNames, "the four published schemas");
+        Names(blobs.Keys, PiConfigurationSchemas.FileNames, "the five published schemas");
         foreach (var (name, blob) in blobs)
         {
             Equal(blob, GitBlob(PiConfigurationSchemas.ReadBytes(name)), name + " upstream baseline");

@@ -32,7 +32,7 @@ internal static class Sync152SessionCases
         await using var pi = new InteractiveHarness("sync152-startup-fork");
         var source = Source(pi); var original = File.ReadAllBytes(source);
         pi.MissingCwdChoice = (_, _) => MissingSessionCwdChoice.Fork;
-        pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular", "--session", source);
+        pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular", "--session", source);
         await pi.WaitFor("escape interrupt");
         var current = pi.Mode!.Session.SessionFile!;
         Check(!PiPaths.PathsEqual(current, source), "fork creates another file");
@@ -47,7 +47,7 @@ internal static class Sync152SessionCases
     {
         await using var pi = new InteractiveHarness("sync152-import-" + choice);
         var source = Source(pi); var original = File.ReadAllBytes(source);
-        pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular");
+        pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular");
         await pi.WaitFor("escape interrupt");
         var previous = pi.Mode!.Session.SessionFile;
         await pi.Submit("/import " + source);

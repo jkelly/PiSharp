@@ -147,7 +147,7 @@ public sealed class AcpSession : IHarnessSession
             {
                 ["name"] = "pisharp-desktop",
                 ["title"] = "PiSharp Desktop",
-                ["version"] = "1.7.0",
+                ["version"] = "1.8.0",
             },
             ["clientCapabilities"] = new JsonObject
             {

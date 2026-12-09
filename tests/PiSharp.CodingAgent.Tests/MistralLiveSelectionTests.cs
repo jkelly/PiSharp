@@ -27,7 +27,7 @@ internal static class MistralLiveSelectionTests
                 Check(selection.Definition.Raw.Value.GetProperty("cost").GetProperty(field).GetDouble() == value.GetProperty("cost").GetProperty(field).GetDouble());
             Check(selection.Definition.DeclaresImageInput == value.GetProperty("input").EnumerateArray().Any(item => item.GetString() == "image")); count++;
         }
-        Check(count == 23); return Task.CompletedTask;
+        Check(count == 22); return Task.CompletedTask;
     }
     private static async Task Routes()
     {

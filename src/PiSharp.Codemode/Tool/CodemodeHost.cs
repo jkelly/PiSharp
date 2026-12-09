@@ -19,6 +19,8 @@ public interface ICodemodeModelRuntime
     JsonData? GetModelOfType(ModelType type, string provider, string id);
     /// <summary><paramref name="model"/> is the registry's own entry, resolved by provider and id.</summary>
     Task<ClassifierResult> ClassifyAsync(JsonData model, ClassifierContext context, CancellationToken cancellationToken);
+    Task<ClassifierResult> ClassifyAsync(JsonData model, ClassifierContext context, string? sessionId, CancellationToken cancellationToken) =>
+        ClassifyAsync(model, context, cancellationToken);
     Task<AssistantImages> GenerateImagesAsync(JsonData model, ImagesContext context, CancellationToken cancellationToken);
     /// <summary>Accepts the two model-specific image generation options exposed to scripts.</summary>
     Task<AssistantImages> GenerateImagesAsync(JsonData model, ImagesContext context, CodemodeImageOptions? options, CancellationToken cancellationToken) =>
@@ -26,8 +28,11 @@ public interface ICodemodeModelRuntime
             : throw new NotSupportedException("This model host does not support image generation options.");
 }
 
-/// <summary>Optional provider-specific aspect ratio and size for a script's image request.</summary>
-public sealed record CodemodeImageOptions(string? AspectRatio, string? Size);
+/// <summary>Optional provider-specific aspect ratio, size, and session identifier for a script's image request.</summary>
+public sealed record CodemodeImageOptions(string? AspectRatio, string? Size)
+{
+    public string? SessionId { get; init; }
+}
 
 /// <summary>The outcome of one nested call through the session's tool pipeline. <paramref name="Result"/> is the tool result
 /// (<c>{ content, details?, structuredContent?, ... }</c>); <see cref="ScriptValue"/> overrides its <c>structuredContent</c>
@@ -51,6 +56,8 @@ public interface ICodemodeHost
     ValueTask AppendStoreEntryAsync(JsonData data, CancellationToken cancellationToken);
     /// <summary>The model registry, or null when scripts get no <c>models</c> namespace.</summary>
     ICodemodeModelRuntime? Models { get; }
+    /// <summary>Optional session identifier forwarded to <c>models.classify()</c> and <c>models.generateImages()</c>.</summary>
+    string? SessionId => null;
 }
 
 /// <summary>Store entries and output files shared by hosts.</summary>

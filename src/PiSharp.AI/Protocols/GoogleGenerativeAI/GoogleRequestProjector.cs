@@ -396,7 +396,7 @@ public static class GoogleRequestProjector
         var normalized = id.ToLowerInvariant();
         return Regex.IsMatch(normalized, @"gemini-3(?:\.[0-9]+)?-(?:pro|flash)|gemma-?4") || Major(normalized) >= 4 || normalized is "gemini-flash-latest" or "gemini-flash-lite-latest";
     }
-    private static bool ValidSignature(string? value) => value is { Length: > 0 } && value.Length % 4 == 0 && Regex.IsMatch(value, @"^[A-Za-z0-9+/]+={0,2}$");
+    private static bool ValidSignature(string? value) => value is { Length: > 0 } && value.Length % 4 == 0 && Regex.IsMatch(value, @"^[A-Za-z0-9+/_-]+={0,2}$");
     private static bool IsIndex(string key) => uint.TryParse(key, System.Globalization.NumberStyles.None,
         System.Globalization.CultureInfo.InvariantCulture, out var index) && index != uint.MaxValue &&
         index.ToString(System.Globalization.CultureInfo.InvariantCulture) == key;

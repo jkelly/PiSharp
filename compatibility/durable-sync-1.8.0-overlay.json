@@ -1,0 +1,589 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "tag": "v1.8.0",
+    "commit": "867444aa64f64a5dd69efe74a620530fa5fd37ea",
+    "tree": "2e6c7425587fe76294f51d18db4baa7a5270fd24"
+  },
+  "previous": {
+    "tag": "v1.7.0",
+    "commit": "fb0fe823539f6d04850f6e34748c01f01f212e1f",
+    "tree": "12bd22b80a5e430b42054f55b5cf7885320950fb"
+  },
+  "targetLock": "compatibility/target.lock.json",
+  "preservedMap": "compatibility/durable-port-map.v1.5.0.json",
+  "preservedMapSha256": "45fb24e89fb9d0c63ccc2fd8c05dd6e66f3b63fad0d7500f2964303380690ee2",
+  "previousOverlay": "compatibility/durable-sync-1.7.0-overlay.json",
+  "scope": "Changed Durable files and mapped Chord files used by Durable. Locations identify native counterparts; the overlay records source coverage, not execution evidence.",
+  "rows": [
+    {
+      "upstream": "packages/chord/src/delta/index.ts",
+      "change": "M",
+      "beforeBlob": "1af25be293386970a8ec8ed0ca64dc5fe64c1de4",
+      "afterBlob": "158ee8c1c758e2a39cc2c86c0edaef196bcade4e",
+      "nativeLocation": "src/PiSharp.Durable/Chord/Delta/Ops.cs"
+    },
+    {
+      "upstream": "packages/chord/src/sqlite/database.ts",
+      "change": "M",
+      "beforeBlob": "6a8e6715be8324460c0eacab0d821b22246f694f",
+      "afterBlob": "be0e80ec72931ac4032e42d0a7de4bd4b256f26e",
+      "nativeLocation": "src/PiSharp.Durable.Sqlite/Database.cs"
+    },
+    {
+      "upstream": "packages/chord/src/sqlite/index.ts",
+      "change": "M",
+      "beforeBlob": "322d402364261bb289540191c999e4b63219fb23",
+      "afterBlob": "0fcb7375b53ea140c55402a90008608cc53c6d07",
+      "nativeLocation": "src/PiSharp.Durable.Sqlite/Database.cs"
+    },
+    {
+      "upstream": "packages/durable/CHANGELOG.md",
+      "change": "M",
+      "beforeBlob": "67e6068fadc717ff83ae2ac4af42e169d96810c3",
+      "afterBlob": "dd9c3988221c8f824c26ad46140f07e1d3986dc6",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/README.md",
+      "change": "M",
+      "beforeBlob": "d6af5881c6796d925b2107f71a383fd287f9216a",
+      "afterBlob": "528ead2b864b186f8bebf33b04101d9bd6a1e729",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/docs/spec.md",
+      "change": "M",
+      "beforeBlob": "55f761af4ad39e81137ffc98616371dbe34c9795",
+      "afterBlob": "9cc23547a29677bb87f5e07951253cb5e97cdc3a",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/package.json",
+      "change": "M",
+      "beforeBlob": "abe5c3f6c6cc675d8b35be286f3a456833d3d5f5",
+      "afterBlob": "de3d8bc23f5ee29215b5126ac39fef0001951ada",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/src/codemode/codemode.ts",
+      "change": "M",
+      "beforeBlob": "0f06539fbd86ee5f0f88704f935f3d12f3f9d17d",
+      "afterBlob": "a97d7104da0090fe6160308f01d9975100fc680c",
+      "nativeLocation": "src/PiSharp.Durable.Tools/Codemode/Codemode.cs"
+    },
+    {
+      "upstream": "packages/durable/src/documents.ts",
+      "change": "M",
+      "beforeBlob": "284565f312ca3bba98a2dc7df34723e4f75c5654",
+      "afterBlob": "b86176d637b4137c72d7690151df8c299e57fc3d",
+      "nativeLocation": "src/PiSharp.Durable/Documents.cs"
+    },
+    {
+      "upstream": "packages/durable/src/env/index.ts",
+      "change": "M",
+      "beforeBlob": "8046512e4e05eeefb7abd7302f43f19372a097e1",
+      "afterBlob": "9ea233997241accaa1da5d6ebde5f7672e9a57bc",
+      "nativeLocation": "src/PiSharp.Durable/Env/Env.cs"
+    },
+    {
+      "upstream": "packages/durable/src/env/node.ts",
+      "change": "M",
+      "beforeBlob": "742975f2dc1f1e83b355c273283f4da4b96995a3",
+      "afterBlob": "4e8f452cf20e4d266c2a43e572fe10a5665a51be",
+      "nativeLocation": [
+        "src/PiSharp.Durable/Env/Local/LocalFileSystem.cs",
+        "src/PiSharp.Durable.Tools/Env/LocalExecutionEnv.cs"
+      ]
+    },
+    {
+      "upstream": "packages/durable/src/harness/task-graph.ts",
+      "change": "M",
+      "beforeBlob": "5fa0037d359a51d12a82bbbd240279ca6bd5f3c4",
+      "afterBlob": "582e39c72c75dfd2e0e4690031b81a6212672801",
+      "nativeLocation": "src/PiSharp.Durable/Harness/TaskGraph.cs"
+    },
+    {
+      "upstream": "packages/durable/src/harness/view.ts",
+      "change": "M",
+      "beforeBlob": "cf4949236a9aa09bd9c674a07a301179051b8bfd",
+      "afterBlob": "470240674fc75023315d5ae3199f6b97abc4f04c",
+      "nativeLocation": "src/PiSharp.Durable/Harness/View.cs"
+    },
+    {
+      "upstream": "packages/durable/src/ids.ts",
+      "change": "M",
+      "beforeBlob": "f69ffebd150d7ef7d9a9a425afab070620778d3c",
+      "afterBlob": "bcb28a21e96f894467c89770128318ea43c1fd2f",
+      "nativeLocation": "src/PiSharp.Durable/Ids.cs"
+    },
+    {
+      "upstream": "packages/durable/src/images/encode.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "58b4751de50b2aea7b885d6f19c5148b00b22145",
+      "nativeLocation": "src/PiSharp.Durable.Tools/Images/Images.cs"
+    },
+    {
+      "upstream": "packages/durable/src/images/index.ts",
+      "change": "M",
+      "beforeBlob": "ec9a2e0a30c43df1023fd286c7fd4fc9cb88c7ee",
+      "afterBlob": "393753380f68ef32d69e9bcebe97ceac342e30e8",
+      "nativeLocation": "src/PiSharp.Durable.Tools/Images/Images.cs"
+    },
+    {
+      "upstream": "packages/durable/src/images/node-worker.ts",
+      "change": "M",
+      "beforeBlob": "2fbf78442db1502e89b9df1657149bf520df97c4",
+      "afterBlob": "25c93198af2a73d1dbb2b4facc77e5038f9d58da",
+      "nativeLocation": "src/PiSharp.Durable.Tools/Images/NodeWorker.cs"
+    },
+    {
+      "upstream": "packages/durable/src/images/node.ts",
+      "change": "M",
+      "beforeBlob": "da4a9b5091fa21b70bd4ba09424dfceff27ec937",
+      "afterBlob": "dd2bae9a48348ac3741e7d48a3c257160bba3312",
+      "nativeLocation": "src/PiSharp.Durable.Tools/Images/Node.cs"
+    },
+    {
+      "upstream": "packages/durable/src/images/pi-images/cloudflare.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "d986497ae297a400a46a9ce2688158a9da74cd17",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/src/images/pi-images/index.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "ea5ea07837b56ae804d4a84853f4084554d6a8ac",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/src/images/pi-images/installed.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "83532a2a883c5ec72f21f8ebfaba0935cbdb8644",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/src/images/pi-images/node-worker.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "8a4ceb18bfb3b78daf735b84cb83de617b7fe576",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/src/images/pi-images/node.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "837311d5553860a50bbc066f3182e14c5523a7c9",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/src/images/pi-images/processor.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "bcddb94578d1d052f19b95981dca4c24446f69c8",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/src/images/pi-images/wasm.d.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "0c67a74ffc0eabaeeb77b8e5d8e22522f4489f38",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/src/images/thread.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "41dc3dbe55810f5b1d40f7d2664c5b0c1f3cb636",
+      "nativeLocation": "src/PiSharp.Durable.Tools/Images/Images.cs"
+    },
+    {
+      "upstream": "packages/durable/src/session/session.ts",
+      "change": "M",
+      "beforeBlob": "1340257b96fca2b049189ff91777f3983f24c49b",
+      "afterBlob": "d3e573c6cde455ef9b13b7d4d4b828f97747842a",
+      "nativeLocation": "src/PiSharp.Durable/Session/Session.cs"
+    },
+    {
+      "upstream": "packages/durable/src/session/transaction.ts",
+      "change": "M",
+      "beforeBlob": "863350060f09dca18050d4ea6bfaa235eda7f0ce",
+      "afterBlob": "4dbe3f2f23baed70539b88672b19033c50f18f98",
+      "nativeLocation": "src/PiSharp.Durable/Session/Transaction.cs"
+    },
+    {
+      "upstream": "packages/durable/src/storage/jsonl/storage.ts",
+      "change": "M",
+      "beforeBlob": "91918c38d4565d8afc468e188487dab6d3c99bdf",
+      "afterBlob": "514a1cb4cc9a9b4123174f3775998e5dd6ea8c05",
+      "nativeLocation": "src/PiSharp.Durable/Storage/Jsonl/JsonlStorage.cs"
+    },
+    {
+      "upstream": "packages/durable/src/storage/sqlite/commit.ts",
+      "change": "M",
+      "beforeBlob": "f929665f522e09ff8c42490ced702cdae9a19226",
+      "afterBlob": "766cb9fb4186b0f902ef3ec295cda316ca7ece83",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/src/storage/sqlite/migrations.ts",
+      "change": "M",
+      "beforeBlob": "a5ee244ae9e206d8b9a2e911dee5ca0749036d9c",
+      "afterBlob": "3500eecdc246090e5260bd77990aff840ef75f70",
+      "nativeLocation": "src/PiSharp.Durable.Sqlite/Migrations.cs"
+    },
+    {
+      "upstream": "packages/durable/src/storage/sqlite/rows.ts",
+      "change": "M",
+      "beforeBlob": "645ba66250a6d4fc58c264635dddab58f0349ba3",
+      "afterBlob": "a4f33894d6f71f594f05a9672332dd41cea8868a",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/src/storage/sqlite/storage.ts",
+      "change": "M",
+      "beforeBlob": "ed7c75e2309dabf5dd4eecab5b1848671be0eaeb",
+      "afterBlob": "c07ed08959e925f0a5ea5e6ffd4c41d108f3809f",
+      "nativeLocation": "src/PiSharp.Durable.Sqlite/Storage.cs"
+    },
+    {
+      "upstream": "packages/durable/src/storage/store/documents.ts",
+      "change": "M",
+      "beforeBlob": "4c6bfcd93a3273e90b164bbf1106d3a996ef07e7",
+      "afterBlob": "9d5476c915524043511cd110903b8d58abfc6ec8",
+      "nativeLocation": "src/PiSharp.Durable.Store/Documents.cs"
+    },
+    {
+      "upstream": "packages/durable/src/storage/store/migrations.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "14441e1f5de81c7315252bbab156644b49509b19",
+      "nativeLocation": "src/PiSharp.Durable.Store/Migrations.cs"
+    },
+    {
+      "upstream": "packages/durable/src/storage/store/storage.ts",
+      "change": "M",
+      "beforeBlob": "2d61293a1cf34f23082d32a45c3664c029f6a151",
+      "afterBlob": "e5aaaa64bbab25493c79f5e720c7893cf74f479f",
+      "nativeLocation": "src/PiSharp.Durable.Store/Storage.cs"
+    },
+    {
+      "upstream": "packages/durable/src/storage/store/tables.ts",
+      "change": "M",
+      "beforeBlob": "293faa5197b17446ef1de90fde480455f24843f8",
+      "afterBlob": "61bf97e5623a770ea14b7cbefb6fff5ae0e8d4ee",
+      "nativeLocation": "src/PiSharp.Durable.Store/Tables.cs"
+    },
+    {
+      "upstream": "packages/durable/src/tasks.ts",
+      "change": "M",
+      "beforeBlob": "aa7a32c21102661b41e30234e49322ae911587be",
+      "afterBlob": "3ec448ed21a0ce7a8434439805431a1f4b88433f",
+      "nativeLocation": "src/PiSharp.Durable/Tasks.cs"
+    },
+    {
+      "upstream": "packages/durable/src/testing/storage-conformance.ts",
+      "change": "M",
+      "beforeBlob": "c1aabb3195fa7b3bda562a925b38b8f56f3a4ccb",
+      "afterBlob": "3c2b1c99237779dbe556eac073478a0b8e8bd1da",
+      "nativeLocation": "src/PiSharp.Durable/Testing/StorageConformance.cs"
+    },
+    {
+      "upstream": "packages/durable/src/types.ts",
+      "change": "M",
+      "beforeBlob": "6981bfb0aefc21d1219f44d79207425a018f0f33",
+      "afterBlob": "dc122553f4ea2a8cf3835aa3e4f59b6eba8a7b25",
+      "nativeLocation": "src/PiSharp.Durable/Types.cs"
+    },
+    {
+      "upstream": "packages/durable/test-workers/cloudflare.d.ts",
+      "change": "M",
+      "beforeBlob": "6842c0485f6f2d15074f70ebf8fb6b05d46e0453",
+      "afterBlob": "2f833ebabb0c5dc7bc5fdb5a2d7ac78dffba4090",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/test-workers/images.test.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "3c6e72e8a446e38f80f05aac0a9a601be9196d33",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/test-workers/storage.test.ts",
+      "change": "M",
+      "beforeBlob": "2100142855ec3312257a66929d639915a9d13ebc",
+      "afterBlob": "a633bc423f00a0860ca1bfecd3b02fef3184b6eb",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/test-workers/vitest.config.ts",
+      "change": "M",
+      "beforeBlob": "a2e12c9175b788f8a71e2d7e967495837b6246e2",
+      "afterBlob": "eda27136845d106daebcac963c8987a1c93ff561",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/test/codemode.test.ts",
+      "change": "M",
+      "beforeBlob": "feda583a45ba7d9c97a5d3e375863e87cdab8606",
+      "afterBlob": "384de34cb50a5b901e0ffab39d0cd61dd5330afe",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/CodemodeCases.cs"
+    },
+    {
+      "upstream": "packages/durable/test/env-node-conformance.test.ts",
+      "change": "M",
+      "beforeBlob": "b7f36b1c10c7f580faa8f0ec37585a0767ad2b09",
+      "afterBlob": "c5a976289c8d942d9e5775851bdbc568878668fe",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/EnvNodeConformanceCases.cs"
+    },
+    {
+      "upstream": "packages/durable/test/env-node-spill.test.ts",
+      "change": "M",
+      "beforeBlob": "c451c11f85bf993b4f75f482398897fc9085e40c",
+      "afterBlob": "944826ee4b8174473e83cf5473c3d4940ef5d848",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/EnvNodeSpillCases.cs"
+    },
+    {
+      "upstream": "packages/durable/test/env-node.test.ts",
+      "change": "M",
+      "beforeBlob": "4287987dea6f4896236e680ec37e8a82cf5e6ea5",
+      "afterBlob": "b88320000f24bc626d95294fdabb355b5f51a310",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/EnvNodeCases.cs"
+    },
+    {
+      "upstream": "packages/durable/test/examples/47-fit-images.ts",
+      "change": "M",
+      "beforeBlob": "a86e8f0a1bfc30964a984b120ef0e390c94f573f",
+      "afterBlob": "f1dc304265b372dbf0b48aff9a0f6a6920ef5358",
+      "nativeLocation": [
+        "samples/Durable.Examples/ExamplesFitImages.cs"
+      ]
+    },
+    {
+      "upstream": "packages/durable/test/harness-observers.test.ts",
+      "change": "M",
+      "beforeBlob": "0dc3b0af7d4c4cbaffd37eedcfd0cf1758183272",
+      "afterBlob": "602b89b5a43aafca75bf2e2fbe5467ce5aa1ee1d",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/HarnessObserversCases.cs"
+    },
+    {
+      "upstream": "packages/durable/test/harness-ownership.test.ts",
+      "change": "M",
+      "beforeBlob": "d0251e24c96cd60c131f4ad75c23e0fa7182b6bb",
+      "afterBlob": "402c50de7fbe6b4e856f11c775565d1f3a2337f6",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/Harness/HarnessOwnershipCases.cs"
+    },
+    {
+      "upstream": "packages/durable/test/harness-scheduler-retention.test.ts",
+      "change": "M",
+      "beforeBlob": "c50ba6fe63a5684886cf2d5e5666c0f72f8b34b1",
+      "afterBlob": "df705e0488e0537273b8454e0bb50f1797844104",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/HarnessSchedulerRetentionCases.cs"
+    },
+    {
+      "upstream": "packages/durable/test/harness-sleep.test.ts",
+      "change": "M",
+      "beforeBlob": "b9ad47cf6a451c57f347daa5f27b4c11f02c5088",
+      "afterBlob": "91dee3e3d5d28c85cb131d6916be1c917412633e",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/HarnessSleepCases.cs"
+    },
+    {
+      "upstream": "packages/durable/test/harness-view-run.test.ts",
+      "change": "M",
+      "beforeBlob": "7da79fbe5378f1ad05b23cc53b0efd7f088619d2",
+      "afterBlob": "def99ed4499bd51be732aa473b3cc192b1dea2ee",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/HarnessViewRunCases.cs"
+    },
+    {
+      "upstream": "packages/durable/test/harness-view.test.ts",
+      "change": "M",
+      "beforeBlob": "8e5aaa78aed35500bd883f928a93924c63860936",
+      "afterBlob": "249cb336d4f4f1f259f2482c8fc9267890c791d8",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/Harness/HarnessViewCases.cs"
+    },
+    {
+      "upstream": "packages/durable/test/image-counting-worker.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "9c5f0f3d41af9fa92e32ea6d8a5ee776e5ccf4de",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/test/image-fixtures.ts",
+      "change": "M",
+      "beforeBlob": "fcadf5de5b5facc29d798ec6ca33e539a0c91989",
+      "afterBlob": "14f1cf460b85548442a0033b168d58ee06ac07aa",
+      "nativeLocation": [
+        "tests/PiSharp.Durable.Tests/ToolsImagesCases.cs"
+      ]
+    },
+    {
+      "upstream": "packages/durable/test/image-processors.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "ea25e21422903e753f4a28654155c27125cffc41",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/test/image-thread-id-worker.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "08a71b113a1472f3611683d0e3491e18d0a5e8e5",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/test/images-encode.test.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "0eb610d0f803bd75428b6136521699470ae68780",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/test/images-fit.test.ts",
+      "change": "M",
+      "beforeBlob": "023422a8d72d03bf8e9fe61a77f1e990f39f978e",
+      "afterBlob": "c94279b9b1e97f4f088c0ffe06db2847f92988b2",
+      "nativeLocation": [
+        "tests/PiSharp.Durable.Tests/Sync160ImagesFitCases.cs"
+      ]
+    },
+    {
+      "upstream": "packages/durable/test/images-pi-images.test.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "545dd0422c35d662a80b90d02eb61eb740fb8bdd",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/test/images-thread.test.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "6d39a754b1be57a0fac649d92db9039bbc5cbdb5",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/test/jsonl-storage.test.ts",
+      "change": "M",
+      "beforeBlob": "034288e807c466d95ee9c27e870e421fda144dec",
+      "afterBlob": "2852694afc0727e19d23ebdc9454ce7384e372d5",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/Storage/JsonlStorageCases.cs"
+    },
+    {
+      "upstream": "packages/durable/test/observer-heap-bench.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "0cc54ee8756490e3c8b4a42edb9401bb57adb6ab",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/test/pending-setup.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "e4032c84df02027b36ae6fbe805e756651378a89",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/test/pending.ts",
+      "change": "A",
+      "beforeBlob": null,
+      "afterBlob": "62e66adc82fa49a7f6ed8cafba5ccd7d989c8e99",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/test/provider-session-cache-e2e.test.ts",
+      "change": "M",
+      "beforeBlob": "e1fdb960ebb28759a13e71dc67ba5f5b7dc5c2ef",
+      "afterBlob": "6ccffd57e368918c00f4d697adedfbc2ec2b0295",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/test/session-tables.test.ts",
+      "change": "M",
+      "beforeBlob": "cc267a346f3af60fea10f26675f3157763e71458",
+      "afterBlob": "5e8e3cde802b440850f680a4d2642096c0009ac3",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/Session/SessionTablesCases.cs"
+    },
+    {
+      "upstream": "packages/durable/test/sqlite-cloudflare.test.ts",
+      "change": "M",
+      "beforeBlob": "14608a3b1275cae0defbd7cb560c224ba8aecce2",
+      "afterBlob": "957296a39709c0f12a70be0b38b312b647a6e0e9",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/test/sqlite-commit.test.ts",
+      "change": "M",
+      "beforeBlob": "cf6bb0696d2b285a15d1d85a8b7721034d85eb19",
+      "afterBlob": "e18cdeb9be5ee8f3ab667b577784d2fea9a601f8",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/Storage/SqliteDetailedBulkCases.cs"
+    },
+    {
+      "upstream": "packages/durable/test/sqlite-migrations.test.ts",
+      "change": "M",
+      "beforeBlob": "64224808dbe9215de3e46ea4cd9caf6460b6b8a0",
+      "afterBlob": "cf6114bc72269089151a77b64a56e964cecbd5bc",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/Storage/SqliteMigrationsCases.cs"
+    },
+    {
+      "upstream": "packages/durable/test/sqlite-storage.test.ts",
+      "change": "M",
+      "beforeBlob": "c9c4e6c5baf9c91f758c71adce9552d6ab17e833",
+      "afterBlob": "fa05a4f2de1113dfa0061dd9a9471fcd04a13edb",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/Storage/SqliteStorageCases.cs"
+    },
+    {
+      "upstream": "packages/durable/test/store-storage.test.ts",
+      "change": "M",
+      "beforeBlob": "64da67b844a49ce94df48ecef995a57e2010a16c",
+      "afterBlob": "f5b889db1aa482d5954e9d55f7e80ef6c0aca8cb",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/StoreStorageCases.cs"
+    },
+    {
+      "upstream": "packages/durable/test/system-order-cache-e2e.test.ts",
+      "change": "M",
+      "beforeBlob": "f6581ac4acc383d5d387e3128f6304aa452d7e4d",
+      "afterBlob": "0e623184ee9ce257c429906dd5a16cf28d5e4a43",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/test/task-support.ts",
+      "change": "M",
+      "beforeBlob": "fc025895581411a9e862439a9ff8b109b2d3ee17",
+      "afterBlob": "e9046209044e3e26efd99037092b4dd77186f2af",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/Harness/HarnessSupport.cs"
+    },
+    {
+      "upstream": "packages/durable/test/tools-images.test.ts",
+      "change": "M",
+      "beforeBlob": "38a371fa6396e2665e363d65b9ced0520f6b2886",
+      "afterBlob": "10ba5800fde7caae8fea6c480c2daee120417296",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/ToolsImagesCases.cs"
+    },
+    {
+      "upstream": "packages/durable/test/tools-read-differential.test.ts",
+      "change": "M",
+      "beforeBlob": "b1e30fe4c23e9584820e49e42da7a9d92ed21d0c",
+      "afterBlob": "8fa4434d5be2b07b8fedfe6ee843246e675721d9",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/ToolsReadDifferentialCases.cs"
+    },
+    {
+      "upstream": "packages/durable/tsconfig.build.json",
+      "change": "M",
+      "beforeBlob": "a7013980709bcd8b41f85e859e8e1010195a21f5",
+      "afterBlob": "f19f44526bca1ec1401a74e2365ea15435191135",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/vitest.config.ts",
+      "change": "M",
+      "beforeBlob": "3d1ea12d579301c063f9685f3ba2d2f8b7272d1d",
+      "afterBlob": "be1a7c48122750ddda81a07eea9da6a890f6cc57",
+      "nativeLocation": null
+    }
+  ]
+}

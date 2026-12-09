@@ -17,6 +17,7 @@
     <InternalsVisibleTo Include="PiSharp.Chord.Hosting" />
     <!-- The StoreStorage cases (area store-storage) attach a hand-built host's batch, as upstream's attach their createHost (phase 6). -->
     <InternalsVisibleTo Include="PiSharp.Durable.Tests" />
+    <InternalsVisibleTo Include="PiSharp.Durable.Store" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../PiSharp.Contracts/PiSharp.Contracts.csproj" />

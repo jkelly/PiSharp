@@ -217,6 +217,7 @@ internal static partial class Program
         public override Task<Result<Unit, FileError>> AppendFileAsync(string path, ReadOnlyMemory<byte> content, DurableContext context) => Mutation("append");
         public override Task<Result<Unit, FileError>> TruncateFileAsync(string path, long size, DurableContext context) => Mutation("truncate");
         public override Task<Result<Unit, FileError>> FlushFileAsync(string path, DurableContext context) => Mutation("flush");
+        public override Task<Result<Unit, FileError>> FlushDirAsync(string path, DurableContext context) => Mutation("flush-dir");
         public override Task<Result<Unit, FileError>> RenameFileAsync(string sourcePath, string destinationPath, DurableContext context) => Mutation("rename");
         public override Task<Result<Unit, FileError>> CreateDirAsync(string path, CreateDirOptions? options, DurableContext context) => Mutation("create-directory");
         public override Task<Result<Unit, FileError>> RemoveAsync(string path, RemoveOptions? options, DurableContext context) => Mutation("remove");

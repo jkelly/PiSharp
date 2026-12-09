@@ -74,7 +74,7 @@ public sealed record ModelOperationsProvider(string Id, string Name)
 public static class ModelOperationApis
 {
     private static readonly ConcurrentDictionary<string, IImagesApi> ImagesApis = new(StringComparer.Ordinal)
-    { [OpenRouterImages.ApiId] = OpenRouterImages.Instance, [PiImages.ApiId] = PiImages.Instance };
+    { [OpenRouterChatImages.ApiId] = OpenRouterChatImages.Instance, [OpenRouterImages.ApiId] = OpenRouterImages.Instance, [PiImages.ApiId] = PiImages.Instance };
     private static readonly ConcurrentDictionary<string, IClassifierApi> ClassifierApis = new(StringComparer.Ordinal)
     {
         [OpenAIDecisionsClassifier.ApiId] = OpenAIDecisionsClassifier.Instance,
@@ -114,7 +114,7 @@ public static class ModelOperationApis
 public static class BuiltinModelOperationProviders
 {
     public static ImmutableArray<string> ProviderIds { get; } =
-        ["openai", "openrouter", "typesafe", "cloudflare-workers-ai", "opencode", "vercel-ai-gateway", "github-copilot", "radius"];
+        ["openai", "openrouter", "typesafe", "cloudflare-workers-ai", "opencode", "opencode-go", "baseten", "vercel-ai-gateway", "github-copilot", "radius"];
 
     /// <summary>The provider definition with <paramref name="models"/>. A provider without classifier or image APIs lists
     /// its models only.</summary>
@@ -140,7 +140,9 @@ public static class BuiltinModelOperationProviders
             "openrouter" => new ModelOperationsProvider("openrouter", "OpenRouter")
             {
                 Models = list, Classifiers = One(TypeSafeSystemOneClassifier.Instance),
-                Images = ImmutableDictionary<string, IImagesApi>.Empty.WithComparers(StringComparer.Ordinal).Add(OpenRouterImages.ApiId, OpenRouterImages.Instance)
+                Images = ImmutableDictionary<string, IImagesApi>.Empty.WithComparers(StringComparer.Ordinal)
+                    .Add(OpenRouterChatImages.ApiId, OpenRouterChatImages.Instance)
+                    .Add(OpenRouterImages.ApiId, OpenRouterImages.Instance)
             },
             "typesafe" => new ModelOperationsProvider("typesafe", "TypeSafe") { Models = list, Classifiers = One(TypeSafeSystemOneClassifier.Instance) },
             "github-copilot" => new ModelOperationsProvider("github-copilot", "GitHub Copilot")
@@ -155,6 +157,8 @@ public static class BuiltinModelOperationProviders
                 ResolveModel = (model, env) => CloudflareWorkersAISystemOneClassifier.ResolveModel(model, env)
             },
             "opencode" => new ModelOperationsProvider("opencode", "OpenCode Zen") { Models = list, Classifiers = One(TypeSafeSystemOneClassifier.Instance) },
+            "opencode-go" => new ModelOperationsProvider("opencode-go", "OpenCode Go") { Models = list, Classifiers = One(TypeSafeSystemOneClassifier.Instance) },
+            "baseten" => new ModelOperationsProvider("baseten", "Baseten") { Models = list, Classifiers = One(TypeSafeSystemOneClassifier.Instance) },
             "vercel-ai-gateway" => new ModelOperationsProvider("vercel-ai-gateway", "Vercel AI Gateway")
             { Models = list, Classifiers = One(TypeSafeSystemOneClassifier.Instance) },
             _ => new ModelOperationsProvider(providerId, providerId) { Models = list }

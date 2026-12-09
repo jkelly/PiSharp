@@ -94,6 +94,7 @@ public sealed partial class JsonlStorage : IStorage
     private readonly Dictionary<string, int> sidecarGenerations = new(StringComparer.Ordinal);
     private readonly HashSet<long> currentOnlyDocuments = [];
     private readonly HashSet<long> liveTaskSidecars = [];
+    private readonly HashSet<string> durableSidecars = new(StringComparer.Ordinal);
     private long nextId = 2;
     private long nextSeq = 1;
 
@@ -164,8 +165,14 @@ public sealed partial class JsonlStorage : IStorage
         options ??= new JsonlStorageOptions();
         if (!options.ReadOnly)
         {
+            var made = options.Fsync ? await MissingDirectoriesAsync(fs, absolute.Value, context).ConfigureAwait(false) : [];
             var created = await fs.CreateDirAsync(absolute.Value, new CreateDirOptions { Recursive = true }, context).ConfigureAwait(false);
             if (!created.IsOk) throw ErrorFromFile("directory creation", created.Error);
+            foreach (var dir in made)
+            {
+                var flushed = await fs.FlushDirAsync(await ParentOfAsync(fs, dir, context).ConfigureAwait(false), context).ConfigureAwait(false);
+                if (!flushed.IsOk) throw ErrorFromFile("flush of a new directory's parent", flushed.Error);
+            }
         }
         var mainPathResult = await fs.JoinPathAsync([absolute.Value, MainFile], context).ConfigureAwait(false);
         if (!mainPathResult.IsOk) throw ErrorFromFile("path join", mainPathResult.Error);
@@ -288,6 +295,12 @@ public sealed partial class JsonlStorage : IStorage
             {
                 var result = await fs.FlushFileAsync(sidecar.Path, context).ConfigureAwait(false);
                 if (!result.IsOk) throw Poison(ErrorFromFile($"flush of {sidecar.File}", result.Error));
+            }
+            if (sidecars.Any(sidecar => !durableSidecars.Contains(sidecar.File)))
+            {
+                var result = await fs.FlushDirAsync(directory, context).ConfigureAwait(false);
+                if (!result.IsOk) throw Poison(ErrorFromFile("flush of the storage directory", result.Error));
+                foreach (var sidecar in sidecars) durableSidecars.Add(sidecar.File);
             }
         }
         var markerBytes = commits.Count == 1 ? commits[0].MarkerBytes : ConcatBytes(commits.Select(commit => commit.MarkerBytes));
@@ -1005,6 +1018,7 @@ public sealed partial class JsonlStorage : IStorage
     {
         var path = await fs.JoinPathAsync([directory, file], context).ConfigureAwait(false);
         if (!path.IsOk) return;
+        durableSidecars.Remove(file);
         if (plan.Bytes.Length == 0)
         {
             using (await AcquireSidecarReclaimAsync(file).ConfigureAwait(false))
@@ -1122,6 +1136,14 @@ public sealed partial class JsonlStorage : IStorage
                 await fs.RemoveAsync(info.Path, new RemoveOptions { Force = true }, context).ConfigureAwait(false);
         var sidecarFiles = listed.Value.Where(info => info.Kind == FileKind.File && SidecarFileName.IsMatch(info.Name))
             .Select(info => info.Name).Order(StringComparer.Ordinal).ToList();
+        if (fsync && !readOnly)
+        {
+            var made = await fs.AppendFileAsync(mainPath, ReadOnlyMemory<byte>.Empty, context).ConfigureAwait(false);
+            if (!made.IsOk) throw ErrorFromFile($"creation of {MainFile}", made.Error);
+            var flushed = await fs.FlushDirAsync(directory, context).ConfigureAwait(false);
+            if (!flushed.IsOk) throw ErrorFromFile("flush of the storage directory", flushed.Error);
+            foreach (var file in sidecarFiles) durableSidecars.Add(file);
+        }
         var parsedFiles = new OrderedDictionary<string, ParsedFile<SidecarRecord>>(StringComparer.Ordinal);
         var recordByKey = new Dictionary<(string File, long Seq, long Ordinal), ParsedLine<SidecarRecord>>();
         foreach (var file in sidecarFiles)
@@ -2208,5 +2230,29 @@ public sealed partial class JsonlStorage : IStorage
             return new(new Seq(seq), ordinal, false, documentId, kind, version, content!);
         }
         throw new JsonlCorruptionException($"Unknown sidecar record type in {description}");
+    }
+
+    private static async Task<List<string>> MissingDirectoriesAsync(IFileSystem fs, string path, DurableContext context)
+    {
+        var missing = new List<string>();
+        for (var dir = path; ;)
+        {
+            var exists = await fs.ExistsAsync(dir, context).ConfigureAwait(false);
+            if (!exists.IsOk) throw ErrorFromFile("directory check", exists.Error);
+            if (exists.Value) return missing;
+            missing.Add(dir);
+            var parent = await ParentOfAsync(fs, dir, context).ConfigureAwait(false);
+            if (string.Equals(parent, dir, StringComparison.Ordinal)) return missing;
+            dir = parent;
+        }
+    }
+
+    private static async Task<string> ParentOfAsync(IFileSystem fs, string dir, DurableContext context)
+    {
+        var joined = await fs.JoinPathAsync([dir, ".."], context).ConfigureAwait(false);
+        if (!joined.IsOk) throw ErrorFromFile("path join", joined.Error);
+        var absolute = await fs.AbsolutePathAsync(joined.Value, context).ConfigureAwait(false);
+        if (!absolute.IsOk) throw ErrorFromFile("path resolution", absolute.Error);
+        return absolute.Value;
     }
 }

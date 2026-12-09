@@ -24,6 +24,7 @@ internal sealed class ToolTestEnv(string cwd) : IExecutionEnv
     public Task<Result<Unit, FileError>> AppendFileAsync(string path, ReadOnlyMemory<byte> content, DurableContext context) => Unsupported<Unit>();
     public Task<Result<Unit, FileError>> TruncateFileAsync(string path, long size, DurableContext context) => Unsupported<Unit>();
     public Task<Result<Unit, FileError>> FlushFileAsync(string path, DurableContext context) => Unsupported<Unit>();
+    public Task<Result<Unit, FileError>> FlushDirAsync(string path, DurableContext context) => Unsupported<Unit>();
     public Task<Result<Unit, FileError>> RenameFileAsync(string sourcePath, string destinationPath, DurableContext context) => Unsupported<Unit>();
     public Task<Result<FileMetadata, FileError>> FileInfoAsync(string path, DurableContext context) => Unsupported<FileMetadata>();
     public Task<Result<ImmutableArray<FileMetadata>, FileError>> ListDirAsync(string path, DurableContext context) =>

@@ -94,6 +94,7 @@ internal static class McpCodemode
 
         public ImmutableArray<CodemodeNestedTool> Tools => tools.Value;
         public ICodemodeModelRuntime? Models => runtime.Value;
+        public string? SessionId => session.Snapshot.Log.Header.Id;
 
         public async ValueTask<CodemodeNestedOutcome> ExecuteToolAsync(string name, JsonData? arguments, CancellationToken cancellationToken)
         {
@@ -136,12 +137,14 @@ internal static class McpCodemode
         public JsonData? GetModelOfType(ModelType type, string provider, string id) => operations.GetModelOfType(type, provider, id);
         public Task<ClassifierResult> ClassifyAsync(JsonData model, ClassifierContext context, CancellationToken cancellationToken) =>
             operations.ClassifyAsync(model, context, null, cancellationToken);
+        public Task<ClassifierResult> ClassifyAsync(JsonData model, ClassifierContext context, string? sessionId, CancellationToken cancellationToken) =>
+            operations.ClassifyAsync(model, context, string.IsNullOrEmpty(sessionId) ? null : new ExtensionModelRequestOptions { SessionId = sessionId }, cancellationToken);
         public Task<AssistantImages> GenerateImagesAsync(JsonData model, ImagesContext context, CancellationToken cancellationToken) =>
             GenerateImagesAsync(model, context, null, cancellationToken);
         public Task<AssistantImages> GenerateImagesAsync(JsonData model, ImagesContext context, CodemodeImageOptions? options, CancellationToken cancellationToken) =>
             operations.GenerateImagesAsync(model, context, options is null ? null : new ExtensionModelRequestOptions
             {
-                AspectRatio = options.AspectRatio, Size = options.Size
+                AspectRatio = options.AspectRatio, Size = options.Size, SessionId = options.SessionId
             }, cancellationToken);
     }
 }

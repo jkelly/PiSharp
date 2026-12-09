@@ -175,10 +175,12 @@ public static class RpcSessionCommand
             // Production sessions read the global mcp.json once at start (--no-mcp connects nothing); every session gets the built-in codemode.
             var hostAdmission = mcpAdmission is null && mcpHost is not null;
             if (hostAdmission) mcpAdmission = mcpHost!.CreateAdmission(parsed.Workspace, stderr, settings?.Values, parsed.Tools.NoMcp, pi?.BuiltinExtensions);
+            var sessionDirectoryStore = parsed.Stores.FirstOrDefault(store => string.Equals(store.Id, "session-directory", StringComparison.Ordinal))?.Directory;
             backend = parsed.SessionMode == "open" ? null : new SessionStorageBackend(Path.GetDirectoryName(parsed.Session)!,
                 parsed.SessionMode == "new-memory" ? SessionStorageMode.InMemory : SessionStorageMode.LazyLocal,
                 pi is null ? new(MaximumFileBytes: PiPayloadBudget.SessionFileBytes, MaximumResidentBytes: PiPayloadBudget.SessionFileBytes)
-                    : new(MaximumFileBytes: PiPayloadBudget.PiSessionFileBytes, MaximumResidentBytes: PiPayloadBudget.PiSessionFileBytes));
+                    : new(MaximumFileBytes: PiPayloadBudget.PiSessionFileBytes, MaximumResidentBytes: PiPayloadBudget.PiSessionFileBytes),
+                sessionDirectoryStore);
             var turns = parsed.Script is null ? ImmutableArray<JsonData>.Empty :
                 await SessionCommands.ScriptAsync(parsed.Script, cancellationToken).ConfigureAwait(false);
             gate = OfflineGate.From(turns);
@@ -795,8 +797,6 @@ public static class RpcSessionCommand
         try { if (stores.Count > 0) _ = new SessionCatalog(stores); } // Validate before acquiring providers/plugins.
         catch (ArgumentException) { throw Invalid(); }
         var sessionPath = SessionCommands.Absolute(session);
-        if (sessionMode != "open" && stores.Any(store => !string.Equals(Path.GetFullPath(store.Directory), Path.GetDirectoryName(sessionPath),
-            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))) throw Invalid();
         return new(SessionCommands.Absolute(session), SessionCommands.Absolute(workspace), script is null ? null : SessionCommands.Absolute(script),
             !root && leaf is null, leaf, reads.ToImmutable(), writes.ToImmutable(), model.Api, bash, extension, imageInput == "true", stores.ToImmutable(), sessionMode, liveSelection,
             new(prompts.ToImmutable()), SettingsStartupConfiguration.FromOptions(options), thinking, tools, new(skills.ToImmutable()))

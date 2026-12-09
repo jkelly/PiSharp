@@ -259,6 +259,8 @@ internal sealed class PlanScopedEnv(IExecutionEnv inner, string root) : IExecuti
         Checked(path, context, () => inner.TruncateFileAsync(path, size, context));
     public Task<Result<Unit, FileError>> FlushFileAsync(string path, DurableContext context) =>
         Checked(path, context, () => inner.FlushFileAsync(path, context));
+    public Task<Result<Unit, FileError>> FlushDirAsync(string path, DurableContext context) =>
+        Checked(path, context, () => inner.FlushDirAsync(path, context));
     public Task<Result<Unit, FileError>> RenameFileAsync(string sourcePath, string destinationPath, DurableContext context) =>
         Checked(sourcePath, context, () => Checked(destinationPath, context, () => inner.RenameFileAsync(sourcePath, destinationPath, context)));
     public Task<Result<Unit, FileError>> CreateDirAsync(string path, CreateDirOptions? options, DurableContext context) =>

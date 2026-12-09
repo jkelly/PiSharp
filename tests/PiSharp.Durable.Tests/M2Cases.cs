@@ -14,7 +14,7 @@ using JsonValueKind = System.Text.Json.JsonValueKind;
 internal static partial class Program
 {
     private static string AnthropicToolUse(string id, string name, string inputJson, int message) =>
-        $"event: message_start\ndata: {{\"type\":\"message_start\",\"message\":{{\"id\":\"msg_m2_{message}\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"stop_reason\":null,\"usage\":{{\"input_tokens\":40,\"output_tokens\":1}}}}}}\n\n" +
+        $"event: message_start\ndata: {{\"type\":\"message_start\",\"message\":{{\"id\":\"msg_m2_{message}\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[],\"stop_reason\":null,\"usage\":{{\"input_tokens\":40,\"output_tokens\":1}}}}}}\n\n" +
         $"event: content_block_start\ndata: {{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{{\"type\":\"text\",\"text\":\"\"}}}}\n\n" +
         $"event: content_block_delta\ndata: {{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{{\"type\":\"text_delta\",\"text\":\"Using {name}.\"}}}}\n\n" +
         "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n" +
@@ -26,7 +26,7 @@ internal static partial class Program
         "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
 
     private static string AnthropicAnswer(string text, int message) =>
-        $"event: message_start\ndata: {{\"type\":\"message_start\",\"message\":{{\"id\":\"msg_m2_{message}\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"stop_reason\":null,\"usage\":{{\"input_tokens\":80,\"output_tokens\":1}}}}}}\n\n" +
+        $"event: message_start\ndata: {{\"type\":\"message_start\",\"message\":{{\"id\":\"msg_m2_{message}\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-4-5\",\"content\":[],\"stop_reason\":null,\"usage\":{{\"input_tokens\":80,\"output_tokens\":1}}}}}}\n\n" +
         "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n" +
         $"event: content_block_delta\ndata: {{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{{\"type\":\"text_delta\",\"text\":{JsonSerializer.Serialize(text)}}}}}\n\n" +
         "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n" +
@@ -103,7 +103,7 @@ internal static partial class Program
                     Environment = Env(new() { ["ANTHROPIC_API_KEY"] = "test-anthropic-key" }),
                     HttpHandler = handler,
                 };
-                var options = ChatApp.Parse(["--provider", "anthropic", "--model", "claude-sonnet-4-5", "--dir", directory, "--tools", "--cwd", work,
+                var options = ChatApp.Parse(["--provider", "anthropic", "--model", "claude-opus-4-5", "--dir", directory, "--tools", "--cwd", work,
                     "Change world to durable in notes.txt and show the file."])!;
                 Equal("sqlite", options.Storage, "default storage");
                 var output = new StringWriter();
@@ -170,7 +170,7 @@ internal static partial class Program
 
                 // A reopened Harness continues the conversation, including the whole tool turn.
                 var resumed = new StringWriter();
-                Equal(0, await ChatApp.RunAsync(ChatApp.Parse(["--provider", "anthropic", "--model", "claude-sonnet-4-5", "--dir", directory, "--continue",
+                Equal(0, await ChatApp.RunAsync(ChatApp.Parse(["--provider", "anthropic", "--model", "claude-opus-4-5", "--dir", directory, "--continue",
                     "--tools", "--cwd", work, "Does it still say that?"])!, resumed, models), "resumed exit code: " + resumed);
                 Contains(resumed.ToString(), "assistant: notes.txt now says hello durable.", "earlier turn shown");
                 Contains(resumed.ToString(), "It still says hello durable.", "second answer");

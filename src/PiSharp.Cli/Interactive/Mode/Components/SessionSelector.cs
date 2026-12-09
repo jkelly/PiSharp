@@ -65,6 +65,7 @@ internal static class ResumeCommand
         string GetSessionId();
         string GetSessionDir();
         bool UsesDefaultSessionDir();
+        string? GetCustomSessionDir() => UsesDefaultSessionDir() ? null : GetSessionDir();
     }
 
     public static string QuoteIfNeeded(string value)
@@ -84,8 +85,9 @@ internal static class ResumeCommand
         if (string.IsNullOrEmpty(sessionFile) || !(File.Exists(sessionFile) || Directory.Exists(sessionFile))) return null;
 
         var args = new List<string> { appName };
-        if (!sessionManager.UsesDefaultSessionDir()) { args.Add("--session-dir"); args.Add(QuoteIfNeeded(sessionManager.GetSessionDir())); }
-        args.Add("--session"); args.Add(sessionManager.GetSessionId());
+        if (sessionManager.GetCustomSessionDir() is { } customSessionDir) { args.Add("--session-dir"); args.Add(QuoteIfNeeded(customSessionDir)); }
+        var inSessionDir = PiSharp.Cli.Pi.PiPaths.PathsEqual(Path.GetDirectoryName(Path.GetFullPath(sessionFile))!, sessionManager.GetSessionDir());
+        args.Add("--session"); args.Add(QuoteIfNeeded(inSessionDir ? sessionManager.GetSessionId() : sessionFile));
         return string.Join(" ", args);
     }
 }

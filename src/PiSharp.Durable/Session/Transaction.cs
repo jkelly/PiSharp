@@ -388,6 +388,7 @@ internal sealed class Transaction : ITx
         return Write(async () =>
         {
             create.Validate();
+            if (create.RequestId is { } requestId) Ids.CheckIdentity(DurableIdentityKind.RequestId, requestId);
             await RequireConversation(create.ConversationId).ConfigureAwait(false);
             AssertOpen();
             var id = await host.Storage.MintIdAsync<SubmissionId>().ConfigureAwait(false);

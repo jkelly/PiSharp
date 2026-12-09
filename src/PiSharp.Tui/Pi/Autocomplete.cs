@@ -139,7 +139,7 @@ public sealed class CombinedAutocompleteProvider(IReadOnlyList<SlashCommand> com
             "--type", "f", "--type", "d", "--follow", "--hidden", "--exclude", ".git", "--exclude", ".git/*", "--exclude", ".git/**" };
         if (maxDepth is { } depth) args.AddRange(["--max-depth", depth.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
         if (ToDisplayPath(query).Contains('/')) args.Add("--full-path");
-        if (query.Length > 0) args.Add(BuildFdPathQuery(query));
+        if (query.Length > 0) { args.Add("--"); args.Add(BuildFdPathQuery(query)); }
         if (token.IsCancellationRequested) return [];
         try
         {
@@ -157,6 +157,7 @@ public sealed class CombinedAutocompleteProvider(IReadOnlyList<SlashCommand> com
             foreach (var line in stdout.Trim().Split('\n').Where(line => line.Length > 0))
             {
                 var display = ToDisplayPath(line.TrimEnd('\r'));
+                if (display.StartsWith("./", StringComparison.Ordinal)) display = display[2..];
                 var trailing = display.EndsWith('/');
                 var normalized = trailing ? display[..^1] : display;
                 if (normalized == ".git" || normalized.StartsWith(".git/", StringComparison.Ordinal) || normalized.Contains("/.git/", StringComparison.Ordinal)) continue;

@@ -258,7 +258,7 @@ internal static partial class Program
     // an empty last array reports nothing, and a null entry fails with the TypeError text.
     private static async Task AnthropicInputTransformationsUnchecked()
     {
-        const string id = "claude-sonnet-4-5"; var model = new ModelDescriptor(id, "anthropic-messages", "anthropic");
+        const string id = "claude-opus-4-5"; var model = new ModelDescriptor(id, "anthropic-messages", "anthropic");
         async Task<AssistantMessage> Run(object? start, object? delta)
         {
             var events = MessagesStream(id, "ok", startTransformations: start, deltaTransformations: delta)
@@ -284,7 +284,7 @@ internal static partial class Program
     }
 
     // Unmanaged models are unchanged: claude-fable-5 (adaptive, off:null, fallbacks) keeps top-level effort without markers even when a
-    // replayed turn carries a level; claude-sonnet-4-5 keeps budget thinking, and a sub-2048 cap still leaves it only off.
+    // replayed turn carries a level; claude-opus-4-5 keeps budget thinking, and a sub-2048 cap still leaves it only off.
     private static async Task UnmanagedAnthropicModelsUnchanged()
     {
         var fable = new ModelDescriptor("claude-fable-5", "anthropic-messages", "anthropic");
@@ -303,20 +303,20 @@ internal static partial class Program
             endpoint.Requests.Single().Body);
         Equal(KeyHeaders("server-side-fallback-2026-07-01"), endpoint.Requests.Single().Headers);
 
-        var sonnet = new ModelDescriptor("claude-sonnet-4-5", "anthropic-messages", "anthropic");
-        var budget = new MessagesEndpoint(_ => MessagesStream("claude-sonnet-4-5", "ok"));
-        using (var provider = NativeAnthropic("claude-sonnet-4-5", 4096, budget))
+        var sonnet = new ModelDescriptor("claude-opus-4-5", "anthropic-messages", "anthropic");
+        var budget = new MessagesEndpoint(_ => MessagesStream("claude-opus-4-5", "ok"));
+        using (var provider = NativeAnthropic("claude-opus-4-5", 4096, budget))
         {
-            Check(ThinkingLevels.GetSupported(provider.Transport, sonnet).SequenceEqual(["off", "minimal", "low", "medium", "high"]), "Sonnet 4.5 levels.");
+            Check(ThinkingLevels.GetSupported(provider.Transport, sonnet).SequenceEqual(["off", "minimal", "low", "medium", "high"]), "Opus 4.5 levels.");
             foreach (var level in new[] { "medium", "off" })
                 Equal(null, Level((await new ChatClient(provider.Transport).CompleteAsync(new(sonnet, [Ask], 1) { ThinkingLevel = level }).WaitAsync(Deadline)).Message));
         }
-        BodyEqual("""{"model":"claude-sonnet-4-5","messages":[""" + CachedUser("ask") + """],"max_tokens":4096,"stream":true,"thinking":{"type":"enabled","budget_tokens":3072,"display":"summarized"}}""",
+        BodyEqual("""{"model":"claude-opus-4-5","messages":[""" + CachedUser("ask") + """],"max_tokens":4096,"stream":true,"thinking":{"type":"enabled","budget_tokens":3072,"display":"summarized"}}""",
             budget.Requests[0].Body);
         Equal(KeyHeaders("interleaved-thinking-2025-05-14"), budget.Requests[0].Headers);
-        BodyEqual("""{"model":"claude-sonnet-4-5","messages":[""" + CachedUser("ask") + """],"max_tokens":4096,"stream":true,"thinking":{"type":"disabled"}}""", budget.Requests[1].Body);
+        BodyEqual("""{"model":"claude-opus-4-5","messages":[""" + CachedUser("ask") + """],"max_tokens":4096,"stream":true,"thinking":{"type":"disabled"}}""", budget.Requests[1].Body);
         Equal(KeyHeaders(null), budget.Requests[1].Headers);
-        using (var capped = NativeAnthropic("claude-sonnet-4-5", 2047, budget))
+        using (var capped = NativeAnthropic("claude-opus-4-5", 2047, budget))
             Check(ThinkingLevels.GetSupported(capped.Transport, sonnet).SequenceEqual(["off"]), "A nonadaptive sub-2048 cap admitted thinking.");
     }
 }

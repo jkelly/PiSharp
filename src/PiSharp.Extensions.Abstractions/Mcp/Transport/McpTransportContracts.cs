@@ -41,8 +41,10 @@ public sealed record McpWireCallbacks(Func<JsonData, ValueTask> Receive, Action<
 }
 public interface IMcpWireTransport
 {
+    bool SendsHeaders => false;
     Task StartAsync(McpWireCallbacks callbacks, CancellationToken cancellationToken);
     Task SendAsync(JsonData message, CancellationToken cancellationToken);
+    Task SendAsync(JsonData message, IReadOnlyDictionary<string, string>? headers, CancellationToken cancellationToken) => SendAsync(message, cancellationToken);
     Task SetProtocolVersionAsync(string version, CancellationToken cancellationToken);
     Task CloseAsync();
 }

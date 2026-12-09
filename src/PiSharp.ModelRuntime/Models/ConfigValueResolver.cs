@@ -178,6 +178,8 @@ internal sealed class ConfigValueResolver
         catch (ShellDiscoveryException) { return (false, null); }
         var info = new ProcessStartInfo(shell.Shell);
         foreach (var argument in shell.CommandArguments(command)) info.ArgumentList.Add(argument);
+        if (shell.CommandTransport == ShellCommandTransport.Env)
+            info.Environment[ShellDiscovery.CommandEnvironmentVariable] = command;
         try { return (true, Run(info, shell.CommandTransport == ShellCommandTransport.Stdin ? command : null)); }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or FileNotFoundException) { return (false, null); }
         catch (Exception error) when (error is IOException or InvalidOperationException) { return (true, null); }

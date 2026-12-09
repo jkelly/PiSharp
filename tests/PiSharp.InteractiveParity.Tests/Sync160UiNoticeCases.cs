@@ -52,7 +52,7 @@ internal static class Sync160UiNoticeCases
     private static HttpResponseMessage AnthropicTextWithTransformations(string text, object[] transformations) => new(System.Net.HttpStatusCode.OK)
     {
         Content = new StringContent(
-            Frame("message_start", new { type = "message_start", message = new { id = "msg_1", role = "assistant", model = "claude-sonnet-4-5", content = Array.Empty<object>(),
+            Frame("message_start", new { type = "message_start", message = new { id = "msg_1", role = "assistant", model = "claude-sonnet-4-6", content = Array.Empty<object>(),
                 usage = new { input_tokens = 3, output_tokens = 0 }, input_transformations = transformations } })
             + Frame("content_block_start", new { type = "content_block_start", index = 0, content_block = new { type = "text", text = "" } })
             + Frame("content_block_delta", new { type = "content_block_delta", index = 0, delta = new { type = "text_delta", text } })
@@ -71,7 +71,7 @@ internal static class Sync160UiNoticeCases
         return count;
     }
 
-    private static readonly string[] Regular = ["--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular"];
+    private static readonly string[] Regular = ["--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular"];
 
     public static IEnumerable<(string Id, Func<Task> Run)> All()
     {

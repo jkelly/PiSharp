@@ -54,7 +54,7 @@ internal static partial class Program
                 CreateMcpHost = agentDir => new McpSessionHost(agentDir, sandbox.Home, () => [])
                 { CreateChannel = entry => (actual, token) => ValueTask.FromResult<IMcpAdmittedRequestChannel>(channel) }
             };
-            var code = await PiCommand.RunAsync(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "look up"], host, CancellationToken.None);
+            var code = await PiCommand.RunAsync(["-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "look up"], host, CancellationToken.None);
             Equal(0, code, "exit; " + stderr);
             Equal("{\"q\":\"5\"}", channel.Calls.Single(), "the call that does not reach the reference is coerced and runs");
             var (text, isError) = ToolResultBlock(sandbox.Requests[1]);

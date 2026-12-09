@@ -180,13 +180,20 @@ internal static class CompletionsSourceDifferentialTests
     {
         var frames = await Collect([
             """{"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","text":"a","signature":null,"id":null,"index":2,"opaque":{"keep":null}}]}}]}""",
-            """{"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","text":"b","signature":"sig","id":"id","format":"format","index":3},{"type":"reasoning.encrypted","data":"+/=\u0000","opaque":{"type":"ClrNeverLoaded"}}]},"finish_reason":"stop"}]}"""]);
+            """{"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","text":"b","signature":"sig","id":"id","format":"format","index":2},{"type":"reasoning.encrypted","data":"+/=\u0000","opaque":{"type":"ClrNeverLoaded"}}]},"finish_reason":"stop"}]}"""]);
         Check(frames[^1] is StreamDone, "Valid source reasoning detail replay failed.");
         var message = ((StreamDone)frames[^1]).Message;
         Equal("", ((ThinkingContent)message.Content[0]).Thinking, "Replay details became visible thinking deltas");
         var signature = message.Content[0].ExtraProperties!.Values["thinkingSignature"].Value.GetString()!;
         Equal("[{\"type\":\"reasoning.text\",\"text\":\"ab\",\"signature\":\"sig\",\"id\":\"id\",\"index\":2,\"opaque\":{\"keep\":null},\"format\":\"format\"},{\"type\":\"reasoning.encrypted\",\"data\":\"+/=\\u0000\",\"opaque\":{\"type\":\"ClrNeverLoaded\"}}]", signature, "source detail merge/order/common/opaque signature");
         Check(!frames.OfType<ThinkingDelta>().Any(), "Encrypted or summary replay emitted an invented thinking delta.");
+        var splitFrames = await Collect([
+            """{"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","text":"a","index":2}]}}]}""",
+            """{"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","text":"b","index":3}]},"finish_reason":"stop"}]}"""]);
+        Check(splitFrames[^1] is StreamDone, "Different-index reasoning details replay failed.");
+        Equal("[{\"type\":\"reasoning.text\",\"text\":\"a\",\"index\":2},{\"type\":\"reasoning.text\",\"text\":\"b\",\"index\":3}]",
+            ((StreamDone)splitFrames[^1]).Message.Content[0].ExtraProperties!.Values["thinkingSignature"].Value.GetString()!,
+            "different index details stay discrete");
         var invalidIgnored = await Collect(["""{"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","text":7},{"type":"reasoning.encrypted","data":"inert","id":7}]},"finish_reason":"stop"}]}"""]);
         Check(invalidIgnored[^1] is StreamDone && !invalidIgnored.OfType<ThinkingStarted>().Any(), "Source-invalid replay detail was admitted as a block.");
     }

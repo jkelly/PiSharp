@@ -219,7 +219,7 @@ internal static partial class Program
             var anthropicAccount = (await host.Accounts.AddApiKeyAsync(new ApiKeyAccountRequest("anthropic", anthropicKey))).Account.Id;
             var catalog = host.Services.GetRequiredService<IModelCatalog>();
             var gpt = ModelOf(catalog, "openai", "openai-responses", "gpt-4.1");
-            var claude = ModelOf(catalog, "anthropic", "anthropic-messages", "claude-sonnet-4-5");
+            var claude = ModelOf(catalog, "anthropic", "anthropic-messages", "claude-opus-4-5");
             host.Provider.Answer = request => request.Url.Host == "api.anthropic.com" ? FakeOAuth.Json(401, new JsonObject
                 { ["type"] = "error", ["error"] = new JsonObject { ["type"] = "authentication_error", ["message"] = "invalid x-api-key" } }) : null;
             var draft = new CompareDraft

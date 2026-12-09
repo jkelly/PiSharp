@@ -42,7 +42,7 @@ internal static partial class Program
         yield return ("sync170.openrouter-image.options-native-error-and-usage", async () =>
         {
             var http = FakeHttp.Always(() => FakeHttp.Json("""{"id":"r","choices":[{"finish_reason":"error","native_finish_reason":"MODEL_ARMOR"}],"usage":{"completion_tokens":18,"completion_tokens_details":{"reasoning_tokens":2,"image_tokens":16},"cost":0.5,"is_byok":false}}"""));
-            var result = await OpenRouterImages.Instance.GenerateImagesAsync(Flux, DogPrompt, new ImagesOptions
+            var result = await OpenRouterChatImages.Instance.GenerateImagesAsync(Flux, DogPrompt, new ImagesOptions
                 { ApiKey = "fixture", Http = http.Client, Size = "1K", AspectRatio = "1:1" });
             Equal(ModelOperationStopReason.Error, result.StopReason, "unsuccessful finish");
             Contains("native_finish_reason: MODEL_ARMOR", result.ErrorMessage, "native failure preserved");

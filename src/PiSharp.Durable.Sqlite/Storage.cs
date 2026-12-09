@@ -420,7 +420,7 @@ public sealed partial class SqliteStorage : IStorage
         if (query.Kind is { } kind)
         {
             clauses.Add("kind = ?");
-            parameters.Add(EncodeIndexedString(kind));
+            parameters.Add(kind);
         }
         if (query.Status is { } status)
         {
@@ -482,7 +482,7 @@ public sealed partial class SqliteStorage : IStorage
         ArgumentNullException.ThrowIfNull(requestId);
         AssertOpenLocked();
         var row = await db.GetAsync($"SELECT record FROM {tables.Submissions} WHERE conversation_id = ? AND request_id = ?",
-            conversationId.Value, EncodeIndexedString(requestId)).ConfigureAwait(false);
+            conversationId.Value, requestId).ConfigureAwait(false);
         return row is null ? null : SubmissionRecord.FromJson(Record(row));
     }
 
@@ -536,7 +536,7 @@ public sealed partial class SqliteStorage : IStorage
         if (query.Kind is { } kind)
         {
             clauses.Add("kind = ?");
-            parameters.Add(EncodeIndexedString(kind));
+            parameters.Add(kind);
         }
         if (query.At.Seq is not { } seq)
         {
@@ -673,9 +673,6 @@ public sealed partial class SqliteStorage : IStorage
 
     private static string WireName<TEnum>(TEnum value) where TEnum : struct, Enum => Internal.WireName.Of(value);
 
-    // Some SQLite bindings replace lone UTF-16 surrogates. JSON encoding keeps indexed identities lossless.
-    private static string EncodeIndexedString(string value) => JsonValue.String(value).ToJson();
-
     /// <summary>The ID condition, its parameter, and the ORDER BY direction of a table scan.</summary>
     private static (string Clause, long Param, string Direction) ScanSql(ScanStart start) => start.Order == ScanOrder.Ascending
         ? ("id > ?", start.After ?? -1, "ASC")
@@ -696,7 +693,7 @@ public sealed partial class SqliteStorage : IStorage
         public static AddressParts Of(string kind, DocumentScope scope, string? key)
         {
             var columns = ScopeColumns.Of(scope);
-            return new(EncodeIndexedString(kind), columns.ScopeKind, columns.OwnerId, key is null ? 0 : 1, EncodeIndexedString(key ?? ""));
+            return new(kind, columns.ScopeKind, columns.OwnerId, key is null ? 0 : 1, key ?? "");
         }
     }
 }

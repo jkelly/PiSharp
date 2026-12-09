@@ -450,7 +450,11 @@ internal sealed class GuardedStorage(StorageGuard guard, StorageLease? lease) : 
         guard.CallAsync(context, lease, () => Inner.GetTaskAsync(id, context));
 
     public Task<Page<TaskRecord>> ScanTasksAsync(TaskQuery query, int limit, JsonObjectValue? cursor, DurableContext context) =>
-        guard.CallAsync(context, lease, () => Inner.ScanTasksAsync(query, limit, cursor, context));
+        guard.CallAsync(context, lease, () =>
+        {
+            CheckReadIdentity(DurableIdentityKind.TaskKind, query.Kind);
+            return Inner.ScanTasksAsync(query, limit, cursor, context);
+        });
 
     public Task<SubmissionRecord?> GetSubmissionAsync(SubmissionId id, DurableContext context) =>
         guard.CallAsync(context, lease, () => Inner.GetSubmissionAsync(id, context));
@@ -459,17 +463,42 @@ internal sealed class GuardedStorage(StorageGuard guard, StorageLease? lease) : 
         guard.CallAsync(context, lease, () => Inner.ScanSubmissionsAsync(query, limit, cursor, context));
 
     public Task<SubmissionRecord?> GetSubmissionByRequestAsync(ConversationId conversationId, string requestId, DurableContext context) =>
-        guard.CallAsync(context, lease, () => Inner.GetSubmissionByRequestAsync(conversationId, requestId, context));
+        guard.CallAsync(context, lease, () =>
+        {
+            CheckReadIdentity(DurableIdentityKind.RequestId, requestId);
+            return Inner.GetSubmissionByRequestAsync(conversationId, requestId, context);
+        });
 
     public Task<DocumentRecord?> FindDocumentAsync(DocumentAddress address, DocumentPoint at, DurableContext context) =>
-        guard.CallAsync(context, lease, () => Inner.FindDocumentAsync(address, at, context));
+        guard.CallAsync(context, lease, () =>
+        {
+            CheckReadIdentity(DurableIdentityKind.DocumentKind, address.Kind);
+            if (address.Key is { } rawKey)
+            {
+                // The key as Documents.ResolveAddress stores it.
+                var key = Ids.ToWellFormed(rawKey);
+                CheckReadIdentity(DurableIdentityKind.DocumentKey, key);
+                if (!string.Equals(key, rawKey, StringComparison.Ordinal)) address = address with { Key = key };
+            }
+            return Inner.FindDocumentAsync(address, at, context);
+        });
 
     public Task<StoredDocument?> GetDocumentAsync(DocumentId id, DocumentPoint at, DurableContext context) =>
         guard.CallAsync(context, lease, () => Inner.GetDocumentAsync(id, at, context));
 
     public Task<Page<DocumentRecord>> ScanDocumentsAsync(DocumentQuery query, int limit, JsonObjectValue? cursor, DurableContext context) =>
-        guard.CallAsync(context, lease, () => Inner.ScanDocumentsAsync(query, limit, cursor, context));
+        guard.CallAsync(context, lease, () =>
+        {
+            CheckReadIdentity(DurableIdentityKind.DocumentKind, query.Kind);
+            return Inner.ScanDocumentsAsync(query, limit, cursor, context);
+        });
 
     /// <summary>Closes the backend after the calls underway; see <see cref="StorageGuard.CloseAsync"/>.</summary>
     public Task CloseAsync(DurableContext context) => guard.CloseAsync(context);
+
+    private static void CheckReadIdentity(DurableIdentityKind what, string? value)
+    {
+        if (value is null) return;
+        if (Ids.IdentityProblem(what, value) is { } problem) throw new StorageRequestException(problem);
+    }
 }

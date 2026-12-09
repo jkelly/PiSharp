@@ -17,6 +17,7 @@ internal static partial class Program
         ("openrouter.cost-per-million-negative-invalid-and-prompt-length-tiers", Sync(OpenRouterCost)),
         ("openrouter.registry-refresh-personalizes-saves-and-restores-offline", OpenRouterRegistryRefresh),
         ("openrouter.registry-refresh-needs-a-credential-and-uses-oauth-access", OpenRouterRegistryCredentials),
+        ("openrouter.migrate-chat-image-api-from-1.7-stored-and-remote", Sync(OpenRouterMigrateImageApi)),
     ];
 
     private static readonly JsonObject ZeroCost = new() { ["input"] = 0, ["output"] = 0, ["cacheRead"] = 0, ["cacheWrite"] = 0 };
@@ -221,6 +222,19 @@ internal static partial class Program
         var broken = ModelRegistry.Create(new() { Environment = Env(("OPENROUTER_API_KEY", "k")), ModelsStore = new InMemoryModelsStore(),
             CatalogBaseUrl = "https://catalog.invalid", CreateCatalogClient = () => new HttpClient(failing, disposeHandler: false) });
         Equal("OpenRouter model list request failed: 502", (await broken.RefreshAsync(true, null, ["openrouter"], CancellationToken.None))["openrouter"].Message, "refresh error");
-        Names(builtin, broken.GetAll().Where(model => model.Provider == "openrouter").Select(model => model.Id), "previous list kept");
+        Names(builtin, broken.GetAll().Where(model => model.Provider == "openrouter").Select(m => m.Id), "previous list kept");
+    }
+
+    private static void OpenRouterMigrateImageApi()
+    {
+        var legacy = new[] { OpenRouterChat("chat-1"), OpenRouterImage };
+        var migrated = PersonalizedCatalogOverlay.MigrateOpenRouterChatImageApi(legacy);
+        Equal("openai-completions", migrated[0].Api, "chat unchanged");
+        Equal("openrouter-chat-images", migrated[1].Api, "legacy openrouter-images rewrites to openrouter-chat-images");
+
+        var modernImage = OpenRouterImage.With(j => j["api"] = "openrouter-images");
+        var modernChatImage = OpenRouterImage.With(j => { j["id"] = "img-chat"; j["api"] = "openrouter-chat-images"; });
+        var unchanged = PersonalizedCatalogOverlay.MigrateOpenRouterChatImageApi([modernImage, modernChatImage]);
+        Equal("openrouter-images", unchanged[0].Api, "modern list keeps openrouter-images when openrouter-chat-images is present");
     }
 }

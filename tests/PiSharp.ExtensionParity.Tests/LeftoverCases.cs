@@ -30,7 +30,7 @@ internal static partial class Program
                 log("start", pi.getThinkingLevel());
                 log("haiku45", await pi.setModel(ctx.modelRegistry.find("anthropic", "claude-haiku-4-5")), pi.getThinkingLevel());
                 log("haiku55", await pi.setModel(ctx.modelRegistry.find("anthropic", "claude-haiku-5-5")), pi.getThinkingLevel());
-                log("sonnet", await pi.setModel(ctx.modelRegistry.find("anthropic", "claude-sonnet-4-5")), pi.getThinkingLevel());
+                log("sonnet", await pi.setModel(ctx.modelRegistry.find("anthropic", "claude-sonnet-4-6")), pi.getThinkingLevel());
               } });
             }
             """);
@@ -42,7 +42,7 @@ internal static partial class Program
         Names(["""["start","minimal"]""", """["haiku45",true,"high"]""", """["haiku55",true,"low"]""", """["sonnet",true,"minimal"]"""], LogLines(sandbox),
             "per-model level, then defaultThinkingLevel clamped to haiku-5-5 (minimal -> low), then defaultThinkingLevel");
         var state = records.Single(record => IsResponse(record, "state"))["data"]!;
-        Equal("claude-sonnet-4-5", state["model"]!["id"]!.GetValue<string>(), "final model");
+        Equal("claude-sonnet-4-6", state["model"]!["id"]!.GetValue<string>(), "final model");
         Equal("minimal", state["thinkingLevel"]!.GetValue<string>(), "final level");
     }
 

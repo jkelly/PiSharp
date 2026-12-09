@@ -1186,7 +1186,7 @@ internal static partial class Program
             Skill(sandbox, Path.Combine(pkg, "skills", "pkg-skill", "SKILL.md"), "pkg-skill", "Skill from a package");
             sandbox.Write(Path.Combine(pkg, "prompts", "pkg-prompt.md"), "Prompt from a package");
             sandbox.Write(Path.Combine(sandbox.Cwd, ".pi", "settings.json"), Jstr(new { packages = new[] { "../../skill-pkg" } }));
-            var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi");
+            var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-6", "hi");
             Equal(0, code, "run; " + stderr);
             var system = sandbox.Requests[0].Json.GetProperty("system")[0].GetProperty("text").GetString()!;
             Check(system.Contains("pkg-skill", StringComparison.Ordinal) && system.Contains("Skill from a package", StringComparison.Ordinal), "package skill in the system prompt");
@@ -1205,7 +1205,7 @@ internal static partial class Program
             var processes = new FakeProcesses();
             using var stdout = new StringWriter(); using var stderr = new StringWriter();
             var host = untrusted.Host(stdout, stderr, null) with { PackageProcesses = (_, _) => processes };
-            Equal(0, await PiCommand.RunAsync(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi"], host, CancellationToken.None), "untrusted run; " + stderr);
+            Equal(0, await PiCommand.RunAsync(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-6", "hi"], host, CancellationToken.None), "untrusted run; " + stderr);
             Equal(0, processes.Runs.Count + processes.Syncs.Count, "no installs for an untrusted project");
             Check(!Directory.Exists(Path.Combine(untrusted.Cwd, ".pi", "git")) && !Directory.Exists(Path.Combine(untrusted.Cwd, ".pi", "npm")), "no project package storage");
         }
@@ -1218,7 +1218,7 @@ internal static partial class Program
             using var stdout = new StringWriter(); using var stderr = new StringWriter();
             TextWriter? output = null;
             var host = trusted.Host(stdout, stderr, null) with { PackageProcesses = (o, _) => { output = o; return processes; } };
-            Equal(0, await PiCommand.RunAsync(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi"], host, CancellationToken.None), "install run; " + stderr);
+            Equal(0, await PiCommand.RunAsync(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-6", "hi"], host, CancellationToken.None), "install run; " + stderr);
             Check(processes.Ran("git", ["clone", "https://github.com/user/cloned", target]), "missing package cloned");
             Check(ReferenceEquals(output, stderr), "print mode keeps stdout clean");
             Check(trusted.Requests[0].Json.GetProperty("system")[0].GetProperty("text").GetString()!.Contains("cloned-skill", StringComparison.Ordinal), "cloned package skill used");

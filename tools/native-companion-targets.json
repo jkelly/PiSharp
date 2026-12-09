@@ -1057,8 +1057,8 @@
         },
         {
           "path": "tests/PiSharp.Tui.Keybindings.Tests/fixtures/source-defaults-inventory.json",
-          "bytes": 6995,
-          "sha256": "605b2f96ef496efa3b71fabd38d0f9b287f5c61636be84ed0bb14d890533a6d4"
+          "bytes": 7064,
+          "sha256": "513dd706eda4420682d44bf47e592c911c3318addf9c8f333244bb98edc44ddd"
         },
         {
           "path": "tests/PiSharp.Tui.Keybindings.Tests/fixtures/authored-configuration-loading-cases.json",
@@ -1074,8 +1074,8 @@
         },
         {
           "relative": "fixtures/source-defaults-inventory.json",
-          "bytes": 6995,
-          "sha256": "605b2f96ef496efa3b71fabd38d0f9b287f5c61636be84ed0bb14d890533a6d4"
+          "bytes": 7064,
+          "sha256": "513dd706eda4420682d44bf47e592c911c3318addf9c8f333244bb98edc44ddd"
         },
         {
           "relative": "fixtures/authored-configuration-loading-cases.json",

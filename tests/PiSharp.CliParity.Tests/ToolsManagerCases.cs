@@ -156,7 +156,7 @@ internal static partial class Program
                 1 => AnthropicToolCall("find", new { pattern = "*.txt" }, "toolu_f"),
                 _ => AnthropicText("done")
             };
-            var (code, _, stderr) = await sandbox.Run("-p", "--tools", "grep,find", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "search");
+            var (code, _, stderr) = await sandbox.Run("-p", "--tools", "grep,find", "--provider", "anthropic", "--model", "claude-haiku-4-5", "search");
             Equal(0, code, "exit; " + stderr);
             Names(["grep", "find"], sandbox.Requests[0].Json.GetProperty("tools").EnumerateArray().Select(tool => tool.GetProperty("name").GetString()!), "tools offered");
             Check(ToolResultText(sandbox.Requests[1]).Contains("ripgrep (rg) is not available and could not be downloaded", StringComparison.Ordinal), "grep error: " + ToolResultText(sandbox.Requests[1]));
@@ -190,7 +190,7 @@ internal static partial class Program
             };
             using var stdout = new StringWriter(); using var stderr = new StringWriter();
             var host = sandbox.Host(stdout, stderr, null) with { ToolsHttp = () => releases, ToolsReleaseBase = "https://gh.test" };
-            var code = await PiCommand.RunAsync(["-p", "--tools", "grep,find", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "search"], host, CancellationToken.None);
+            var code = await PiCommand.RunAsync(["-p", "--tools", "grep,find", "--provider", "anthropic", "--model", "claude-haiku-4-5", "search"], host, CancellationToken.None);
             Equal(0, code, "exit; " + stderr);
             var grep = ToolResultText(sandbox.Requests[1]); var find = ToolResultText(sandbox.Requests[2]);
             Check(grep.Contains("notes.txt:2: the needle is here", StringComparison.Ordinal), "grep result: " + grep);
@@ -223,7 +223,7 @@ internal static partial class Program
                 3 => AnthropicToolCall("grep", new { pattern = "hit", limit = 3 }, "toolu_m"),
                 _ => AnthropicText("done")
             };
-            var (code, _, stderr) = await sandbox.Run("-p", "--tools", "grep,find,ls", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "search");
+            var (code, _, stderr) = await sandbox.Run("-p", "--tools", "grep,find,ls", "--provider", "anthropic", "--model", "claude-haiku-4-5", "search");
             Equal(0, code, "exit; " + stderr);
             static string Content(Seen request)
             {
@@ -247,7 +247,7 @@ internal static partial class Program
                 0 => AnthropicToolCall("powershell", new { command = "Write-Output 'cli-ps-ok'" }, "toolu_ps"),
                 _ => AnthropicText("done")
             };
-            var (code, stdout, stderr) = await sandbox.Run("-p", "--tools", "+powershell", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "run ps");
+            var (code, stdout, stderr) = await sandbox.Run("-p", "--tools", "+powershell", "--provider", "anthropic", "--model", "claude-haiku-4-5", "run ps");
             Equal(0, code, "exit; " + stderr);
             var offered = sandbox.Requests[0].Json.GetProperty("tools").EnumerateArray().Select(tool => tool.GetProperty("name").GetString()!).ToArray();
             Check(offered.Contains("powershell", StringComparer.Ordinal), "powershell missing from offered tools: " + string.Join(",", offered));

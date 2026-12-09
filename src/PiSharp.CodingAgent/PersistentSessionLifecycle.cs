@@ -22,6 +22,7 @@ public sealed class PersistentSessionLifecycle
     /// <summary>The owned resources (MCP servers, extension bindings) such an owner admits at once; int.MaxValue follows Pi.</summary>
     public int MaximumOwnedResources { get; set; } = ReplaceableAgentSession.MaximumOwnedResources;
     private readonly SessionRuntimeRegistry registry;
+    private readonly SessionStorageBackend? backend;
     private readonly Func<long> clock;
     private readonly Func<string> nextEntryId;
     private readonly Func<string> nextSessionId;
@@ -48,7 +49,7 @@ public sealed class PersistentSessionLifecycle
         Func<string, long, CancellationToken, ValueTask<SessionRuntimeLease>>? runtimeForAttachment = null)
     {
         ArgumentNullException.ThrowIfNull(registry); ArgumentNullException.ThrowIfNull(clock); ArgumentNullException.ThrowIfNull(nextEntryId);
-        this.registry = registry; this.clock = clock; this.nextEntryId = nextEntryId;
+        this.registry = registry; this.backend = backend; this.clock = clock; this.nextEntryId = nextEntryId;
         this.options = (options ?? new()) with { LifetimeToolSelection = registry.LifetimeToolSelection ?? options?.LifetimeToolSelection };
         if (backend is not null)
         {
@@ -174,7 +175,12 @@ public sealed class PersistentSessionLifecycle
             ? planner.New(id, timestamp, WorkingDirectoryOverride ?? previous.Session.WorkingDirectory, request.ParentSession, token)
             : planner.Fork(new(sourceHeader, state.Log.Entries, entry!, position, id, timestamp,
                 previous.Session.SessionFile, labelIds.MoveToImmutable()), token);
-        var directory = System.IO.Path.GetDirectoryName(previous.Session.Path)!;
+        var sessionStoreDirectory = Catalog?.Stores.FirstOrDefault(store => string.Equals(store.Id, "session-directory", StringComparison.Ordinal))?.Directory;
+        var inMemoryBackend = backend is { Mode: SessionStorageMode.InMemory };
+        var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var currentDirectory = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetDirectoryName(previous.Session.Path)!);
+        var currentInBackend = inMemoryBackend && string.Equals(currentDirectory, backend!.Directory, pathComparison);
+        var directory = currentInBackend ? currentDirectory : sessionStoreDirectory ?? backend?.Directory ?? currentDirectory;
         var path = System.IO.Path.Combine(directory, timestamp.Replace(':', '-').Replace('.', '-') + "_" + id + ".jsonl");
         PublishedSessionBranch? file = null; PersistentAgentSession? session = null;
         try

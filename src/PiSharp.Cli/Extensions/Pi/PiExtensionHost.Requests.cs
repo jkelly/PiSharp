@@ -274,6 +274,17 @@ internal sealed partial class PiExtensionHost
                 await RequireAttached().Session.AppendCustomEntryAsync(parameters.GetProperty("customType").GetString()!,
                     parameters.TryGetProperty("data", out var data) ? JsonData.Parse(data.GetRawText()) : null).ConfigureAwait(false);
                 return;
+            case "pi.appendUsage":
+            {
+                var record = parameters.GetProperty("record");
+                var kind = record.GetProperty("kind").GetString()!;
+                var provider = record.GetProperty("provider").GetString()!;
+                var model = record.GetProperty("model").GetString()!;
+                var usage = PiWireJson.ReadUsageObject(record.GetProperty("usage"));
+                var note = record.TryGetProperty("note", out var noteElement) && noteElement.ValueKind == JsonValueKind.String ? noteElement.GetString() : null;
+                await RequireAttached().Session.AppendUsageEntryAsync(kind, provider, model, usage, note).ConfigureAwait(false);
+                return;
+            }
             case "pi.setSessionName":
             {
                 // Source appendSessionInfo: newlines become spaces and the name is trimmed.

@@ -34,7 +34,7 @@ internal static partial class Program
                     var harness = await Harness.OpenAsync(await Open(), new HarnessOptions { Models = models, Registry = registry }, context);
                     try
                     {
-                        var root = await harness.RootAsync(context, new AgentChange { Model = new ModelRef("anthropic", "claude-sonnet-4-5") });
+                        var root = await harness.RootAsync(context, new AgentChange { Model = new ModelRef("anthropic", "claude-opus-4-5") });
                         harness.Resume();
                         var submission = await root.SubmitAsync(SubmissionDraft.Input(prompt), context);
                         var settled = await submission.WaitAsync(context);

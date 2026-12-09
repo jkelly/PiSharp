@@ -287,6 +287,10 @@ public interface IFileSystem
     /// <summary>Flushes file contents and the metadata needed to retrieve them to the storage device.</summary>
     Task<Result<Unit, FileError>> FlushFileAsync(string path, DurableContext context);
 
+    /// <summary>Flushes a directory's list of names to disk (<c>flushDir</c>): files created, renamed or removed in it, and directories
+    /// created in it, survive once this returns. A path that is no directory fails with <see cref="FileErrorCode.NotDirectory"/>.</summary>
+    Task<Result<Unit, FileError>> FlushDirAsync(string path, DurableContext context);
+
     /// <summary>Renames a file, atomically replacing an existing destination.</summary>
     Task<Result<Unit, FileError>> RenameFileAsync(string sourcePath, string destinationPath, DurableContext context);
 

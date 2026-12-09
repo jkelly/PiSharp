@@ -31,7 +31,13 @@ public sealed class McpJsonRpcRequestChannel : IMcpAdmittedRequestChannel, IMcpN
     }
     private readonly IMcpWireTransport wire; private readonly McpTransportLimits limits; private readonly TimeProvider clock;
     private readonly McpNotificationHandler? notification; private readonly McpOperationSet operations = new();
+    private sealed class SubscriptionEntry(TaskCompletionSource<McpSubscriptionFilter> acknowledged, Action end)
+    {
+        internal readonly TaskCompletionSource<McpSubscriptionFilter> Acknowledged = acknowledged;
+        internal readonly Action End = end;
+    }
     private readonly object gate = new(); private readonly Dictionary<string, Pending> pending = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SubscriptionEntry> subscriptions = new(StringComparer.Ordinal);
     private readonly HashSet<Task> callbackSlots = [], callbackOriginals = []; private readonly AsyncLocal<bool> inCallback = new();
     private readonly Lazy<Task> close, closeCore; private long nextId; private bool started, closed; private JsonData? roots; private Exception? failure;
     private sealed class NotificationFrame { internal Task Original = null!; internal bool Active; }
@@ -102,6 +108,7 @@ public sealed class McpJsonRpcRequestChannel : IMcpAdmittedRequestChannel, IMcpN
         incomingRequests = registry;
         return registry;
     }
+    public bool SendsHeaders => wire.SendsHeaders;
     public ValueTask StartAsync(CancellationToken token) => new(operations.RunAsync(async owned =>
     {
         lock (gate) { Check(); if (started) throw new InvalidOperationException("MCP channel already started"); started = true; }
@@ -133,7 +140,44 @@ public sealed class McpJsonRpcRequestChannel : IMcpAdmittedRequestChannel, IMcpN
         }
         return new(operations.RunAsync(owned => RequestCore(method, parameters, options, owned), token));
     }
-    private async Task<JsonData> RequestCore(string method, JsonData? parameters, McpRequestOptions options, CancellationToken token)
+    public async ValueTask<McpSubscriptionHandle> ListenAsync(JsonData? parameters, McpRequestOptions options, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (parameters is not null && parameters.Value.ValueKind != JsonValueKind.Object) throw new ArgumentException("MCP request params object required");
+        var controller = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var endedByServer = false;
+        var acknowledged = new TaskCompletionSource<McpSubscriptionFilter>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Pending? allocated = null;
+        var entry = new SubscriptionEntry(acknowledged, () =>
+        {
+            endedByServer = true;
+            if (allocated is not null) Cancel(allocated, new McpRuntimeDisconnectedException("MCP subscription ended"), false);
+        });
+        var request = operations.RunAsync(owned => RequestCore("subscriptions/listen", parameters, options, owned, allocatedPending =>
+        {
+            allocated = allocatedPending;
+            subscriptions["n:" + allocatedPending.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)] = entry;
+        }), controller.Token);
+        async Task CloseStreamAsync()
+        {
+            try { await request.ConfigureAwait(false); }
+            catch (Exception) when (endedByServer || controller.IsCancellationRequested) { }
+            finally { controller.Dispose(); }
+        }
+        var closedTask = CloseStreamAsync();
+        var winner = await Task.WhenAny(acknowledged.Task, closedTask).ConfigureAwait(false);
+        if (winner == closedTask)
+        {
+            await closedTask.ConfigureAwait(false);
+            throw new McpRuntimeDisconnectedException("MCP subscription ended before the server acknowledged it");
+        }
+        return new McpSubscriptionHandle(await acknowledged.Task.ConfigureAwait(false), closedTask, () =>
+        {
+            try { controller.Cancel(); }
+            catch (ObjectDisposedException) { }
+        });
+    }
+    private async Task<JsonData> RequestCore(string method, JsonData? parameters, McpRequestOptions options, CancellationToken token, Action<Pending>? onAllocated = null)
     {
         Pending entry;
         lock (gate)
@@ -141,6 +185,7 @@ public sealed class McpJsonRpcRequestChannel : IMcpAdmittedRequestChannel, IMcpN
             Check(); if (!started) throw new McpRuntimeDisconnectedException("MCP channel not started");
             if (pending.Count >= limits.MaximumInflight || nextId >= limits.MaximumRequestId) throw new InvalidOperationException("MCP inflight/ID admission limit exceeded");
             entry = new(++nextId, options, token); pending.Add("n:" + entry.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), entry);
+            onAllocated?.Invoke(entry);
             if (double.IsFinite(options.TimeoutMilliseconds) && options.TimeoutMilliseconds > 0)
             {
                 var timeout = Math.Min(options.TimeoutMilliseconds, uint.MaxValue - 1d);
@@ -161,7 +206,7 @@ public sealed class McpJsonRpcRequestChannel : IMcpAdmittedRequestChannel, IMcpN
             var request = Message(method, parameters is null && options.OnProgress is null ? null : McpWireJson.Json(fields), entry.Id);
             _ = McpWireJson.Encode(request, limits.MaximumFrameBytes);
             // Sending is directly joined before observing response/cancellation, including held physical sends.
-            await wire.SendAsync(request, entry.SendStop.Token).ConfigureAwait(false);
+            await wire.SendAsync(request, options.Headers, entry.SendStop.Token).ConfigureAwait(false);
             result = await entry.Reply.Task.ConfigureAwait(false);
         }
         catch (Exception error)
@@ -173,7 +218,8 @@ public sealed class McpJsonRpcRequestChannel : IMcpAdmittedRequestChannel, IMcpN
         }
         finally
         {
-            lock (gate) { entry.Accepting = false; pending.Remove("n:" + entry.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+            var key = "n:" + entry.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            lock (gate) { entry.Accepting = false; pending.Remove(key); subscriptions.Remove(key); }
             if (entry.Timer is not null) await entry.Timer.DisposeAsync().ConfigureAwait(false);
             registration.Dispose();
         }
@@ -239,28 +285,73 @@ public sealed class McpJsonRpcRequestChannel : IMcpAdmittedRequestChannel, IMcpN
                 await wire.SendAsync(response, operations.Lifetime.Token).ConfigureAwait(false);
             });
         }
-        else if (name == "notifications/cancelled" && incomingRegistry is not null && parameters is { } cancellation)
+        else if (name == "notifications/cancelled")
         {
-            if (cancellation.Value.ValueKind == JsonValueKind.Object &&
+            SubscriptionEntry? cancelledSubscription = null;
+            if (parameters is { } cancellation && cancellation.Value.ValueKind == JsonValueKind.Object &&
                 cancellation.Value.TryGetProperty("requestId", out var requestId) && McpWireJson.Id(requestId))
-                lock (gate) { if (!closed) incomingRegistry.CancelIncoming(JsonData.FromElement(requestId)); }
+            {
+                lock (gate)
+                {
+                    if (!closed)
+                    {
+                        incomingRegistry?.CancelIncoming(JsonData.FromElement(requestId));
+                        subscriptions.TryGetValue(McpWireJson.OwnRequestKey(requestId), out cancelledSubscription);
+                    }
+                }
+                cancelledSubscription?.End();
+            }
+            if (notification is { } cancelHandler) EnqueueNotification(cancelHandler, name, parameters);
+        }
+        else if (name == "notifications/subscriptions/acknowledged")
+        {
+            if (parameters is { Value.ValueKind: JsonValueKind.Object } ackParams &&
+                ackParams.Value.TryGetProperty("_meta", out var ackMeta) && ackMeta.ValueKind == JsonValueKind.Object &&
+                ackMeta.TryGetProperty("io.modelcontextprotocol/subscriptionId", out var subId) && McpWireJson.Id(subId))
+            {
+                SubscriptionEntry? acknowledgedSub = null;
+                lock (gate)
+                {
+                    if (!closed) subscriptions.TryGetValue(McpWireJson.OwnRequestKey(subId), out acknowledgedSub);
+                }
+                acknowledgedSub?.Acknowledged.TrySetResult(ReadSubscriptionFilter(parameters));
+            }
+            if (notification is { } ackHandler) EnqueueNotification(ackHandler, name, parameters);
         }
         else if (name == "notifications/progress" && parameters is { } progressParams) Progress(progressParams);
         else if (notification is { } handler)
         {
-            lock (gate)
-            {
-                var previous = notificationTail;
-                var frame = new NotificationFrame();
-                notificationTail = Dispatch(async () =>
-                {
-                    await previous.ConfigureAwait(false); notificationFrame.Value = frame; lock (gate) frame.Active = true;
-                    try { await InvokeNotification(handler, name, parameters).ConfigureAwait(false); }
-                    finally { lock (gate) frame.Active = false; notificationFrame.Value = null; }
-                }, frame: frame);
-            }
+            EnqueueNotification(handler, name, parameters);
         }
         return ValueTask.CompletedTask;
+    }
+    private void EnqueueNotification(McpNotificationHandler handler, string name, JsonData? parameters)
+    {
+        lock (gate)
+        {
+            var previous = notificationTail;
+            var frame = new NotificationFrame();
+            notificationTail = Dispatch(async () =>
+            {
+                await previous.ConfigureAwait(false); notificationFrame.Value = frame; lock (gate) frame.Active = true;
+                try { await InvokeNotification(handler, name, parameters).ConfigureAwait(false); }
+                finally { lock (gate) frame.Active = false; notificationFrame.Value = null; }
+            }, frame: frame);
+        }
+    }
+    private static McpSubscriptionFilter ReadSubscriptionFilter(JsonData? parameters)
+    {
+        if (parameters is not { Value.ValueKind: JsonValueKind.Object } p ||
+            !p.Value.TryGetProperty("notifications", out var value) || value.ValueKind != JsonValueKind.Object)
+            return new McpSubscriptionFilter();
+        var tools = value.TryGetProperty("toolsListChanged", out var t) && t.ValueKind is JsonValueKind.True or JsonValueKind.False && t.GetBoolean();
+        var prompts = value.TryGetProperty("promptsListChanged", out var pr) && pr.ValueKind is JsonValueKind.True or JsonValueKind.False && pr.GetBoolean();
+        var resources = value.TryGetProperty("resourcesListChanged", out var r) && r.ValueKind is JsonValueKind.True or JsonValueKind.False && r.GetBoolean();
+        System.Collections.Immutable.ImmutableArray<string>? uris = null;
+        if (value.TryGetProperty("resourceSubscriptions", out var u) && u.ValueKind == JsonValueKind.Array &&
+            u.EnumerateArray().All(item => item.ValueKind == JsonValueKind.String))
+            uris = [.. u.EnumerateArray().Select(item => item.GetString()!)];
+        return new McpSubscriptionFilter(tools, prompts, resources, uris);
     }
     private void Progress(JsonData parameters)
     {

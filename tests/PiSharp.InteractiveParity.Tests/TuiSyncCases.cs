@@ -142,8 +142,10 @@ internal static class TuiSyncCases
         {
             var input = new Input();
             input.SetValue("abc");
-            Equal("> " + TuiBase.RenderFakeCursor("a") + "bc" + new string(' ', 15), input.Render(20)[0], "unfocused cursor on a");
+            Equal("> abc" + TuiBase.RenderFakeCursor(" ") + new string(' ', 14), input.Render(20)[0], "unfocused cursor at end");
             input.Focused = true;
+            Equal("> abc" + TuiBase.CursorMarker + TuiBase.RenderFakeCursor(" ") + new string(' ', 14), input.Render(20)[0], "focused cursor at end");
+            input.HandleInput("\u0001"); // ctrl+a: cursor to start
             Equal("> " + TuiBase.CursorMarker + TuiBase.RenderFakeCursor("a") + "bc" + new string(' ', 15), input.Render(20)[0], "focused cursor on a");
             input.HandleInput("\u0005"); // ctrl+e: cursor to the end
             Equal("> abc" + TuiBase.CursorMarker + TuiBase.RenderFakeCursor(" ") + new string(' ', 14), input.Render(20)[0], "cursor at the end");
@@ -173,6 +175,7 @@ internal static class TuiSyncCases
             var tui = new TuiMainScreen(terminal, UiLoop.CreateManual(), environment: _ => null);
             var input = new Input();
             input.SetValue("abc");
+            input.HandleInput("\u0001"); // ctrl+a: cursor on a
             tui.AddChild(input);
             tui.SetFocus(input);
             tui.Start();
@@ -193,6 +196,7 @@ internal static class TuiSyncCases
             var tui = new TuiMainScreen(terminal, UiLoop.CreateManual(), showHardwareCursor: true, environment: _ => null);
             var input = new Input();
             input.SetValue("abc");
+            input.HandleInput("\u0001"); // ctrl+a: cursor on a
             tui.AddChild(input);
             tui.Start();
             tui.RenderNow();
@@ -566,7 +570,7 @@ internal static class TuiSyncCases
         {
             await using var pi = new InteractiveHarness("compaction-color");
             File.WriteAllText(Path.Combine(pi.AgentDir, "settings.json"), """{"compaction":{"keepRecentTokens":1}}""");
-            pi.Start(["--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular"]);
+            pi.Start(["--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular"]);
             await pi.WaitFor("escape interrupt");
             await pi.Submit("first turn");
             await pi.WaitFor("Hello from the fake model.");

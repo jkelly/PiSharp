@@ -10,11 +10,8 @@ namespace PiSharp.Cli.Interactive.Mode;
 internal static class AppKeybindings
 {
     /// <summary>useWindowsKeybindings: Windows, or Linux under WSL.</summary>
-    public static bool UseWindowsKeybindings(Func<string, string?>? env = null)
-    {
-        env ??= Environment.GetEnvironmentVariable;
-        return OperatingSystem.IsWindows() || OperatingSystem.IsLinux() && (!string.IsNullOrEmpty(env("WSL_DISTRO_NAME")) || !string.IsNullOrEmpty(env("WSL_INTEROP")));
-    }
+    public static bool UseWindowsKeybindings(Func<string, string?>? env = null) =>
+        OperatingSystem.IsWindows() || PiSharp.Cli.Interactive.Mode.Utilities.Wsl.IsWSL(env);
 
     public static IReadOnlyList<KeyValuePair<string, KeybindingDefinition>> Definitions(Func<string, string?>? env = null)
     {

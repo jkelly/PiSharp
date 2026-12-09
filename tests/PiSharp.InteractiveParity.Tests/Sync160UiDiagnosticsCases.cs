@@ -8,7 +8,7 @@ using static Expect;
 /// <summary>Sync 1.6.0: the session runtime's diagnostics go in the chat once, at startup and after a session replacement.</summary>
 internal static class Sync160UiDiagnosticsCases
 {
-    private static readonly string[] Regular = ["--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular"];
+    private static readonly string[] Regular = ["--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular"];
 
     private static int Count(string text, string needle)
     {
@@ -65,7 +65,7 @@ internal static class Sync160UiDiagnosticsCases
         yield return ("sync160.ui.diagnostics.model-scope-warning-once-at-startup-and-a-new-problem-once-after-new", async () =>
         {
             await using var pi = new InteractiveHarness("sync160-diagnostics-host");
-            var settingsPath = pi.Write(Path.Combine(pi.AgentDir, "settings.json"), """{"enabledModels":["anthropic/claude-sonnet-4-5","github-copilot/missing-model"]}""");
+            var settingsPath = pi.Write(Path.Combine(pi.AgentDir, "settings.json"), """{"enabledModels":["anthropic/claude-sonnet-4-6","github-copilot/missing-model"]}""");
             var taken = new List<IReadOnlyList<(string Type, string Message)>>();
             pi.Configure = context =>
             {

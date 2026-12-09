@@ -1034,6 +1034,13 @@ internal sealed class TreeList : IComponent, IInputHandler
         else if (kb.Matches(keyData, "app.tree.toggleLabelTimestamp")) showLabelTimestamps = !showLabelTimestamps;
         else
         {
+            if (Keys.DecodePrintableKey(keyData) is { } printable)
+            {
+                searchQuery += printable;
+                foldedNodes.Clear();
+                ApplyFilter();
+                return;
+            }
             var hasControlChars = keyData.Any(ch => ch < 32 || ch == 0x7f || ch is >= '\x80' and <= '\x9f');
             if (!hasControlChars && keyData.Length > 0)
             {

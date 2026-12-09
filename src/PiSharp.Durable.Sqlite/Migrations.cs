@@ -62,7 +62,7 @@ public static class SqliteMigrations
             $"ALTER TABLE {rebuiltTasks} RENAME TO {tables.Tasks}",
             .. TasksIndexes(schema),
         ];
-        return [new(1, initialSchema), new(2, sleepingStatus)];
+        return [new(1, initialSchema), new(2, sleepingStatus), new(3, PlainIndexedStrings(schema))];
     }
 
     private static string TasksTable(string table, string statuses) =>
@@ -78,6 +78,25 @@ public static class SqliteMigrations
             $"CREATE INDEX {indexes.TasksByKind} ON {tasks} (kind, id)",
             $"CREATE INDEX {indexes.TasksByAbortRequested} ON {tasks} (abort_requested, id)",
             $"CREATE INDEX {indexes.TasksByBackground} ON {tasks} (background, id)",
+        ];
+    }
+
+    private static ImmutableArray<string> PlainIndexedStrings(SqliteSchema schema)
+    {
+        var (tables, check) = (schema.Tables, schema.Tables.DurableSchema + "_v3_check");
+        static string Escapes(string column)
+        {
+            var unescaped = $"replace({column}, '\\\\', '')";
+            return $"({unescaped} GLOB '*\\ud[89a-f]*' OR {unescaped} GLOB '*\\u0000*')";
+        }
+        return
+        [
+            $"CREATE TABLE {check} (refused INTEGER\n\t\t\tCONSTRAINT \"an indexed string holds a lone surrogate or NUL, which plain text cannot keep\" CHECK (refused = 0))",
+            $"INSERT INTO {check} SELECT\n\t\t\t(SELECT count(*) FROM {tables.Tasks} WHERE {Escapes("kind")})\n\t\t\t+ (SELECT count(*) FROM {tables.Submissions} WHERE request_id IS NOT NULL AND {Escapes("request_id")})\n\t\t\t+ (SELECT count(*) FROM {tables.Documents} WHERE {Escapes("kind")} OR {Escapes("key_value")})",
+            $"DROP TABLE {check}",
+            $"UPDATE {tables.Tasks} SET kind = json_extract(kind, '$')",
+            $"UPDATE {tables.Submissions} SET request_id = json_extract(request_id, '$') WHERE request_id IS NOT NULL",
+            $"UPDATE {tables.Documents} SET kind = json_extract(kind, '$'), key_value = json_extract(key_value, '$')",
         ];
     }
 

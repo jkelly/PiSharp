@@ -17,7 +17,7 @@ public sealed record DiagnosticExtensionInfo(string Path, string ResolvedPath, s
 /// records notified) preserves fields this version does not know, as the source does.</summary>
 public sealed class CrashRecord
 {
-    public const string UncaughtException = "uncaught_exception", FatalError = "fatal_error";
+    public const string UncaughtException = "uncaught_exception", FatalError = "fatal_error", TerminalLost = "terminal_lost";
     private readonly JsonObject _json;
 
     internal CrashRecord(JsonObject json) => _json = json;
@@ -196,7 +196,9 @@ public static class CrashLog
     public static string CrashNotice(CrashRecord crash, string when)
     {
         ArgumentNullException.ThrowIfNull(crash);
-        return $"{AppName} crashed on {when} ({crash.Message}). Run /bug to report it; the crash details are attached automatically.";
+        return crash.Kind == CrashRecord.TerminalLost
+            ? $"{AppName} exited on {when} because its terminal went away ({crash.Message}). Use /resume to continue that session."
+            : $"{AppName} crashed on {when} ({crash.Message}). Run /bug to report it; the crash details are attached automatically.";
     }
 
     private const string JsSpace = @"[\t\n\v\f\r\p{Zs}\p{Zl}\p{Zp}" + "\xFEFF" + "]";

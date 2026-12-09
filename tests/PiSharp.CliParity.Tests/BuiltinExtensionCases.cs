@@ -60,7 +60,7 @@ internal static partial class Program
                     CreateChannel = entry => (actual, token) => ValueTask.FromResult<PiSharp.Extensions.Mcp.Runtime.IMcpAdmittedRequestChannel>(new FakeMcpChannel("lookup"))
                 }
             };
-            Equal(0, await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-5"], host, CancellationToken.None), "rpc exit; " + stderr);
+            Equal(0, await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-haiku-4-5"], host, CancellationToken.None), "rpc exit; " + stderr);
             return (responses, events);
         }
         var (responses, events) = await Run();
@@ -95,7 +95,7 @@ internal static partial class Program
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         using var registration = deadline.Token.Register(input.Complete);
         var host = sandbox.Host(stdout, stderr, null, rpcInput: input, rpcOutput: output) with { StdoutIsTty = false };
-        Equal(0, await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tools", "read,codemode,tool_search"],
+        Equal(0, await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-haiku-4-5", "--tools", "read,codemode,tool_search"],
             host, CancellationToken.None), "rpc exit; " + stderr);
         // Without the llama.cpp extension /llama is a prompt; without codemode only read and tool_search are declared.
         Equal(1, sandbox.Requests.Count, "/llama went to the model");
@@ -103,7 +103,7 @@ internal static partial class Program
         Names(["read", "tool_search"], DeclaredTools(sandbox.Requests[0]), "declared tools");
     }
 
-    private static readonly string[] BuiltinModel = ["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5"];
+    private static readonly string[] BuiltinModel = ["-p", "--provider", "anthropic", "--model", "claude-haiku-4-5"];
 
     private static string[] DeclaredTools(Seen request) => request.Json.TryGetProperty("tools", out var declared)
         ? [.. declared.EnumerateArray().Select(tool => tool.GetProperty("name").GetString()!)] : [];

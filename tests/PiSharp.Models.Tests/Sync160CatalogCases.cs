@@ -63,32 +63,32 @@ internal static partial class Program
     {
         yield return ("sync170.catalog.exact-current-package-resources", Sync(() =>
         {
-            Equal("1.7.0", CurrentModelCatalog.PackageVersion, "current package version");
-            Equal("fb0fe823539f6d04850f6e34748c01f01f212e1f", CurrentModelCatalog.SourceCommit, "current source commit");
-            Equal("fb0fe823539f6d04850f6e34748c01f01f212e1f", ReviewedModelCatalog.UpstreamCommit, "effective source provenance");
-            Equal("d0dd546e7c7c1dfdab6582be8a177ed1184cc857b6a876d3ef576a1cc8088a12", CurrentModelCatalog.PackageSha256, "package SHA256");
-            Equal("sha512-iKryMlUYniwWbU7YU0uS7W0+cGd9c6oJ6PzRLOn8j4+1njG4c+BQq1cNawctx/npDqGeOx8ME7Gkgl6K6arPuw==", CurrentModelCatalog.PackageIntegrity, "npm integrity");
-            const string manifestHash = "d9c5aa7766128bc032ebd68e055760530bdf5b3ef56af445c01cc6ab0ba3fce3";
+            Equal("1.8.0", CurrentModelCatalog.PackageVersion, "current package version");
+            Equal("867444aa64f64a5dd69efe74a620530fa5fd37ea", CurrentModelCatalog.SourceCommit, "current source commit");
+            Equal("867444aa64f64a5dd69efe74a620530fa5fd37ea", ReviewedModelCatalog.UpstreamCommit, "effective source provenance");
+            Equal("5f8b002ff0e38fd7b6d4637c4bc0660ba5d0b833502013263827fd9f408ebcbc", CurrentModelCatalog.PackageSha256, "package SHA256");
+            Equal("sha512-piJgd8RcoF4AmGB2wHXdefCa7ERua9bgnTZTTJNaEfgiTt8Q3mAcvVWSavEk43/S9WG58lK8O36RTJty6EFUDw==", CurrentModelCatalog.PackageIntegrity, "npm integrity");
+            const string manifestHash = "f7e273b86b954b29a61deafa6411d88e130d4462b3c10604265d4d0e563eb56b";
             Equal(manifestHash, CurrentModelCatalog.ManifestSha256, "pinned manifest fingerprint");
-            using var resource = typeof(CurrentModelCatalog).Assembly.GetManifestResourceStream("PiSharp.AI.Catalogs.Releases.1.7.0..manifest.json");
+            using var resource = typeof(CurrentModelCatalog).Assembly.GetManifestResourceStream("PiSharp.AI.Catalogs.Releases.1.8.0..manifest.json");
             Check(resource is not null, "exact release manifest resource");
             using var buffer = new MemoryStream(); resource!.CopyTo(buffer);
             Equal(manifestHash, Convert.ToHexStringLower(SHA256.HashData(buffer.ToArray())), "manifest byte fingerprint");
             using var manifest = JsonDocument.Parse(buffer.ToArray());
             Equal(6, manifest.RootElement.GetProperty("schemaVersion").GetInt32(), "manifest schema version");
-            Equal("2026-11-27T16:40:10.684Z", manifest.RootElement.GetProperty("generatedAt").GetString(), "manifest generatedAt");
-            Equal(1_795_797_610_684L, CurrentModelCatalog.GeneratedAtUnixMilliseconds, "current snapshot age gate");
+            Equal("2026-12-03T12:16:54.054Z", manifest.RootElement.GetProperty("generatedAt").GetString(), "manifest generatedAt");
+            Equal(1_796_300_214_054L, CurrentModelCatalog.GeneratedAtUnixMilliseconds, "current snapshot age gate");
             var files = manifest.RootElement.GetProperty("files").EnumerateObject().ToArray();
             Equal(43, files.Length, "all released provider files");
             Names(files.Select(file => file.Name[..^5]).Order(StringComparer.Ordinal), CurrentModelCatalog.Providers, "provider enumeration derives from the current snapshot");
             foreach (var file in files)
                 Equal(file.Value.GetString(), CurrentModelCatalog.Get(file.Name[..^5])!.ProviderJsonSha256, file.Name + " byte fingerprint");
-            Check(ReferenceEquals(ReleasedModelCatalog.Current.Get("openai"), CurrentModelCatalog.Get("openai")), "the current facade serves the 1.7.0 release");
+            Check(ReferenceEquals(ReleasedModelCatalog.Current.Get("openai"), CurrentModelCatalog.Get("openai")), "the current facade serves the 1.8.0 release");
             var registry = ModelRegistry.Create(new() { MaintainedCatalogPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".absent") });
-            Equal(1701, registry.GetAllOfType(CatalogModelType.Chat).Count, "current chat rows");
-            Equal(74, registry.GetAllOfType(CatalogModelType.Image).Count, "current image rows");
-            Equal(83, registry.GetAllOfType(CatalogModelType.Classifier).Count, "current classifier rows");
-            Equal(1858, Rows(ReleasedModelCatalog.Current).Count(), "current entries of every type");
+            Equal(1666, registry.GetAllOfType(CatalogModelType.Chat).Count, "current chat rows");
+            Equal(75, registry.GetAllOfType(CatalogModelType.Image).Count, "current image rows");
+            Equal(104, registry.GetAllOfType(CatalogModelType.Classifier).Count, "current classifier rows");
+            Equal(1845, Rows(ReleasedModelCatalog.Current).Count(), "current entries of every type");
         }));
         // cache-retention.test.ts "does not enable cache warming from the documented TTL alone": 1.6.0 adds gpt-6.2-astra and
         // gpt-6.2-sol to the OpenAI models whose promptCache stays unset.
@@ -116,7 +116,7 @@ internal static partial class Program
                 if (!entry.Name.StartsWith(prefix, StringComparison.Ordinal) || !entry.Name.EndsWith(".json", StringComparison.Ordinal) || entry.DataStream is null) continue;
                 using var member = new MemoryStream(); await entry.DataStream.CopyToAsync(member);
                 var name = entry.Name[prefix.Length..];
-                using var embedded = typeof(CurrentModelCatalog).Assembly.GetManifestResourceStream("PiSharp.AI.Catalogs.Releases.1.7.0." + name);
+                using var embedded = typeof(CurrentModelCatalog).Assembly.GetManifestResourceStream("PiSharp.AI.Catalogs.Releases.1.8.0." + name);
                 Check(embedded is not null, name + " is embedded");
                 using var copy = new MemoryStream(); embedded!.CopyTo(copy);
                 Check(copy.ToArray().AsSpan().SequenceEqual(member.ToArray()), name + " differs from the tarball");
@@ -447,7 +447,7 @@ internal static partial class Program
                 {
                     var map = Row160(provider, id)["thinkingLevelMap"]!.AsObject(); var what = provider + "/" + id;
                     Check(map.ContainsKey("minimal") && map["minimal"] is null && map.ContainsKey("medium") && map["medium"] is null && map.ContainsKey("xhigh") && map["xhigh"] is null, what + " unavailable levels");
-                    Check(id == "glm-5.3" ? map["low"]?.GetValue<string>() == "low" : map.ContainsKey("low") && map["low"] is null, what + " low");
+                    Check(id is "glm-5.3" or "deepseek-v4-flash-0731" or "deepseek-v4-pro-0813" ? map["low"]?.GetValue<string>() == "low" : map.ContainsKey("low") && map["low"] is null, what + " low");
                     Check(map["high"]?.GetValue<string>() == "high" && map["max"]?.GetValue<string>() == "max", what + " high and max");
                 }
             foreach (var (provider, _, _, _, _) in QwenPlans)

@@ -199,6 +199,7 @@ internal sealed partial class InteractiveMode
         themeController = new InteractiveThemeController(ui, () => settings, ShowError, UpdateEditorBorderColor, options.InitialThemeSetting);
         ConnectExtensionHost();
         ConnectExtensionSessionActions();
+        context.Terminal.TerminalLost += HandleTerminalLost;
     }
 
     private TuiBase CreateRenderer(string tuiMode, bool showHardwareCursor, ITerminal terminal) => InteractiveTui.Create(new InteractiveTuiOptions(
@@ -457,7 +458,9 @@ internal sealed partial class InteractiveMode
         if (options.MigratedProviders.Count > 0) ShowWarning($"Migrated credentials to auth.json: {string.Join(", ", options.MigratedProviders)}");
         if (options.ModelFallbackMessage is { } fallback) ShowWarning(fallback);
         if (context.TakeUnnotifiedCrash() is { } crash)
-            ShowWarning($"{AppName} crashed on {crash.When} ({crash.Message}). Run /bug to report it; the crash details are attached automatically.");
+            ShowWarning(crash.Kind == PiSharp.CodingAgent.Diagnostics.CrashRecord.TerminalLost
+                ? $"{AppName} exited on {crash.When} because its terminal went away ({crash.Message}). Use /resume to continue that session."
+                : $"{AppName} crashed on {crash.When} ({crash.Message}). Run /bug to report it; the crash details are attached automatically.");
         _ = MaybeWarnAboutAnthropicSubscriptionAuthAsync();
 
         if (options.InitialMessage is { } initialMessage)
@@ -728,11 +731,33 @@ internal sealed partial class InteractiveMode
         await ShutdownAsync();
     }
 
+    private const int TerminalLostExitTimeoutMs = 5000;
+    private bool terminalLost;
+    private CancellationTokenSource? terminalLostTimer;
+
+    internal void HandleTerminalLost(Exception error)
+    {
+        if (terminalLost) return;
+        terminalLost = true;
+        var cts = terminalLostTimer = new CancellationTokenSource();
+        _ = Task.Delay(TerminalLostExitTimeoutMs, cts.Token).ContinueWith(
+            task => { if (!task.IsCanceled) context.ForceExit(129); },
+            CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        if (isShuttingDown) return;
+        isShuttingDown = true;
+        context.RecordCrash(PiSharp.CodingAgent.Diagnostics.CrashRecord.TerminalLost, error, state.SessionFile, Cwd);
+        context.RequestExit(false, 129);
+    }
+
     public void Stop(string? fullscreenExitOutput = null)
     {
+        context.Terminal.TerminalLost -= HandleTerminalLost;
+        terminalLostTimer?.Cancel();
+        terminalLostTimer?.Dispose();
+        terminalLostTimer = null;
         fullscreenExitOutput ??= settings.FullscreenExitOutput;
         DisposeActiveSelector();
-        if (settings.ShowTerminalProgress) ui.Terminal.SetProgress(false);
+        if (!terminalLost && settings.ShowTerminalProgress) ui.Terminal.SetProgress(false);
         ClearStatusIndicator();
         themeController.DisableAutoSync();
         ClearExtensionTerminalInputListeners();
@@ -740,7 +765,7 @@ internal sealed partial class InteractiveMode
         footerDataProvider.Dispose();
         if (isInitialized)
         {
-            StopInteractiveTui(fullscreenExitOutput);
+            if (!terminalLost) StopInteractiveTui(fullscreenExitOutput);
             isInitialized = false;
         }
         Themes.StopThemeWatcher();
@@ -759,9 +784,13 @@ internal sealed partial class InteractiveMode
         var args = new List<string> { PiConfig.DisplayName };
         var agentDir = PiPaths.ResolvePath(startup.AgentDir, startup.LaunchCwd ?? startup.Cwd, startup.Home);
         if (!PiPaths.PathsEqual(agentDir, Path.Combine(startup.Home, ".pi", "agent"))) args.AddRange(["--agent-dir", agentDir]);
-        var sessionDir = Path.GetDirectoryName(Path.GetFullPath(file))!;
-        if (!PiPaths.PathsEqual(sessionDir, PiSessions.DefaultSessionDirectoryPath(Cwd, agentDir))) args.AddRange(["--session-dir", sessionDir]);
-        args.AddRange(["--session", id]);
+        var defaultSessionDir = PiSessions.DefaultSessionDirectoryPath(Cwd, agentDir);
+        var customSessionDir = startup.SessionDir is { Length: > 0 } configured &&
+            !PiPaths.PathsEqual(configured, defaultSessionDir) ? Path.GetFullPath(configured) : null;
+        if (customSessionDir is not null) args.AddRange(["--session-dir", customSessionDir]);
+        var sessionDir = customSessionDir ?? defaultSessionDir;
+        var inSessionDir = PiPaths.PathsEqual(Path.GetDirectoryName(Path.GetFullPath(file))!, sessionDir);
+        args.AddRange(["--session", inSessionDir ? id : file]);
         return args;
     }
 

@@ -242,6 +242,7 @@ public sealed class OAuthLoopbackServer<T>
     private readonly object _gate = new();
     private CancellationTokenRegistration _abort;
     private ITimer? _timer;
+    private readonly HashSet<TcpClient> _clients = [];
     private bool _claimed, _settled;
 
     private OAuthLoopbackServer(TcpListener listener, string provider, string path, string? state, string redirectUri, Func<string, CancellationToken, Task<T>> complete)
@@ -280,6 +281,9 @@ public sealed class OAuthLoopbackServer<T>
     {
         Finish(false, default, new InvalidOperationException("OAuth callback server closed"));
         _stop.Cancel(); _listener.Stop();
+        TcpClient[] clients;
+        lock (_gate) { clients = [.. _clients]; _clients.Clear(); }
+        foreach (var client in clients) try { client.Dispose(); } catch { }
     }
 
     private void Finish(bool settled, T? value, Exception? error)
@@ -302,10 +306,15 @@ public sealed class OAuthLoopbackServer<T>
 
     private async Task HandleAsync(TcpClient client)
     {
-        using var _ = client;
+        lock (_gate)
+        {
+            if (_stop.IsCancellationRequested) { client.Dispose(); return; }
+            _clients.Add(client);
+        }
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
             var stream = client.GetStream();
             var buffer = new byte[16 * 1024]; var length = 0;
             while (length < buffer.Length)
@@ -330,6 +339,7 @@ public sealed class OAuthLoopbackServer<T>
             after?.Invoke();
         }
         catch (Exception) { }
+        finally { lock (_gate) _clients.Remove(client); client.Dispose(); }
     }
 
     private async Task<(int, string, Action?)> RouteAsync(string method, string target)

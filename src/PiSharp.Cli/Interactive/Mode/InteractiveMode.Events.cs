@@ -120,9 +120,9 @@ internal sealed partial class InteractiveMode
                     AddCustomEntryToChat(entry);
                     ui.RequestRender();
                 }
-                else if (entryType == "usage" && S(entry["kind"]) == "cache_warm")
+                else if (entryType == "usage")
                 {
-                    AddCacheWarmingUsage(entry);
+                    if (S(entry["kind"]) == "cache_warm") AddCacheWarmingUsage(entry);
                     ui.RequestRender();
                 }
                 else if (entryType == "custom_message" && B(entry["display"]))

@@ -1,4 +1,4 @@
-// Pi fb0fe823539f6d04850f6e34748c01f01f212e1f (MIT): packages/coding-agent/src/config.ts.
+// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/coding-agent/src/config.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged except for the marked PiSharp adaptations).
 import { accessSync, constants, existsSync, readFileSync, realpathSync } from "fs";
 import { createRequire } from "module";
@@ -474,7 +474,7 @@ export function detectInstallChange(packageJsonPath = startupPackageJsonPath) {
 }
 let pkg = {
     name: "@earendil-works/pi-coding-agent",
-    version: "1.7.0"
+    version: "1.8.0"
 };
 let startupPackageJsonPath;
 startupPackageJsonPath = undefined;

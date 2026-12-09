@@ -38,7 +38,7 @@ internal static class StoreDocuments
 
     /// <summary>The engine address of a Durable address under <paramref name="owner"/>.</summary>
     internal static EngineAddress AddressOf(string kind, DocumentScope scope, string? key, string owner) =>
-        new(owner, NamespaceOf(scope), StoreTables.EncodeIndexed(kind), key is null ? null : StoreTables.EncodeIndexed(key));
+        new(owner, NamespaceOf(scope), kind, key);
 
     /// <summary>The engine address of a Durable creation under <paramref name="owner"/>.</summary>
     internal static EngineAddress AddressOf(IDocumentDescriptor document, string owner) => AddressOf(document.Kind, document.Scope, document.Key, owner);

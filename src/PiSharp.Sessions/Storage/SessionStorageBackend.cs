@@ -22,11 +22,14 @@ public sealed class SessionStorageBackend : ISessionLogStorageFactory, ISessionC
     private readonly Dictionary<string, long> writerBuffers;
     private readonly SessionStorageBackendOptions options;
     private readonly StringComparer paths = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private readonly string? secondaryDirectory;
     public string Directory { get; }
     public SessionStorageMode Mode { get; }
     public int ActiveWriterCount { get { lock (gate) return writers.Count; } }
     public SessionStorageBackend(string directory, SessionStorageMode mode,
-        SessionStorageBackendOptions? options = null)
+        SessionStorageBackendOptions? options = null) : this(directory, mode, options, null) { }
+    public SessionStorageBackend(string directory, SessionStorageMode mode,
+        SessionStorageBackendOptions? options, string? secondaryDirectory)
     {
         if (string.IsNullOrWhiteSpace(directory) || !Path.IsPathFullyQualified(directory) || directory.Length > 4096 ||
             !Enum.IsDefined(mode)) throw new ArgumentException("An absolute explicit session namespace is required.");
@@ -36,10 +39,12 @@ public sealed class SessionStorageBackend : ISessionLogStorageFactory, ISessionC
             this.options.MaximumResidentBytes < this.options.MaximumFileBytes)
             throw new ArgumentOutOfRangeException(nameof(options));
         Directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)); Mode = mode;
+        this.secondaryDirectory = string.IsNullOrWhiteSpace(secondaryDirectory) ? null
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(secondaryDirectory));
         files = new(paths); writers = new(paths); writerBuffers = new(paths);
-        if (mode == SessionStorageMode.LazyLocal && (!System.IO.Directory.Exists(Directory) ||
-            (File.GetAttributes(Directory) & FileAttributes.ReparsePoint) != 0))
-            throw new ArgumentException("Lazy local storage requires an existing explicit directory without a directory link.");
+        if (mode == SessionStorageMode.LazyLocal && (File.Exists(Directory) ||
+            System.IO.Directory.Exists(Directory) && (File.GetAttributes(Directory) & FileAttributes.ReparsePoint) != 0))
+            throw new ArgumentException("Lazy local storage requires a non-file path without a directory link.");
     }
     private string Admit(string path)
     {
@@ -59,8 +64,13 @@ public sealed class SessionStorageBackend : ISessionLogStorageFactory, ISessionC
     {
         path = Admit(path); lock (gate) return files.ContainsKey(path) || Local(path) && File.Exists(path);
     }
-    public bool DirectoryExists(string path) => paths.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)), Directory) ||
-        Mode == SessionStorageMode.LazyLocal && paths.Equals(Path.GetDirectoryName(Path.GetFullPath(path)), Directory) && System.IO.Directory.Exists(path);
+    public bool DirectoryExists(string path)
+    {
+        var canonical = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        return paths.Equals(canonical, Directory) ||
+            secondaryDirectory is not null && paths.Equals(canonical, secondaryDirectory) && !File.Exists(canonical) ||
+            Mode == SessionStorageMode.LazyLocal && paths.Equals(Path.GetDirectoryName(canonical), Directory) && System.IO.Directory.Exists(canonical);
+    }
     public SessionLogStorageDurability GetDurability(string path)
     {
         path = Admit(path);
@@ -75,7 +85,7 @@ public sealed class SessionStorageBackend : ISessionLogStorageFactory, ISessionC
     {
         var count = files.Count;
         if (count >= options.MaximumFiles) throw new IOException("Session backend file bound exceeded.");
-        if (Mode == SessionStorageMode.InMemory) return;
+        if (Mode == SessionStorageMode.InMemory || !System.IO.Directory.Exists(Directory)) return;
         foreach (var path in System.IO.Directory.EnumerateFiles(Directory))
             if (!files.ContainsKey(path) && ++count >= options.MaximumFiles)
                 throw new IOException("Session backend file bound exceeded.");
@@ -129,20 +139,24 @@ public sealed class SessionStorageBackend : ISessionLogStorageFactory, ISessionC
     public bool IsDirectoryLink(string directory)
     {
         if (!DirectoryExists(directory)) throw new ArgumentException("Unconfigured session directory.");
-        return Mode == SessionStorageMode.LazyLocal && (File.GetAttributes(Directory) & FileAttributes.ReparsePoint) != 0;
+        var canonical = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        return (Mode == SessionStorageMode.LazyLocal || secondaryDirectory is not null && paths.Equals(canonical, secondaryDirectory)) &&
+            System.IO.Directory.Exists(canonical) && (File.GetAttributes(canonical) & FileAttributes.ReparsePoint) != 0;
     }
     public IEnumerable<string> EnumerateFileNames(string directory)
     {
         if (!DirectoryExists(directory)) throw new ArgumentException("Unconfigured session directory.");
-        string[] pending; lock (gate) pending = files.Keys.Select(path => Path.GetFileName(path)).ToArray();
+        var canonical = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        string[] pending; lock (gate) pending = files.Keys.Where(path => paths.Equals(Path.GetDirectoryName(path), canonical)).Select(path => Path.GetFileName(path)).ToArray();
         // The catalog enforces its own enumeration bounds; no eager unbounded directory materialization.
-        return Mode == SessionStorageMode.InMemory ? pending : EnumerateLocal(pending);
+        return Mode == SessionStorageMode.InMemory && paths.Equals(canonical, Directory) ? pending : EnumerateLocal(canonical, pending);
     }
-    private IEnumerable<string> EnumerateLocal(string[] pending)
+    private IEnumerable<string> EnumerateLocal(string directory, string[] pending)
     {
         var seen = new HashSet<string>(pending, paths);
         foreach (var name in pending) yield return name;
-        foreach (var path in System.IO.Directory.EnumerateFiles(Directory))
+        if (!System.IO.Directory.Exists(directory)) yield break;
+        foreach (var path in System.IO.Directory.EnumerateFiles(directory))
         { var name = Path.GetFileName(path); if (seen.Add(name)) yield return name; }
     }
     public SessionCatalogFileMetadata GetMetadata(string path)
@@ -174,7 +188,11 @@ public sealed class SessionStorageBackend : ISessionLogStorageFactory, ISessionC
                 Local(destinationPath) && (File.Exists(destinationPath) || System.IO.Directory.Exists(destinationPath)))
                 throw new IOException("Session publication requires closed source and a fresh destination.");
             if (files.Remove(temporaryPath, out var stored)) files.Add(destinationPath, stored);
-            else if (Local(temporaryPath)) File.Move(temporaryPath, destinationPath, overwrite: false);
+            else if (Local(temporaryPath))
+            {
+                if (Path.GetDirectoryName(destinationPath) is { Length: > 0 } parent) System.IO.Directory.CreateDirectory(parent);
+                File.Move(temporaryPath, destinationPath, overwrite: false);
+            }
             else throw new FileNotFoundException();
         }
         return ValueTask.CompletedTask;
@@ -227,6 +245,7 @@ public sealed class SessionStorageBackend : ISessionLogStorageFactory, ISessionC
             {
                 // CreateNew is the cross-process arbitration barrier. A racing external destination is
                 // preserved. Once acquired, failure retains the uncertain file and closes the real lease.
+                if (Path.GetDirectoryName(path) is { Length: > 0 } parent) System.IO.Directory.CreateDirectory(parent);
                 disk = await SessionLogStore.DefaultStorageFactory.OpenAsync(path, true, CancellationToken.None).ConfigureAwait(false);
                 lock (owner.gate) owner.files.Remove(path);
                 await disk.WriteAsync(buffer.ToArray()).ConfigureAwait(false);

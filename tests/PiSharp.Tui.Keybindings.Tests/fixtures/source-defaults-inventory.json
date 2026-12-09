@@ -1,11 +1,11 @@
 {
   "kind": "STATIC SOURCE INVENTORY; NOT EXECUTED SOURCE OR GOLDEN CAPTURE",
-  "upstream": "f9a26365568127461c47a07a37dcb42c140a3ac5",
+  "upstream": "867444aa64f64a5dd69efe74a620530fa5fd37ea",
   "source": {
     "relative": "packages/tui/src/keybindings.ts",
-    "path": "pi@v1.5.0:packages/tui/src/keybindings.ts",
-    "bytes": 10887,
-    "sha256": "7a936b365c36fbe5200ce15308e1ce907b0ffda1cc40baf8dd9e78d970a724a8"
+    "path": "pi@v1.8.0:packages/tui/src/keybindings.ts",
+    "bytes": 10924,
+    "sha256": "24eb2c0541a1ccd99009805db788ff12fa82723b393db2e9e2d6d035a3c0f2c1"
   },
   "definitions": [
     {
@@ -106,13 +106,17 @@
     },
     {
       "id": "tui.editor.deleteCharBackward",
-      "defaultKeys": "backspace",
+      "defaultKeys": [
+        "backspace",
+        "shift+backspace"
+      ],
       "description": "Delete character backward"
     },
     {
       "id": "tui.editor.deleteCharForward",
       "defaultKeys": [
         "delete",
+        "shift+delete",
         "ctrl+d"
       ],
       "description": "Delete character forward"

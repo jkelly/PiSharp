@@ -257,7 +257,7 @@ export function formatReadLineRange(offset, limit) {
 }
 export const resizeImage = hostFunction("resizeImage");
 export { detectSupportedImageMimeTypeFromFile } from "./coding-agent/utils/mime.mjs";
-export { getPowerShellConfig, getShellConfig } from "./coding-agent/utils/shell.mjs";
+export { getPowerShellConfig, getShellConfig, SHELL_COMMAND_ENV_VAR } from "./coding-agent/utils/shell.mjs";
 export const parseArgs = hostFunction("parseArgs");
 
 // Interactive Pi installs the app keybindings (TUI + app.*, plus ~/.pi/agent/keybindings.json) at startup,

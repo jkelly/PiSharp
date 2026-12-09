@@ -419,6 +419,9 @@ public static partial class Keys
         return null;
     }
 
+    private static bool IsControlCodepoint(int codepoint) =>
+        codepoint < 32 || codepoint == 0x7f || codepoint is >= 0x80 and <= 0x9f;
+
     /// <summary>The printable character of a Kitty CSI-u sequence for plain or shifted text keys.</summary>
     public static string? DecodeKittyPrintable(string data)
     {
@@ -431,7 +434,7 @@ public static partial class Keys
         if ((modifier & (Alt | Ctrl)) != 0) return null;
         var effective = (modifier & Shift) != 0 && shifted is { } s ? s : codepoint;
         effective = NormalizeKittyFunctional(effective);
-        if (effective < 32 || effective > 0x10ffff || effective is >= 0xd800 and <= 0xdfff) return null;
+        if (IsControlCodepoint(effective) || effective > 0x10ffff || effective is >= 0xd800 and <= 0xdfff) return null;
         // Drop unmapped Kitty functional keys (F13-F35, media keys, ...).
         if (effective is >= KittyFunctionalPuaStart and <= KittyFunctionalPuaEnd) return null;
         return char.ConvertFromUtf32(effective);
@@ -441,7 +444,7 @@ public static partial class Keys
     {
         if (ParseModifyOtherKeys(data) is not { } parsed) return null;
         if (((parsed.Modifier & ~LockMask) & ~Shift) != 0) return null;
-        if (parsed.Codepoint < 32 || parsed.Codepoint > 0x10ffff || parsed.Codepoint is >= 0xd800 and <= 0xdfff) return null;
+        if (IsControlCodepoint(parsed.Codepoint) || parsed.Codepoint > 0x10ffff || parsed.Codepoint is >= 0xd800 and <= 0xdfff) return null;
         return char.ConvertFromUtf32(parsed.Codepoint);
     }
 

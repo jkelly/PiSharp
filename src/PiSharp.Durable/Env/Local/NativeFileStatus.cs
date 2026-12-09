@@ -119,8 +119,74 @@ internal static class NativeFiles
         public uint VolumeSerialNumber, FileSizeHigh, FileSizeLow, NumberOfLinks, FileIndexHigh, FileIndexLow;
     }
 
+    internal static SafeFileHandle OpenDirectoryForFlush(string path) =>
+        CreateFileW(path, 0xC0000000, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
+
+    internal static bool IsDirectoryHandle(SafeFileHandle handle) =>
+        GetFileInformationByHandle(handle, out var info) && (info.Attributes & 0x10) != 0;
+
+    internal static bool FlushBuffers(SafeFileHandle handle) => FlushFileBuffers(handle);
+
+    internal static FileErrorCode? FlushPosixDirectory(string path, out string message)
+    {
+        if (TryGet(path, follow: true) is { } status && status.Type != NativeFileType.Directory)
+        {
+            message = $"ENOTDIR: not a directory, open '{path}'";
+            return FileErrorCode.NotDirectory;
+        }
+        var oDirectory = OperatingSystem.IsMacOS() ? 0x100000
+            : RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x4000 : 0x10000;
+        var fd = open(path, oDirectory);
+        if (fd < 0)
+        {
+            var err = Marshal.GetLastPInvokeError();
+            message = $"open directory failed with errno {err}";
+            return err switch
+            {
+                2 => FileErrorCode.NotFound,
+                20 => FileErrorCode.NotDirectory,
+                1 or 13 => FileErrorCode.PermissionDenied,
+                _ => FileErrorCode.Unknown,
+            };
+        }
+        try
+        {
+            while (fsync(fd) != 0)
+            {
+                var err = Marshal.GetLastPInvokeError();
+                if (err == 4) continue;
+                message = $"fsync directory failed with errno {err}";
+                return err switch
+                {
+                    20 => FileErrorCode.NotDirectory,
+                    1 or 13 => FileErrorCode.PermissionDenied,
+                    _ => FileErrorCode.Unknown,
+                };
+            }
+            message = "";
+            return null;
+        }
+        finally
+        {
+            _ = close(fd);
+        }
+    }
+
+    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    private static extern int open([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
+
+    [DllImport("libc", EntryPoint = "fsync", SetLastError = true)]
+    private static extern int fsync(int fd);
+
+    [DllImport("libc", EntryPoint = "close", SetLastError = true)]
+    private static extern int close(int fd);
+
     [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool FlushFileBuffers(SafeFileHandle handle);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

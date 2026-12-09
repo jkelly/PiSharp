@@ -27,14 +27,14 @@ internal static class GapCandidateCases
     private static async Task ModelCycleReload()
     {
         await using var pi = new InteractiveHarness("gap-cycle-reload");
-        pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular",
-            "--models", "claude-sonnet-4-5,claude-haiku-4-5");
+        pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular",
+            "--models", "claude-sonnet-4-6,claude-haiku-4-5");
         await pi.WaitFor("escape interrupt"); pi.Type("\u0010");
         await pi.WaitFor("claude-haiku-4-5 •");
         await pi.Submit("/reload"); await pi.WaitFor("Reloaded keybindings, extensions, skills, prompts, themes, and context files");
-        pi.Type("\u0010"); await pi.WaitFor("claude-sonnet-4-5 •");
+        pi.Type("\u0010"); await pi.WaitFor("claude-sonnet-4-6 •");
         await pi.Submit("after reload"); await pi.WaitFor("Hello from the fake model.");
-        Check(pi.Requests[^1].Contains("\"model\":\"claude-sonnet-4-5\"", StringComparison.Ordinal), "request follows reloaded scope selection");
+        Check(pi.Requests[^1].Contains("\"model\":\"claude-sonnet-4-6\"", StringComparison.Ordinal), "request follows reloaded scope selection");
         Equal(0, await pi.Quit(), "exit code");
     }
 
@@ -42,7 +42,7 @@ internal static class GapCandidateCases
     {
         await using var pi = new InteractiveHarness("gap-blocked-overlays");
         pi.Vars["PI_PROGRAM_STATUS"] = "1";
-        pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular");
+        pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular");
         await pi.WaitFor("escape interrupt");
         var disposed = new int[3];
         ExtensionCustomComponentCallbacks Panel(int index, string text, bool overlay) => new(

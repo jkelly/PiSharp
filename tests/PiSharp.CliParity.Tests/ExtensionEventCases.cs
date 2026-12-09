@@ -47,7 +47,7 @@ internal static partial class Program
             await using var yes = await Extensions(("trusting-ext", api => api.RegisterEventHandler(new("t", "project_trust", (_, _, _) => Result("""{"trusted":"yes","remember":true}""")))));
             using var stdout = new StringWriter(); using var stderr = new StringWriter();
             var host = sandbox.Host(stdout, stderr, null) with { LoadExtensions = (_, _) => Task.FromResult<PiLoadedExtensions?>(new(yes, yes.CaptureSnapshot())) };
-            Equal(0, await PiCommand.RunAsync(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi"], host, CancellationToken.None), "exit; " + stderr);
+            Equal(0, await PiCommand.RunAsync(["-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "hi"], host, CancellationToken.None), "exit; " + stderr);
             Equal("EXTENSION TRUSTED PROMPT", sandbox.Requests[0].Json.GetProperty("system")[0].GetProperty("text").GetString()!.Split("\n\n")[0], "the project is trusted");
             Equal(true, new ProjectTrustStore(sandbox.AgentDir, sandbox.Home).Get(sandbox.Cwd), "remembered in trust.json");
         }),
@@ -78,7 +78,7 @@ internal static partial class Program
             // Through the entry: the discovered skill reaches the prompt, and print mode reports the handler error on stderr.
             using var stdout = new StringWriter(); using var stderr = new StringWriter();
             var host = sandbox.Host(stdout, stderr, null) with { LoadExtensions = (_, _) => Task.FromResult<PiLoadedExtensions?>(new(registry, registry.CaptureSnapshot())) };
-            Equal(0, await PiCommand.RunAsync(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi"], host, CancellationToken.None), "exit; " + stderr);
+            Equal(0, await PiCommand.RunAsync(["-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "hi"], host, CancellationToken.None), "exit; " + stderr);
             var system = sandbox.Requests[0].Json.GetProperty("system")[0].GetProperty("text").GetString()!;
             Check(system.Contains("<name>lint</name>", StringComparison.Ordinal) && system.Contains(skill, StringComparison.Ordinal), "discovered skill in the prompt");
             Equal("Extension error (broken-ext): discovery failed\n", stderr.ToString(), "print-mode extension error line");

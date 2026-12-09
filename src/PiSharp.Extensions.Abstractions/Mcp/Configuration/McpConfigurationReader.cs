@@ -68,6 +68,13 @@ public static class McpConfigurationReader
             if (suppliedTimeout.ValueKind != JsonValueKind.Number || !suppliedTimeout.TryGetDouble(out timeout) || !(timeout > 0))
                 return Error("timeout must be a positive number of seconds");
         }
+        string? protocol = null;
+        if (value.TryGetProperty("protocol", out var suppliedProtocol))
+        {
+            if (suppliedProtocol.ValueKind != JsonValueKind.String || suppliedProtocol.GetString() is not ("auto" or "2026-07-28"))
+                return Error("protocol must be \"auto\" or \"2026-07-28\"");
+            protocol = suppliedProtocol.GetString();
+        }
         var type = value.TryGetProperty("type", out var suppliedType) ? suppliedType : default;
         bool TypeIs(string candidate) => type.ValueKind == JsonValueKind.String && type.GetString() == candidate;
         if (TypeIs("sse")) return Error("legacy SSE transport is not supported; use the streamable HTTP URL");
@@ -101,7 +108,7 @@ public static class McpConfigurationReader
             transport = McpTransportKind.Stdio;
         }
         else return Invalid($"server \"{name}\" needs either \"command\" (stdio) or \"url\" (streamable HTTP)");
-        return new(new(resolved, transport, exposure, enabled, timeout, overrides.ToImmutable(), description, authProvider), null);
+        return new(new(resolved, transport, exposure, enabled, timeout, overrides.ToImmutable(), description, authProvider, protocol), null);
     }
 
     /// <summary>Global then trusted project servers. A project entry without `command`, `url` or `type` overrides only

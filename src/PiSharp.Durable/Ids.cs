@@ -108,6 +108,19 @@ public readonly record struct Seq(long Value) : IComparable<Seq>
     public override string ToString() => Value.ToString(CultureInfo.InvariantCulture);
 }
 
+/// <summary>An identity string, by what it names (upstream <c>Identity</c>).</summary>
+public enum DurableIdentityKind
+{
+    /// <summary>Registered task definition name.</summary>
+    TaskKind,
+    /// <summary>Caller-supplied submission request ID.</summary>
+    RequestId,
+    /// <summary>Defined document kind.</summary>
+    DocumentKind,
+    /// <summary>Document family key.</summary>
+    DocumentKey,
+}
+
 /// <summary>Trusted ID boundaries (upstream <c>ids.ts</c>) and the reserved root conversation.</summary>
 public static class Ids
 {
@@ -125,4 +138,82 @@ public static class Ids
 
     /// <summary>Whether <paramref name="value"/> is a safe integer (<c>Number.isSafeInteger</c>).</summary>
     public static bool IsSafeInteger(long value) => value is >= -MaxSafeInteger and <= MaxSafeInteger;
+
+    /// <summary>Whether <paramref name="value"/> contains no lone UTF-16 surrogates (ECMA-262 <c>String.prototype.isWellFormed</c>).</summary>
+    public static bool IsWellFormed(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        for (var i = 0; i < value.Length; i++)
+        {
+            var ch = value[i];
+            if (char.IsHighSurrogate(ch))
+            {
+                if (i + 1 >= value.Length || !char.IsLowSurrogate(value[i + 1])) return false;
+                i++;
+            }
+            else if (char.IsLowSurrogate(ch))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>Replaces each lone UTF-16 surrogate with U+FFFD (ECMA-262 <c>String.prototype.toWellFormed</c>).</summary>
+    public static string ToWellFormed(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (IsWellFormed(value)) return value;
+        var builder = new System.Text.StringBuilder(value.Length);
+        for (var i = 0; i < value.Length; i++)
+        {
+            var ch = value[i];
+            if (char.IsHighSurrogate(ch))
+            {
+                if (i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]))
+                {
+                    builder.Append(ch);
+                    builder.Append(value[++i]);
+                }
+                else
+                {
+                    builder.Append('\uFFFD');
+                }
+            }
+            else if (char.IsLowSurrogate(ch))
+            {
+                builder.Append('\uFFFD');
+            }
+            else
+            {
+                builder.Append(ch);
+            }
+        }
+        return builder.ToString();
+    }
+
+    /// <summary>Why <paramref name="value"/> cannot be the identity <paramref name="what"/>, or null when it can (upstream <c>identityProblem</c>).</summary>
+    public static string? IdentityProblem(DurableIdentityKind what, string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var label = what switch
+        {
+            DurableIdentityKind.TaskKind => "Task kind",
+            DurableIdentityKind.RequestId => "Request ID",
+            DurableIdentityKind.DocumentKind => "Document kind",
+            DurableIdentityKind.DocumentKey => "Document key",
+            _ => throw new ArgumentOutOfRangeException(nameof(what)),
+        };
+        if (value.Length == 0 && what is DurableIdentityKind.RequestId or DurableIdentityKind.DocumentKey)
+            return $"{label} must not be empty";
+        if (!IsWellFormed(value) || value.Contains('\0'))
+            return $"{label} {JsonValue.String(value).ToJson()} contains a lone surrogate or NUL";
+        return null;
+    }
+
+    /// <summary>Throws an <see cref="ArgumentException"/> for an identity <see cref="IdentityProblem"/> refuses (upstream <c>checkIdentity</c>).</summary>
+    public static void CheckIdentity(DurableIdentityKind what, string value)
+    {
+        if (IdentityProblem(what, value) is { } problem) throw new ArgumentException(problem);
+    }
 }

@@ -156,6 +156,7 @@ public static partial class Examples
             files.AppendFileAsync(path, content, context);
         public Task<Result<Unit, FileError>> TruncateFileAsync(string path, long size, DurableContext context) => files.TruncateFileAsync(path, size, context);
         public Task<Result<Unit, FileError>> FlushFileAsync(string path, DurableContext context) => files.FlushFileAsync(path, context);
+        public Task<Result<Unit, FileError>> FlushDirAsync(string path, DurableContext context) => files.FlushDirAsync(path, context);
         public Task<Result<Unit, FileError>> RenameFileAsync(string sourcePath, string destinationPath, DurableContext context) =>
             files.RenameFileAsync(sourcePath, destinationPath, context);
         public Task<Result<FileMetadata, FileError>> FileInfoAsync(string path, DurableContext context) => files.FileInfoAsync(path, context);

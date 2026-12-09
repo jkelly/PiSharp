@@ -1,4 +1,4 @@
-// Pi fb0fe823539f6d04850f6e34748c01f01f212e1f (MIT): packages/coding-agent/src/core/keybindings.ts.
+// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/coding-agent/src/core/keybindings.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 import { TUI_KEYBINDINGS, KeybindingsManager as TuiKeybindingsManager } from "../../pi-tui.mjs";
 import { existsSync, readFileSync } from "fs";
@@ -6,9 +6,10 @@ import { join } from "path";
 import { Compile } from "../../typebox-compile.mjs";
 import { getAgentDir } from "../config.mjs";
 import { stripBom } from "../utils/text.mjs";
+import { isWSL } from "../utils/wsl.mjs";
 import { KeybindingValueSchema } from "./key-id-schema.mjs";
 export function useWindowsKeybindings(platform = process.platform, env = process.env) {
-    return platform === "win32" || platform === "linux" && Boolean(env.WSL_DISTRO_NAME || env.WSL_INTEROP);
+    return platform === "win32" || isWSL(platform, env);
 }
 const windowsKeybindings = useWindowsKeybindings();
 const APP_KEYBINDINGS = {

@@ -4,7 +4,7 @@ using static Expect;
 /// that applies becomes the theme setting (settingsManager.setTheme), one that does not load reports its error (theme.ts setTheme).</summary>
 internal static class CloseoutCases
 {
-    private static readonly string[] Regular = ["--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular"];
+    private static readonly string[] Regular = ["--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular"];
     private const string Enter = "\r";
 
     public static IEnumerable<(string Id, Func<Task> Run)> All()

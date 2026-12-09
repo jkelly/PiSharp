@@ -111,7 +111,7 @@ internal static partial class Program
             Equal("g1", http.Requests[0].Headers["x-gateway"], "model header"); Equal("1", http.Requests[0].Headers["x-extension"], "request header");
             Equal("my-decider", http.Requests[0].Json.GetProperty("model").GetString(), "supplied id");
             var image = System.Text.Json.Nodes.JsonNode.Parse("""
-                {"type":"image","id":"house/painter","name":"Painter","api":"openrouter-images","provider":"openrouter","baseUrl":"https://images.example/api","input":["text"],"output":["image"],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"headers":{"Authorization":"Bearer model-owned"}}
+                {"type":"image","id":"house/painter","name":"Painter","api":"openrouter-chat-images","provider":"openrouter","baseUrl":"https://images.example/api","input":["text"],"output":["image"],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"headers":{"Authorization":"Bearer model-owned"}}
                 """)!;
             var generated = await operations.GenerateImagesAsync(JsonData.Parse(image.ToJsonString()), DogPrompt, null, default);
             Equal(ModelOperationStopReason.Stop, generated.StopReason, generated.ErrorMessage ?? "custom image model");

@@ -70,13 +70,13 @@ internal static class Sync150SessionCases
             var session = pi.Write("entry-identity.jsonl", string.Join("\n",
                 "{\"type\":\"session\",\"version\":3,\"id\":\"01a00000-0000-7000-8000-0000000150a1\",\"timestamp\":\"2026-10-09T10:00:00.000Z\",\"cwd\":" + cwd + "}",
                 "{\"type\":\"message\",\"id\":\"b1\",\"parentId\":null,\"timestamp\":\"2026-10-09T10:00:00.001Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"saved question\"}],\"timestamp\":1}}",
-                "{\"type\":\"message\",\"id\":\"b2\",\"parentId\":\"b1\",\"timestamp\":\"2026-10-09T10:00:00.002Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"saved answer\"}],\"api\":\"anthropic-messages\",\"provider\":\"anthropic\",\"model\":\"claude-sonnet-4-5\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0}},\"stopReason\":\"stop\",\"timestamp\":2}}") + "\n");
+                "{\"type\":\"message\",\"id\":\"b2\",\"parentId\":\"b1\",\"timestamp\":\"2026-10-09T10:00:00.002Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"saved answer\"}],\"api\":\"anthropic-messages\",\"provider\":\"anthropic\",\"model\":\"claude-sonnet-4-6\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0}},\"stopReason\":\"stop\",\"timestamp\":2}}") + "\n");
             var seen = new List<(string Markdown, string? Id, string? Timestamp)>();
             pi.Configure = context => context with
             {
                 MarkdownTransformers = () => [(markdown, transform) => { lock (seen) seen.Add((markdown, transform.MessageId, transform.Timestamp)); return markdown; }]
             };
-            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular", "--session", session);
+            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular", "--session", session);
             await pi.WaitFor("saved answer");
             await pi.Submit("live question");
             await pi.WaitFor("Hello from the fake model.");
@@ -130,7 +130,7 @@ internal static class Sync150SessionCases
         {
             await using var pi = new InteractiveHarness("sync150-blocked");
             pi.Vars["PI_PROGRAM_STATUS"] = "1";
-            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular");
+            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular");
             await pi.WaitFor("escape interrupt");
             var identity = new ExtensionCustomComponentIdentity("owner", 1, 1, "c1");
             var callbacks = new ExtensionCustomComponentCallbacks(identity,

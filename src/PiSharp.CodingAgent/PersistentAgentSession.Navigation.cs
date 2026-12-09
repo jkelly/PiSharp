@@ -81,15 +81,7 @@ public sealed partial class PersistentAgentSession
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _closing.Token, inputAbort, abort.Abort.Token);
             work = linked.Token; work.ThrowIfCancellationRequested();
-            // Source short-circuits the selected ID before user/custom-message parent resolution or veto.
-            if (request.TargetId == revision.Context.LeafId)
-            {
-                TreeSelection? noOp = null;
-                publish(() => { lock (_gate) { ThrowAvailable(); ValidateTreeRevision(revision); work.ThrowIfCancellationRequested();
-                    ValidateTreeQueuePublication(idle);
-                    noOp = Unchanged(SessionTreeNavigationDisposition.NoOp); } });
-                return noOp!;
-            }
+            // Source: resolve target entry first so user/custom message leaves move to parent even when already at leaf.
             SessionEntry? target = null;
             if (request.TargetId is { } targetId && !revision.Log.ById.TryGetValue(targetId, out target))
                 throw new SessionTreeNavigationException(SessionTreeNavigationFailure.UnknownTarget, targetId);
@@ -104,6 +96,14 @@ public sealed partial class PersistentAgentSession
             {
                 newLeaf = target.ParentId;
                 editorText = TreeContentText(target.WireBody.Value.GetProperty("content"), work);
+            }
+            if (request.TargetId == revision.Context.LeafId && newLeaf == request.TargetId)
+            {
+                TreeSelection? noOp = null;
+                publish(() => { lock (_gate) { ThrowAvailable(); ValidateTreeRevision(revision); work.ThrowIfCancellationRequested();
+                    ValidateTreeQueuePublication(idle);
+                    noOp = Unchanged(SessionTreeNavigationDisposition.NoOp); } });
+                return noOp!;
             }
             var prospective = _projector.Project(revision.Log.Entries, newLeaf, work);
             // Source navigateTree -> _restoreToolsFromTranscript: the target's loadout is restored by name with the current
@@ -140,9 +140,9 @@ public sealed partial class PersistentAgentSession
             var messages = SessionContextProjector.AgentMessages(prospective);
             await using (var probe = new NativeAgent(configuration, _clock, new NoopSink(), _agentOptions))
                 probe.ConfigureAndReplaceMessages(configuration, messages);
-            var abandoned = request.TargetId is null
+            var abandoned = newLeaf is null
                 ? new SessionBranchSummaryCollection(revision.Context.Ancestry, null)
-                : new SessionBranchSummaryPlanner().Collect(revision.Log.Entries, revision.Context.LeafId, request.TargetId, work);
+                : new SessionBranchSummaryPlanner().Collect(revision.Log.Entries, revision.Context.LeafId, newLeaf, work);
             var preview = new SessionTreeNavigationPreview(revision.Log.Header.Id, request.TargetId, revision.Context.LeafId,
                 newLeaf, abandoned.CommonAncestorId, abandoned.Entries, prospective, configuration, editorText);
             if (beforeTree is not null && !await originals.Join(beforeTree(preview, work).AsTask(), "tree-veto").ConfigureAwait(false))
