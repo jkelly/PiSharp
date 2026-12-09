@@ -64,6 +64,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
     public string SettleLabel => IsSettled ? "Reopen" : "Mark as done";
     public string ArchiveLabel => IsArchived ? "Restore" : "Archive";
     public bool IsTaskRun => Thread.TaskRunId is not null;
+    public bool IsExternalHarness => Thread.IsExternalHarness;
+    public string? HarnessBadge => Thread.HarnessLabel;
     public string WorkingDirectory => RightPanel.WorkingDirectory;
 
     [ObservableProperty] private bool isRunning;
@@ -85,7 +87,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
         var token = follow.Token;
         _ = Task.Run(() => FollowAsync(token), token);
         _ = LoadPlanModeAsync(token);
-        _ = Tools.LoadAsync();
+        if (!IsExternalHarness) _ = Tools.LoadAsync();
     }
 
     /// <summary>Follows the stream again on the host's current client: after the app reattached to a host (it may have restarted on another
@@ -102,7 +104,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
     {
         try
         {
-            var path = DurableDeviceClient.AgentEventsPath(SessionId, AgentId);
+            var path = IsExternalHarness
+                ? DeskClient.ExternalThreadEventsPath(SessionId)
+                : DurableDeviceClient.AgentEventsPath(SessionId, AgentId);
             await foreach (var frame in services.Host.Device.FollowAsync(path,
                 reason => services.Ui.Post(() => { IsConnected = false; StreamNote = "Reconnecting: " + reason; }), cancellationToken).ConfigureAwait(false))
             {
@@ -126,6 +130,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
     {
         try
         {
+            if (IsExternalHarness)
+            {
+                var on = await services.Host.Desk.ExternalPlanModeAsync(SessionId, cancellationToken).ConfigureAwait(false);
+                services.Ui.Post(() => Composer.SetPlanModeQuietly(on));
+                return;
+            }
             var answer = await services.Host.Device.GetAsync($"/v1/sessions/{Uri.EscapeDataString(SessionId)}/agents/{AgentId.ToString(CultureInfo.InvariantCulture)}/plan-mode",
                 cancellationToken: cancellationToken).ConfigureAwait(false);
             if (answer?["enabled"] is JsonValue value && value.TryGetValue<bool>(out var enabled))
@@ -199,8 +209,13 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
     public Task DecideAsync(DeskApproval approval, string choice, string? reason) =>
         services.Host.Desk.DecideAsync(approval.Id, choice, reason);
 
-    public async Task AnswerAsync(long taskId, JsonObject answer) =>
-        await services.Host.Device.AnswerInteractionAsync(SessionId, AgentId, taskId, answer).ConfigureAwait(true);
+    public async Task AnswerAsync(long taskId, JsonObject answer)
+    {
+        if (IsExternalHarness)
+            await services.Host.Desk.AnswerExternalInteractionAsync(SessionId, taskId, answer).ConfigureAwait(true);
+        else
+            await services.Host.Device.AnswerInteractionAsync(SessionId, AgentId, taskId, answer).ConfigureAwait(true);
+    }
 
     public Task RetryAsync() => SendAsync("Continue.", "followUp");
 
@@ -216,7 +231,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
             // A message reopens a thread marked done and restores an archived one.
             if ((IsSettled || IsArchived) && await services.Host.Desk.UpdateThreadAsync(SessionId, settled: IsSettled ? false : null,
                     archived: IsArchived ? false : null).ConfigureAwait(true) is { } reopened) UpdateThread(reopened);
-            await services.Host.Device.SendMessageAsync(SessionId, AgentId, content, Guid.NewGuid().ToString("N"), whenBusy).ConfigureAwait(true);
+            if (IsExternalHarness)
+                await services.Host.Desk.SendExternalMessageAsync(SessionId, content, Guid.NewGuid().ToString("N"), whenBusy).ConfigureAwait(true);
+            else
+                await services.Host.Device.SendMessageAsync(SessionId, AgentId, content, Guid.NewGuid().ToString("N"), whenBusy).ConfigureAwait(true);
         }
         catch (DurableApiException failure)
         {
@@ -227,13 +245,21 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
 
     internal async Task StopAsync()
     {
-        try { await services.Host.Device.AbortAgentAsync(SessionId, AgentId).ConfigureAwait(true); }
+        try
+        {
+            if (IsExternalHarness) await services.Host.Desk.AbortExternalAsync(SessionId).ConfigureAwait(true);
+            else await services.Host.Device.AbortAgentAsync(SessionId, AgentId).ConfigureAwait(true);
+        }
         catch (DurableApiException failure) { Error = failure.Message; }
     }
 
     internal async Task ConfigureAsync(JsonObject change)
     {
-        try { await services.Host.Device.ConfigureAgentAsync(SessionId, AgentId, change).ConfigureAwait(true); }
+        try
+        {
+            if (IsExternalHarness) await services.Host.Desk.ConfigureExternalAsync(SessionId, change).ConfigureAwait(true);
+            else await services.Host.Device.ConfigureAgentAsync(SessionId, AgentId, change).ConfigureAwait(true);
+        }
         catch (DurableApiException failure) { Error = failure.Message; }
     }
 
@@ -241,9 +267,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
     {
         try
         {
-            await services.Host.Device.SendAsync(HttpMethod.Patch,
-                $"/v1/sessions/{Uri.EscapeDataString(SessionId)}/agents/{AgentId.ToString(CultureInfo.InvariantCulture)}/plan-mode",
-                new JsonObject { ["enabled"] = enabled }).ConfigureAwait(true);
+            if (IsExternalHarness)
+                await services.Host.Desk.SetExternalPlanModeAsync(SessionId, enabled).ConfigureAwait(true);
+            else
+                await services.Host.Device.SendAsync(HttpMethod.Patch,
+                    $"/v1/sessions/{Uri.EscapeDataString(SessionId)}/agents/{AgentId.ToString(CultureInfo.InvariantCulture)}/plan-mode",
+                    new JsonObject { ["enabled"] = enabled }).ConfigureAwait(true);
         }
         catch (DurableApiException failure) { Error = failure.Message; }
     }
@@ -324,6 +353,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
     /// <summary>Raised when the thread was deleted.</summary>
     public event Action<ThreadViewModel>? Deleted;
 
+    /// <summary>Decision 0022: raised when the user picks a model belonging to a different harness from the composer picker.</summary>
+    public event Action<string, ModelRef>? SwitchHarnessRequested;
+
+    internal void RequestHarnessSwitch(string harnessId, ModelRef model) => SwitchHarnessRequested?.Invoke(harnessId, model);
+
     /// <summary>The delete confirmation's text.</summary>
     internal static string DeleteText(string name, bool worktree)
     {
@@ -383,42 +417,53 @@ public sealed partial class ComposerViewModel : ObservableObject
     {
         this.thread = thread;
         Picker.Load(catalog, record.Model);
-        thinkingChoices = Choices.ThinkingFor(Picker.Model);
-        thinking = Choices.ClampThinking("medium", thinkingChoices);
-        Picker.PropertyChanged += (_, e) =>
+        thinking = Choices.ClampThinking(Picker.Model, Choices.ThinkingOf(Picker.Model?.DefaultThinkingLevel ?? "medium"));
+        Picker.PropertyChanged += (_, args) =>
         {
-            if (e.PropertyName == nameof(ModelPicker.Model))
-                ThinkingChoices = Choices.ThinkingFor(Picker.Model);
+            if (args.PropertyName is nameof(ModelPicker.HasThinkingChoices) or nameof(ModelPicker.Model))
+            {
+                OnPropertyChanged(nameof(ShowThinkingChip));
+                var clamped = Choices.ClampThinking(Picker.Model, Thinking);
+                if (clamped.Value != Thinking.Value) Quietly(() => Thinking = clamped);
+            }
         };
         Picker.Changed += selected =>
         {
-            var next = Choices.ThinkingFor(Picker.Model);
-            ThinkingChoices = next;
-            var patch = new JsonObject
+            var targetHarness = Picker.Provider?.IsExternalHarness == true ? Picker.Provider.Harness! : "pisharp";
+            var currentHarness = string.IsNullOrWhiteSpace(thread.Thread.Harness) ? "pisharp" : thread.Thread.Harness;
+            if (!string.Equals(targetHarness, currentHarness, StringComparison.OrdinalIgnoreCase))
+            {
+                thread.RequestHarnessSwitch(targetHarness, selected);
+                return;
+            }
+            var change = new JsonObject
             {
                 ["model"] = new JsonObject { ["provider"] = selected.Provider, ["modelId"] = selected.ModelId },
             };
-            if (!next.Any(c => string.Equals(c.Value, Thinking.Value, StringComparison.Ordinal)))
+            if (Picker.ThinkingChoices.Count > 0)
             {
-                var clamped = Choices.ClampThinking(Thinking.Value, next);
-                Quietly(() => Thinking = clamped);
-                patch["thinkingLevel"] = clamped.Value;
+                var clamped = Choices.ClampThinking(Picker.Model, Thinking);
+                if (clamped.Value != Thinking.Value) Quietly(() => Thinking = clamped);
+                change["thinkingLevel"] = clamped.Value;
             }
-            _ = thread.ConfigureAsync(patch);
+            _ = thread.ConfigureAsync(change);
         };
         access = Choices.AccessOf(record.AccessMode);
     }
 
-    public ModelPicker Picker { get; } = new();
+    public bool ShowThinkingChip => Picker.HasThinkingChoices;
 
-    /// <summary>Updates the model picker when accounts or custom providers change, preserving the thread's current model.</summary>
+    /// <summary>Updates the model picker when accounts, custom providers, or external harnesses change, preserving the thread's current model.</summary>
     public void RefreshCatalog(DeskModelCatalog catalog)
     {
-        Picker.Reload(catalog);
-        ThinkingChoices = Choices.ThinkingFor(Picker.Model);
+        Picker.Load(catalog, Picker.Selected ?? thread.Thread.Model);
+        OnPropertyChanged(nameof(ShowThinkingChip));
+        var clamped = Choices.ClampThinking(Picker.Model, Thinking);
+        if (clamped.Value != Thinking.Value) Quietly(() => Thinking = clamped);
     }
 
-    [ObservableProperty] private IReadOnlyList<Choice> thinkingChoices;
+    public ModelPicker Picker { get; } = new();
+    public ObservableCollection<Choice> ThinkingChoices => Picker.ThinkingChoices;
     public IReadOnlyList<Choice> AccessChoices => Choices.Access;
     public ObservableCollection<string> Attachments { get; } = [];
     public ObservableCollection<QueuedMessage> Queue { get; } = [];
@@ -434,7 +479,7 @@ public sealed partial class ComposerViewModel : ObservableObject
     [ObservableProperty] private string contextText = "";
     [ObservableProperty] private bool sending;
 
-    public string ThinkingLabel => "Thinking: " + (Thinking?.Label ?? "Medium").ToLowerInvariant();
+    public string ThinkingLabel => "Effort: " + (Thinking?.Label ?? "Medium").ToLowerInvariant();
 
     partial void OnThinkingChanged(Choice value)
     {
@@ -478,6 +523,8 @@ public sealed partial class ComposerViewModel : ObservableObject
         }
         if (model.Agent["thinkingLevel"] is JsonValue level && level.TryGetValue<string>(out var thinkingLevel))
             Quietly(() => Thinking = Choices.ThinkingOf(thinkingLevel));
+        if (model.Agent["planMode"] is JsonValue planVal && planVal.TryGetValue<bool>(out var planEnabled))
+            Quietly(() => PlanMode = planEnabled);
         var window = Picker.Model?.ContextWindow ?? 0;
         var used = model.ContextTokens;
         ContextText = window > 0 && used > 0 ? $"Context {Math.Min(100, used * 100 / window).ToString("0", CultureInfo.InvariantCulture)}% used" : "";
@@ -542,6 +589,10 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     /// <summary>The provider the model menu shows models for; picking one only browses.</summary>
     [ObservableProperty] private DeskProvider? menuProvider;
+
+    public bool ShowModelPricingFooter => MenuProvider is { IsExternalHarness: false };
+
+    partial void OnMenuProviderChanged(DeskProvider? value) => OnPropertyChanged(nameof(ShowModelPricingFooter));
 
     partial void OnIsModelMenuOpenChanged(bool value)
     {

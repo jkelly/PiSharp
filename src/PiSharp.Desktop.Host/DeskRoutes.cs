@@ -107,7 +107,7 @@ internal static class DeskRoutes
                 if (!access.Item1) return Json(changed);
             }
             if (access.Item1) return Json(await desk.SetAccessModeAsync(sessionId, access.Item2, http.RequestAborted).ConfigureAwait(false));
-            return Json(await desk.ThreadAsync(desk.Host.ResolveSession(sessionId), http.RequestAborted).ConfigureAwait(false));
+            return Json(await desk.GetThreadAsync(sessionId, http.RequestAborted).ConfigureAwait(false));
         });
         group.MapDelete("/threads/{sessionId}", async (HttpContext http, string sessionId) =>
         {
@@ -187,6 +187,8 @@ internal static class DeskRoutes
         DeskLocalModels.Map(desk, group);
         // Networked PiSharp peers, pinned TLS pairing, LAN discovery & multi-host proxy.
         DeskNetwork.Map(desk, group);
+        // Decision 0022 (section 7): external coding agent harnesses (Antigravity ACP, Codex app-server, Claude CLI).
+        Harnesses.HarnessRoutes.Map(desk, group, lifetime);
     }
 
     // ─── For the tool areas (Tools/*) ───────────────────────────────────────

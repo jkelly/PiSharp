@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Decision 0022 (PiSharp Desktop external harnesses): protocol adapters for locally installed coding-agent CLIs:
+       Google Antigravity (agy acp via Agent Client Protocol v2/v1), OpenAI Codex (codex app-server via JSON-RPC 2.0),
+       and Anthropic Claude Code (claude via bidirectional stream-json NDJSON). Pure net10.0 with zero external NuGet
+       dependencies so PiSharp.Desktop.Host keeps a lean dependency graph. Not packed. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="PiSharp.Harnesses.Tests" />
+    <InternalsVisibleTo Include="PiSharp.Desktop.Host" />
+  </ItemGroup>
+</Project>

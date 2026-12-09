@@ -89,6 +89,7 @@ export default defineConfig({
 						'docs/guides/desktop',
 						'docs/guides/desktop-tools',
 						'docs/guides/desktop-computer-use',
+						'docs/guides/desktop-harnesses',
 						'docs/guides/service-tiers',
 						'docs/guides/media',
 					],

@@ -36,6 +36,7 @@
     <Project Path="src/PiSharp.Agents.Workbench/PiSharp.Agents.Workbench.csproj" />
     <Project Path="src/PiSharp.Desktop.Panels/PiSharp.Desktop.Panels.csproj" />
     <Project Path="src/PiSharp.Desktop.Computer/PiSharp.Desktop.Computer.csproj" />
+    <Project Path="src/PiSharp.Harnesses/PiSharp.Harnesses.csproj" />
     <Project Path="src/PiSharp.Web.Common/PiSharp.Web.Common.csproj" />
     <Project Path="src/PiSharp.WebAgent/PiSharp.WebAgent.csproj" />
     <Project Path="src/PiSharp.Desktop.Host/PiSharp.Desktop.Host.csproj" />
@@ -271,6 +272,9 @@
   </Folder>
   <Folder Name="/tests/PiSharp.Desktop.Computer.Tests/">
     <Project Path="tests/PiSharp.Desktop.Computer.Tests/PiSharp.Desktop.Computer.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tests/PiSharp.Harnesses.Tests/">
+    <Project Path="tests/PiSharp.Harnesses.Tests/PiSharp.Harnesses.Tests.csproj" />
   </Folder>
   <Folder Name="/tests/parity/PiSharp.WebAgent.Tests/">
     <Project Path="tests/PiSharp.WebAgent.Tests/PiSharp.WebAgent.Tests.csproj" />

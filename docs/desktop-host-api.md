@@ -708,5 +708,34 @@ Connects PiSharp Desktop instances across a LAN, Tailscale/VPN, or remote URL ov
 - Read / remote GPU (`Allow`): `peer_list`, `peer_status`, `peer_read_thread`, `peer_llama_load_model`, `peer_llama_unload_model`.
 - Delegation (`AlwaysAsk` by default; auto-allowed only when configured peers opt in to `autoAllowDelegation`): `peer_start_thread`, `peer_send_message`, `peer_run_task`.
 
+## 10. External agent harnesses (decision 0022)
 
+Threads may run on PiSharp's own `DurableDeviceHost` (`harness: "pisharp"`, the default) or on a locally installed, unmodified external coding-agent CLI driven over `stdio` by `PiSharp.Harnesses`:
+- `antigravity` — Google Antigravity (`agy acp`), over **Agent Client Protocol (ACP)** JSON-RPC 2.0 (v2 preview with v1 fallback);
+- `codex` — OpenAI Codex (`codex app-server`), over JSON-RPC 2.0;
+- `claude` — Anthropic Claude Code (`claude --print --input-format stream-json --output-format stream-json --verbose --permission-prompt-tool stdio`), over bidirectional NDJSON.
 
+External threads are interactive only; scheduled Agent Tasks stay on `pisharp` so consumer OAuth subscriptions remain within single-user interactive usage terms.
+
+### 10.1 Thread fields
+
+- `NewThread` (`POST /v1/desk/threads`) accepts `harness?: "pisharp" | "antigravity" | "codex" | "claude"` (default `"pisharp"`). For external harnesses, `model` is optional (the harness's default model is used when omitted).
+- `Thread` (`GET /v1/desk/threads`) carries `harness` (default `"pisharp"`), `externalSessionId?`, and `harnessStatus?` (`"idle" | "starting" | "ready" | "exited" | "error"`).
+
+### 10.2 Routes (`/v1/desk/harnesses` and external thread routes)
+
+| Route | Body and answer |
+| --- | --- |
+| `GET /v1/desk/harnesses` | `[{ id, name, protocol, available, binaryPath?, version?, statusNote?, signInHint, capabilities: { models, planMode, resume, approvals, mcpServers }, models: [{ id, name, reasoning, contextWindow, thinkingLevels?, defaultThinkingLevel? }], settings: { enabled, binaryPath?, extraArgs[], passDeskMcp } }]` |
+| `POST /v1/desk/harnesses/{id}/probe` | Re-probes binary discovery, version, and live model/effort lists for `{id}` and returns that harness's status object (`404` for an unknown harness). |
+| `GET /v1/desk/settings/harnesses` | `{ harnesses: { "<id>": { enabled, binaryPath?, extraArgs[], passDeskMcp } } }` (stored in `<data>\harnesses.json`). |
+| `PUT /v1/desk/settings/harnesses` | Updates `<data>\harnesses.json`, raises a `harnesses` desk event, and returns the saved settings. |
+| `GET /v1/desk/threads/{sessionId}/events` | SSE stream for an external-harness thread emitting standard `AgentModel` frames (`snapshot`, `batch`) so `PiSharp.Desktop` reuses its transcript reducer unchanged. |
+| `POST /v1/desk/threads/{sessionId}/messages` | `{ content, requestId?, whenBusy? }` → `{ ok: true }`. Starts the harness process lazily if idle and submits one prompt turn. |
+| `POST /v1/desk/threads/{sessionId}/abort` | `{}` → `{ ok: true }`. Cancels the active turn (`session/cancel`, `turn/interrupt`, or `interrupt` control request) and any pending interactions. |
+| `PATCH /v1/desk/threads/{sessionId}/config` | `{ model?: { provider?, modelId }, thinkingLevel?, planMode?: bool }` → `{ ok: true }`. Updates model, effort, and/or plan mode on the live session and persists the choice. |
+| `GET /v1/desk/threads/{sessionId}/plan-mode` | `{ enabled: bool }`. |
+| `PATCH /v1/desk/threads/{sessionId}/plan-mode` | `{ enabled: bool }` → `{ enabled: bool }`. |
+| `POST /v1/desk/threads/{sessionId}/interactions/{taskId}` | Answers a pending `pisharp.plan-approval` (`ExitPlanMode`) or `pisharp.questions` (`AskUserQuestion`) interaction on an external thread. |
+
+Approvals from external harnesses flow through the same `ApprovalBroker` and `/v1/desk/approvals` routes as built-in threads, honouring and syncing each thread's `accessMode` (`ask`, `allowList`, `auto`). Transcript entries are persisted to `<data>\harnesses\<sessionId>.jsonl`. With `--faux`, the host registers deterministic `FauxHarnessAdapter` instances for `antigravity`, `codex`, and `claude` so no external CLI is invoked in automated tests.

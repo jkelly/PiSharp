@@ -10,9 +10,10 @@ namespace PiSharp.Desktop.ViewModels;
 /// <summary>A choice with a label and an optional description.</summary>
 public sealed record Choice(string Value, string Label, string Description = "");
 
-/// <summary>The fixed choices of the composer's chips.</summary>
+/// <summary>The choices of the composer's effort and access chips.</summary>
 public static class Choices
 {
+    /// <summary>All canonical reasoning/effort levels across PiSharp built-in models and external harnesses.</summary>
     public static IReadOnlyList<Choice> Thinking { get; } =
     [
         new("off", "Off"),
@@ -24,6 +25,8 @@ public static class Choices
         new("max", "Max"),
     ];
 
+    private static readonly string[] CanonicalOrder = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+
     /// <summary>The access modes, as the Workbench approval modes: <c>ask</c>, <c>allowList</c>, <c>auto</c>.</summary>
     public static IReadOnlyList<Choice> Access { get; } =
     [
@@ -32,21 +35,22 @@ public static class Choices
         new("auto", "Full access", "Nothing asks. The command guard still blocks destructive commands"),
     ];
 
-    public static Choice ThinkingOf(string? value) =>
-        Thinking.FirstOrDefault(choice => string.Equals(choice.Value, value, StringComparison.Ordinal))
-        ?? Thinking[3];
+    public static Choice ThinkingOf(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return Thinking.First(c => c.Value == "medium");
+        var normalized = value.Trim().ToLowerInvariant();
+        if (Thinking.FirstOrDefault(choice => choice.Value == normalized) is { } known) return known;
+        if (normalized == "none") return new("none", "None");
+        return new(normalized, char.ToUpperInvariant(normalized[0]) + normalized[1..]);
+    }
 
-    /// <summary>The thinking choices supported by <paramref name="model"/>, or all canonical levels when the host did not report them.</summary>
+    /// <summary>Returns the exact effort choices supported by <paramref name="model"/> (empty when the model has no configurable effort).</summary>
     public static IReadOnlyList<Choice> ThinkingFor(DeskModel? model)
     {
-        if (model?.ThinkingLevels is not { Count: > 0 } listed) return Thinking;
-        var result = new List<Choice>(listed.Count);
-        foreach (var choice in Thinking)
-            if (listed.Contains(choice.Value, StringComparer.Ordinal)) result.Add(choice);
-        foreach (var raw in listed)
-            if (!string.IsNullOrWhiteSpace(raw) && result.All(c => !string.Equals(c.Value, raw, StringComparison.Ordinal)))
-                result.Add(new Choice(raw, raw));
-        return result.Count > 0 ? result : [Thinking[0]];
+        if (model is null) return Thinking;
+        if (model.ThinkingLevels is { } levels)
+            return [.. levels.Where(l => !string.IsNullOrWhiteSpace(l)).Select(ThinkingOf)];
+        return model.Reasoning ? Thinking : [];
     }
 
     /// <summary>Clamps <paramref name="level"/> to <paramref name="available"/> following Pi's clampThinkingLevel rule: exact match,
@@ -54,22 +58,35 @@ public static class Choices
     public static Choice ClampThinking(string? level, IReadOnlyList<Choice> available)
     {
         if (available.Count == 0) return Thinking[0];
-        if (level is not null && available.FirstOrDefault(c => string.Equals(c.Value, level, StringComparison.Ordinal)) is { } exact)
+        if (level is not null && available.FirstOrDefault(c => string.Equals(c.Value, level, StringComparison.OrdinalIgnoreCase)) is { } exact)
             return exact;
         var requested = -1;
         if (level is not null)
         {
-            for (var index = 0; index < Thinking.Count; index++)
-                if (string.Equals(Thinking[index].Value, level, StringComparison.Ordinal)) { requested = index; break; }
+            for (var index = 0; index < CanonicalOrder.Length; index++)
+                if (string.Equals(CanonicalOrder[index], level, StringComparison.OrdinalIgnoreCase)) { requested = index; break; }
         }
         if (requested < 0) return available[0];
-        for (var index = requested; index < Thinking.Count; index++)
-            if (available.FirstOrDefault(c => string.Equals(c.Value, Thinking[index].Value, StringComparison.Ordinal)) is { } above)
+        for (var index = requested; index < CanonicalOrder.Length; index++)
+            if (available.FirstOrDefault(c => string.Equals(c.Value, CanonicalOrder[index], StringComparison.OrdinalIgnoreCase)) is { } above)
                 return above;
         for (var index = requested - 1; index >= 0; index--)
-            if (available.FirstOrDefault(c => string.Equals(c.Value, Thinking[index].Value, StringComparison.Ordinal)) is { } below)
+            if (available.FirstOrDefault(c => string.Equals(c.Value, CanonicalOrder[index], StringComparison.OrdinalIgnoreCase)) is { } below)
                 return below;
         return available[0];
+    }
+
+    /// <summary>Clamps <paramref name="current"/> to a level supported by <paramref name="model"/>.</summary>
+    public static Choice ClampThinking(DeskModel? model, Choice? current)
+    {
+        var choices = ThinkingFor(model);
+        if (choices.Count == 0) return ThinkingOf("off");
+        if (current is not null && choices.FirstOrDefault(c => string.Equals(c.Value, current.Value, StringComparison.OrdinalIgnoreCase)) is { } match)
+            return match;
+        if (model?.DefaultThinkingLevel is { Length: > 0 } def &&
+            choices.FirstOrDefault(c => string.Equals(c.Value, def, StringComparison.OrdinalIgnoreCase)) is { } defaultMatch)
+            return defaultMatch;
+        return ClampThinking(current?.Value ?? "medium", choices);
     }
 
     public static Choice AccessOf(string? value) => Access.FirstOrDefault(choice => choice.Value == value) ?? Access[0];
@@ -82,9 +99,13 @@ public sealed partial class ModelPicker : ObservableObject
 
     public ObservableCollection<DeskProvider> Providers { get; } = [];
     public ObservableCollection<DeskModel> Models { get; } = [];
+    public ObservableCollection<Choice> ThinkingChoices { get; } = [];
 
     [ObservableProperty] private DeskProvider? provider;
     [ObservableProperty] private DeskModel? model;
+
+    /// <summary>True when the selected model offers at least two effort/thinking levels.</summary>
+    public bool HasThinkingChoices => ThinkingChoices.Count > 1;
 
     /// <summary>Raised when the person picks another model (not when <see cref="Load"/> sets one).</summary>
     public event Action<ModelRef>? Changed;
@@ -95,7 +116,9 @@ public sealed partial class ModelPicker : ObservableObject
     /// <summary>"Claude Opus 5.5", or "Choose a model".</summary>
     public string Label => Model is { } m ? (m.Name.Length > 0 ? m.Name : m.Id) : "Choose a model";
 
-    public string? LogoKey => Provider?.LogoKey ?? Provider?.Id;
+    public string? LogoKey => Provider?.EffectiveLogoKey;
+    public bool HasProviders => Providers.Count > 0;
+    public bool IsExternalHarness => Provider?.IsExternalHarness ?? false;
 
     /// <summary>"$5 / $25" per million tokens, or empty for free/local/unpriced models.</summary>
     public static string Price(DeskModel model)
@@ -107,26 +130,39 @@ public sealed partial class ModelPicker : ObservableObject
     }
 
     /// <summary>Reloads <paramref name="catalog"/> while keeping the current selection when still available.</summary>
-    public void Reload(DeskModelCatalog catalog) => Load(catalog, Selected);
+    public void Reload(DeskModelCatalog catalog, bool includeExternalHarnesses = true) => Load(catalog, Selected, includeExternalHarnesses);
 
-    /// <summary>Fills the lists and selects <paramref name="current"/>, else the catalog's default, else the first connected model.</summary>
-    public void Load(DeskModelCatalog catalog, ModelRef? current)
+    /// <summary>Fills the lists with connected providers only (preserving <paramref name="current"/> if it was disconnected) and selects
+    /// <paramref name="current"/>, else the catalog's default, else the first connected model.</summary>
+    public void Load(DeskModelCatalog catalog, ModelRef? current, bool includeExternalHarnesses = true)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         loading = true;
         try
         {
             Providers.Clear();
-            foreach (var each in catalog.Providers) Providers.Add(each);
+            var visible = catalog.Providers
+                .Where(p => p.Connected && p.Models.Count > 0 && (includeExternalHarnesses || !p.IsExternalHarness))
+                .ToList();
+            if (current is not null && !visible.Any(p => p.Id == current.Provider))
+            {
+                var existing = catalog.Providers.FirstOrDefault(p => p.Id == current.Provider && p.Models.Count > 0 && (includeExternalHarnesses || !p.IsExternalHarness));
+                if (existing is not null) visible.Insert(0, existing);
+            }
+            foreach (var each in visible) Providers.Add(each);
+
             var want = current ?? catalog.Default;
-            var pick = catalog.Providers.FirstOrDefault(p => p.Id == want?.Provider)
-                ?? catalog.Providers.FirstOrDefault(p => p.Connected && p.Models.Count > 0)
-                ?? catalog.Providers.FirstOrDefault();
+            var pick = visible.FirstOrDefault(p => p.Id == want?.Provider)
+                ?? visible.FirstOrDefault();
             Provider = pick;
             Model = pick?.Models.FirstOrDefault(m => m.Id == want?.ModelId) ?? pick?.Models.FirstOrDefault();
+            RefreshThinkingChoices();
         }
         finally { loading = false; }
         OnPropertyChanged(nameof(Label));
+        OnPropertyChanged(nameof(HasProviders));
+        OnPropertyChanged(nameof(IsExternalHarness));
+        OnPropertyChanged(nameof(HasThinkingChoices));
     }
 
     /// <summary>Picks a provider and model (a menu item).</summary>
@@ -144,11 +180,21 @@ public sealed partial class ModelPicker : ObservableObject
         foreach (var each in value?.Models ?? []) Models.Add(each);
         if (!loading && (Model is null || !Models.Contains(Model))) Model = Models.FirstOrDefault();
         OnPropertyChanged(nameof(LogoKey));
+        OnPropertyChanged(nameof(IsExternalHarness));
     }
 
     partial void OnModelChanged(DeskModel? value)
     {
+        RefreshThinkingChoices();
         OnPropertyChanged(nameof(Label));
         if (!loading && Selected is { } selected) Changed?.Invoke(selected);
+    }
+
+    private void RefreshThinkingChoices()
+    {
+        var next = Choices.ThinkingFor(Model);
+        ThinkingChoices.Clear();
+        foreach (var choice in next) ThinkingChoices.Add(choice);
+        OnPropertyChanged(nameof(HasThinkingChoices));
     }
 }

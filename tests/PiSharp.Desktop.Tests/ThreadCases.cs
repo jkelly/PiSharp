@@ -360,7 +360,7 @@ internal static partial class Program
             snap["snapshot"]!["agent"]!["thinkingLevel"] = "max";
             thread.ApplyFrame(snap);
             Equal("max", thread.Composer.Thinking.Value, "composer reads max from agent state");
-            Equal("Thinking: max", thread.Composer.ThinkingLabel, "chip label");
+            Equal("Effort: max", thread.Composer.ThinkingLabel, "chip label");
             Equal(0, host.Calls.Count, "snapshot update does not send PATCH");
 
             // Picking xhigh patches thinkingLevel.

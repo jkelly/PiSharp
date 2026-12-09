@@ -39,9 +39,21 @@ public sealed partial class NewThreadViewModel : OverlayViewModel
         preferredThinking = prefs.DefaultThinking;
         thinkingChoices = Choices.ThinkingFor(Picker.Model);
         thinking = Choices.ClampThinking(preferredThinking, thinkingChoices);
-        Picker.PropertyChanged += (_, e) =>
+        Picker.PropertyChanged += (_, args) =>
         {
-            if (e.PropertyName == nameof(ModelPicker.Model)) SyncThinkingChoices();
+            if (args.PropertyName is nameof(ModelPicker.Provider) or nameof(ModelPicker.IsExternalHarness) or nameof(ModelPicker.HasProviders))
+            {
+                OnPropertyChanged(nameof(IsBuiltInHarness));
+                OnPropertyChanged(nameof(IsExternalHarness));
+                OnPropertyChanged(nameof(HarnessNote));
+                OnPropertyChanged(nameof(Hint));
+                StartCommand.NotifyCanExecuteChanged();
+            }
+            if (args.PropertyName is nameof(ModelPicker.Model) or nameof(ModelPicker.HasThinkingChoices))
+            {
+                OnPropertyChanged(nameof(ShowThinking));
+                SyncThinkingChoices();
+            }
         };
         access = Choices.AccessOf(prefs.DefaultAccess);
         useWorktree = prefs.DefaultWorkspace == "worktree";
@@ -50,16 +62,22 @@ public sealed partial class NewThreadViewModel : OverlayViewModel
 
     public ObservableCollection<DeskProject> Projects { get; } = [];
     public ModelPicker Picker { get; } = new();
-
     /// <summary>Updates the model picker when the catalog refreshes, preserving the selected model and updating its thinking levels.</summary>
     public void RefreshCatalog(DeskModelCatalog catalog)
     {
         Picker.Reload(catalog);
         SyncThinkingChoices();
+        OnPropertyChanged(nameof(ShowThinking));
+        OnPropertyChanged(nameof(IsBuiltInHarness));
+        OnPropertyChanged(nameof(IsExternalHarness));
+        OnPropertyChanged(nameof(HarnessNote));
+        OnPropertyChanged(nameof(Hint));
+        StartCommand.NotifyCanExecuteChanged();
     }
 
     [ObservableProperty] private IReadOnlyList<Choice> thinkingChoices;
     public IReadOnlyList<Choice> AccessChoices => Choices.Access;
+    public bool ShowThinking => Picker.HasThinkingChoices;
 
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(StartCommand))] private DeskProject? selectedProject;
     [ObservableProperty] private bool useWorktree;
@@ -72,11 +90,18 @@ public sealed partial class NewThreadViewModel : OverlayViewModel
     [ObservableProperty] private string? error;
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(StartCommand))] private bool busy;
 
+    public bool IsExternalHarness => Picker.IsExternalHarness;
+    public bool IsBuiltInHarness => !Picker.IsExternalHarness;
+    public string? HarnessNote => Picker.Provider is { IsExternalHarness: true } ext
+        ? $"Runs via {ext.Name} ({ext.Protocol}) using your local CLI login."
+        : !Picker.HasProviders ? "No connected providers or harnesses. Add an account or check Settings › Harnesses." : null;
     public bool CanUseWorktree => SelectedProject?.IsGitRepository ?? false;
     public string InPlaceText => SelectedProject?.Branch is { } current
         ? $"Edits land in your working copy on branch {current}."
         : "Edits land in your working copy.";
-    public string Hint => $"Access: {Access.Label} · Plan mode {(PlanMode ? "on" : "off")}";
+    public string Hint => Picker.Provider is { IsExternalHarness: true } ext
+        ? $"Harness: {ext.Name} ({ext.Protocol}) · Access: {Access.Label}"
+        : $"Access: {Access.Label} · Plan mode {(PlanMode ? "on" : "off")}";
 
     partial void OnSelectedProjectChanged(DeskProject? value)
     {
@@ -126,17 +151,18 @@ public sealed partial class NewThreadViewModel : OverlayViewModel
     public NewThreadRequest Request() => new()
     {
         ProjectId = SelectedProject?.Id ?? "",
+        Harness = Picker.Provider?.IsExternalHarness == true ? Picker.Provider.Harness : null,
         Workspace = UseWorktree && CanUseWorktree ? "worktree" : "in-place",
         BaseBranch = UseWorktree && BaseBranch.Trim().Length > 0 ? BaseBranch.Trim() : null,
         Branch = UseWorktree && Branch.Trim().Length > 0 ? Branch.Trim() : null,
         Model = Picker.Selected,
-        ThinkingLevel = Thinking?.Value ?? preferredThinking,
+        ThinkingLevel = ShowThinking ? (Thinking?.Value ?? preferredThinking) : null,
         AccessMode = Access.Value,
         PlanMode = PlanMode ? true : null,
         FirstMessage = FirstMessage.Trim().Length > 0 ? FirstMessage.Trim() : null,
     };
 
-    private bool CanStart() => SelectedProject is not null && !Busy;
+    private bool CanStart() => SelectedProject is not null && Picker.HasProviders && !Busy;
 
     [RelayCommand(CanExecute = nameof(CanStart))]
     private async Task Start()

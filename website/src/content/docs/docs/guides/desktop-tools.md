@@ -55,7 +55,7 @@ A tool that fails answers the agent with the app's error message, for example `N
 
 ## Searching the docs
 
-`search_app_docs` searches three documents built into the host: [desktop.md](/docs/guides/desktop/), [desktop-host-api.md](https://github.com/jkelly/PiSharp/blob/main/docs/desktop-host-api.md) and this guide. It splits them at their `##` and `###` headings and ranks the sections by your query's words, ignoring case. A word found in a heading counts double, and one-letter words don't count. It answers the best sections with their document and heading.
+`search_app_docs` searches the desktop documents built into the host: [desktop.md](/docs/guides/desktop/), [desktop-host-api.md](https://github.com/jkelly/PiSharp/blob/main/docs/desktop-host-api.md), [desktop-harnesses.md](/docs/guides/desktop-harnesses/), and this guide. It splits them at their `##` and `###` headings and ranks the sections by your query's words, ignoring case. A word found in a heading counts double, and one-letter words don't count. It answers the best sections with their document and heading.
 
 Ask an agent things like "how do I make a task run every night?" or "what does the deny approval policy do?", and it can look up the answer itself.
 

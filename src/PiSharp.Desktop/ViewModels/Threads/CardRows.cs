@@ -79,7 +79,10 @@ public sealed partial class ApprovalRow : TranscriptRow
     public static string TitleOf(DeskApproval approval)
     {
         ArgumentNullException.ThrowIfNull(approval);
-        if (approval.Tool is "bash" or "powershell" or "shell") return "Allow this command?";
+        if (approval.Tool.Equals("bash", StringComparison.OrdinalIgnoreCase)
+            || approval.Tool.Equals("powershell", StringComparison.OrdinalIgnoreCase)
+            || approval.Tool.Equals("shell", StringComparison.OrdinalIgnoreCase))
+            return "Allow this command?";
         if (ComputerToolCatalog.IsComputerTool(approval.Tool))
             return approval.Subject is null or "screen" ? "Let the agent see your screen?" : $"Let the agent control {approval.Subject}?";
         return $"Allow {approval.Tool}?";

@@ -24,6 +24,22 @@ internal sealed record ThreadRecord
     public long? SettledAt { get; init; }
     /// <summary>When the person archived the thread (Unix ms), or null. An archived thread keeps its session; the app lists it apart.</summary>
     public long? ArchivedAt { get; init; }
+    /// <summary>Decision 0022: the harness running this thread (<c>pisharp</c>, <c>antigravity</c>, <c>codex</c> or <c>claude</c>).</summary>
+    public string Harness { get; init; } = PiSharp.Harnesses.HarnessIds.PiSharp;
+    /// <summary>Decision 0022: persisted title for an external harness thread.</summary>
+    public string? Name { get; init; }
+    /// <summary>Decision 0022: persisted working directory for an external harness thread.</summary>
+    public string? Cwd { get; init; }
+    /// <summary>Decision 0022: persisted creation timestamp (Unix ms) for an external harness thread.</summary>
+    public long? CreatedAt { get; init; }
+    /// <summary>Decision 0022: persisted model provider/id and effort level for an external harness thread.</summary>
+    public string? ModelProvider { get; init; }
+    public string? ModelId { get; init; }
+    public string? ThinkingLevel { get; init; }
+    /// <summary>Decision 0022: persisted plan mode flag for an external harness thread.</summary>
+    public bool? PlanMode { get; init; }
+    /// <summary>Decision 0022: the external harness's native session/thread id for resumption.</summary>
+    public string? ExternalSessionId { get; init; }
 }
 
 /// <summary>The workspace modes.</summary>
@@ -94,6 +110,12 @@ internal sealed class DeskStore
     public ThreadRecord? Thread(string sessionId)
     {
         lock (gate) return document.Threads.TryGetValue(sessionId, out var record) ? record : null;
+    }
+
+    /// <summary>All thread records keyed by session id.</summary>
+    public IReadOnlyDictionary<string, ThreadRecord> AllThreads()
+    {
+        lock (gate) return new Dictionary<string, ThreadRecord>(document.Threads, StringComparer.Ordinal);
     }
 
     /// <summary>Stores the record of thread <paramref name="sessionId"/>.</summary>

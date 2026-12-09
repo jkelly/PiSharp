@@ -268,9 +268,10 @@
       <Border DockPanel.Dock="Top" Height="52" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="18,0,12,0">
         <DockPanel>
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-            <!-- Tools chip (decision 0020): this thread's MCP servers -->
+            <!-- Tools chip (decision 0020): this thread's MCP servers (PiSharp built-in threads) -->
             <ToggleButton x:Name="ToolsChip" Style="{StaticResource ChipBtn}" c:Ui.Glyph="&#xE90F;" Content="{Binding Tools.Label}" Margin="0,0,6,0"
-                          IsChecked="{Binding Tools.IsOpen}" ToolTip="{Binding Tools.Hint}" />
+                          IsChecked="{Binding Tools.IsOpen}" ToolTip="{Binding Tools.Hint}"
+                          Visibility="{Binding IsExternalHarness, Converter={StaticResource Vis}, ConverterParameter=not}" />
             <Popup IsOpen="{Binding Tools.IsOpen}" PlacementTarget="{Binding ElementName=ToolsChip}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
               <Border Style="{StaticResource Menu}" Width="320" DataContext="{Binding Tools}">
                 <StackPanel>
@@ -371,6 +372,9 @@
             <Border Style="{StaticResource Chip}" Margin="6,0,0,0" ToolTip="Runs in its own git worktree" Visibility="{Binding IsWorktree, Converter={StaticResource Vis}}">
               <TextBlock Text="worktree" VerticalAlignment="Center" />
             </Border>
+            <Border Style="{StaticResource Chip}" Margin="6,0,0,0" ToolTip="External coding-agent harness" Visibility="{Binding HarnessBadge, Converter={StaticResource Present}}">
+              <TextBlock Text="{Binding HarnessBadge}" VerticalAlignment="Center" />
+            </Border>
           </StackPanel>
         </DockPanel>
       </Border>
@@ -459,61 +463,68 @@
                     <StackPanel Orientation="Horizontal">
                       <StackPanel Width="230">
                         <TextBlock Style="{StaticResource MenuLabel}" Text="Provider" />
-                        <ItemsControl ItemsSource="{Binding Picker.Providers}" Focusable="False">
-                          <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="{x:Type s:DeskProvider}">
-                              <Button x:Name="P" Style="{StaticResource MenuItem}" HorizontalContentAlignment="Stretch"
-                                      Command="{Binding DataContext.PickProviderCommand, RelativeSource={RelativeSource AncestorType=Popup}}" CommandParameter="{Binding}">
-                                <DockPanel>
-                                  <ContentPresenter Content="{Binding Id}" ContentTemplate="{StaticResource LogoTemplate}" Margin="0,0,10,0" />
-                                  <TextBlock x:Name="State" DockPanel.Dock="Right" Text="Connected" Foreground="{DynamicResource Faint}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                  <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-                                </DockPanel>
-                              </Button>
-                              <DataTemplate.Triggers>
-                                <DataTrigger Binding="{Binding Connected}" Value="False"><Setter TargetName="State" Property="Text" Value="Not connected" /></DataTrigger>
-                              </DataTemplate.Triggers>
-                            </DataTemplate>
-                          </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                        <TextBlock Text="No connected providers. Add an account or check Settings › Harnesses."
+                                   Style="{StaticResource FaintText}" FontSize="12" TextWrapping="Wrap" Margin="10,4,10,8"
+                                   Visibility="{Binding Picker.HasProviders, Converter={StaticResource Vis}, ConverterParameter=not}" />
+                        <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                          <ItemsControl ItemsSource="{Binding Picker.Providers}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate DataType="{x:Type s:DeskProvider}">
+                                <Button x:Name="P" Style="{StaticResource MenuItem}" HorizontalContentAlignment="Stretch"
+                                        Command="{Binding DataContext.PickProviderCommand, RelativeSource={RelativeSource AncestorType=Popup}}" CommandParameter="{Binding}">
+                                  <DockPanel>
+                                    <ContentPresenter Content="{Binding EffectiveLogoKey}" ContentTemplate="{StaticResource LogoTemplate}" Margin="0,0,10,0" />
+                                    <TextBlock x:Name="State" DockPanel.Dock="Right" Text="{Binding BadgeText}" Foreground="{DynamicResource Faint}" FontSize="11.5" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                  </DockPanel>
+                                </Button>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </ScrollViewer>
                       </StackPanel>
                       <Border Width="1" Background="{DynamicResource Border}" Margin="6,0" />
-                      <StackPanel Width="250">
+                      <StackPanel Width="280">
                         <TextBlock Style="{StaticResource MenuLabel}" Text="Model" />
-                        <ItemsControl ItemsSource="{Binding MenuProvider.Models}" Focusable="False">
-                          <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="{x:Type s:DeskModel}">
-                              <Button Style="{StaticResource MenuItem}" HorizontalContentAlignment="Stretch"
-                                      Command="{Binding DataContext.PickModelCommand, RelativeSource={RelativeSource AncestorType=Popup}}" CommandParameter="{Binding}">
-                                <DockPanel>
-                                  <TextBlock DockPanel.Dock="Right" Text="{Binding Converter={StaticResource Price}}" Foreground="{DynamicResource Faint}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                  <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                </DockPanel>
-                              </Button>
-                            </DataTemplate>
-                          </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <TextBlock Style="{StaticResource MenuLabel}" Text="Per 1M tokens, input / output" />
+                        <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                          <ItemsControl ItemsSource="{Binding MenuProvider.Models}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate DataType="{x:Type s:DeskModel}">
+                                <Button Style="{StaticResource MenuItem}" HorizontalContentAlignment="Stretch"
+                                        Command="{Binding DataContext.PickModelCommand, RelativeSource={RelativeSource AncestorType=Popup}}" CommandParameter="{Binding}">
+                                  <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Converter={StaticResource Price}}" Foreground="{DynamicResource Faint}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                  </DockPanel>
+                                </Button>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </ScrollViewer>
+                        <TextBlock Style="{StaticResource MenuLabel}" Text="Per 1M tokens, input / output"
+                                   Visibility="{Binding ShowModelPricingFooter, Converter={StaticResource Vis}}" />
                       </StackPanel>
                     </StackPanel>
                   </Border>
                 </Popup>
 
-                <!-- Thinking -->
+                <!-- Effort -->
                 <ToggleButton x:Name="ThinkChip" Style="{StaticResource ChipBtn}" c:Ui.Glyph="&#xEA80;" Content="{Binding ThinkingLabel}" Margin="0,0,6,0"
-                              IsChecked="{Binding IsThinkingMenuOpen}" />
+                              IsChecked="{Binding IsThinkingMenuOpen}" Visibility="{Binding ShowThinkingChip, Converter={StaticResource Vis}}" />
                 <Popup IsOpen="{Binding IsThinkingMenuOpen}" PlacementTarget="{Binding ElementName=ThinkChip}" Placement="Top" StaysOpen="False" AllowsTransparency="True">
                   <Border Style="{StaticResource Menu}" Width="220">
                     <StackPanel>
-                      <TextBlock Style="{StaticResource MenuLabel}" Text="Thinking level" />
-                      <ItemsControl ItemsSource="{Binding ThinkingChoices}" Focusable="False">
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate DataType="{x:Type vm:Choice}">
-                            <Button Style="{StaticResource MenuItem}" HorizontalContentAlignment="Left" Content="{Binding Label}"
-                                    Command="{Binding DataContext.PickThinkingCommand, RelativeSource={RelativeSource AncestorType=Popup}}" CommandParameter="{Binding}" />
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
+                      <TextBlock Style="{StaticResource MenuLabel}" Text="Effort" />
+                      <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding ThinkingChoices}" Focusable="False">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:Choice}">
+                              <Button Style="{StaticResource MenuItem}" HorizontalContentAlignment="Left" Content="{Binding Label}"
+                                      Command="{Binding DataContext.PickThinkingCommand, RelativeSource={RelativeSource AncestorType=Popup}}" CommandParameter="{Binding}" />
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </ScrollViewer>
                     </StackPanel>
                   </Border>
                 </Popup>

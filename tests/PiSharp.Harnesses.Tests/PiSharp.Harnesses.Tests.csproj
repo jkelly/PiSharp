@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Decision 0022: protocol and adapter tests for PiSharp.Harnesses (stdio JSON-RPC, binary discovery, ACP v1/v2,
+       Codex app-server, Claude stream-json, and FauxHarnessAdapter). Uses deterministic mock stdio processes — never
+       touches real vendor subscriptions or network. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/PiSharp.Harnesses/PiSharp.Harnesses.csproj" />
+  </ItemGroup>
+</Project>
