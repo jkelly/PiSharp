@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using PiSharp.Cli.Extensions.Pi;
 
-// The Pi packages extensions run against (owner decision: install the exact Pi 1.8.0 packages with the user's npm on first extension
+// The Pi packages extensions run against (owner decision: install the exact Pi 1.9.0 packages with the user's npm on first extension
 // use and load extensions with Pi's own jiti and getAliases; PiSharp's compatibility modules only offline or without npm).
 internal static partial class Program
 {
@@ -21,13 +21,13 @@ internal static partial class Program
         var modules = SharedPiRuntime.Value.GetAwaiter().GetResult()
             ?? throw new SkipException("NO_PRODUCTION_RUNTIME", "Production installer provenance requires explicit PISHARP_TEST_INSTALL_PI_RUNTIME=1; local fixture admission is tested separately.");
         var provenance = JsonNode.Parse(File.ReadAllText(Path.Combine(SharedPiRuntimeDirectory, PiNodeRuntime.ProvenanceFile)))!;
-        Equal("1.8.0", provenance["pi"]!.GetValue<string>(), "Pi version");
+        Equal("1.9.0", provenance["pi"]!.GetValue<string>(), "Pi version");
         Equal(true, provenance["verified"]!.GetValue<bool>(), "verified");
         Equal(SharedPiRuntimeDirectory, provenance["directory"]!.GetValue<string>(), "install directory");
         var packages = provenance["packages"]!.AsArray().Select(item => item!).ToList();
         string Version(string name) => packages.Single(item => item["name"]!.GetValue<string>() == name)["version"]!.GetValue<string>();
         foreach (var name in new[] { "@earendil-works/pi-coding-agent", "@earendil-works/pi-ai", "@earendil-works/pi-tui", "@earendil-works/pi-agent-core" })
-            Equal("1.8.0", Version(name), name);
+            Equal("1.9.0", Version(name), name);
         Equal("1.3.27", Version("typebox"), "typebox");
         Equal("2.7.0", Version("jiti"), "jiti");
         Check(packages.All(item => item["integrity"]!.GetValue<string>().StartsWith("sha512-", StringComparison.Ordinal) || item["integrity"]!.GetValue<string>().StartsWith("sha1-", StringComparison.Ordinal)), "integrity hashes");
@@ -36,13 +36,13 @@ internal static partial class Program
         // (bridge.undici-gondolin-advisories). Pi 1.7.0, like 1.5.2, does not depend on @earendil-works/chord, so neither the overrides nor the
         // install name it.
         var manifest = PiNodeRuntime.PackageJson();
-        Equal("1.8.0", manifest["dependencies"]!["@earendil-works/pi-coding-agent"]!.GetValue<string>(), "pinned coding agent");
+        Equal("1.9.0", manifest["dependencies"]!["@earendil-works/pi-coding-agent"]!.GetValue<string>(), "pinned coding agent");
         Names(["@earendil-works/pi-agent-core", "@earendil-works/pi-ai", "@earendil-works/pi-codemode", "@earendil-works/pi-mcp", "@earendil-works/pi-schema", "@earendil-works/pi-telemetry", "@earendil-works/pi-tui", "undici"],
             manifest["overrides"]!.AsObject().Select(item => item.Key).Order(StringComparer.Ordinal), "overrides");
-        Check(manifest["overrides"]!.AsObject().Where(item => item.Key.StartsWith("@earendil-works/", StringComparison.Ordinal)).All(item => item.Value!.GetValue<string>() == "1.8.0"), "every Pi override at 1.8.0");
+        Check(manifest["overrides"]!.AsObject().Where(item => item.Key.StartsWith("@earendil-works/", StringComparison.Ordinal)).All(item => item.Value!.GetValue<string>() == "1.9.0"), "every Pi override at 1.9.0");
         Check(packages.Where(item => item["name"]!.GetValue<string>() == "undici").Select(item => item["version"]!.GetValue<string>()).DefaultIfEmpty("none").All(version => version == "8.12.4"),
             "undici installed at 8.12.4");
-        Check(packages.Where(item => item["name"]!.GetValue<string>().StartsWith("@earendil-works/", StringComparison.Ordinal)).All(item => item["version"]!.GetValue<string>() == "1.8.0"), "every Pi package at 1.8.0");
+        Check(packages.Where(item => item["name"]!.GetValue<string>().StartsWith("@earendil-works/", StringComparison.Ordinal)).All(item => item["version"]!.GetValue<string>() == "1.9.0"), "every Pi package at 1.9.0");
         Check(!packages.Any(item => item["name"]!.GetValue<string>() == "@earendil-works/chord"), "chord is not installed");
         return Task.CompletedTask;
     }
