@@ -203,8 +203,9 @@ internal static class ToolParityTests
         ShellHost Host(Dictionary<string, string?> env, params string[] files) =>
             new(true, name => env.TryGetValue(name, out var value) ? value : null, path => files.Contains(path, StringComparer.OrdinalIgnoreCase), @"C:\Users\pi");
         var env = new Dictionary<string, string?> { ["ProgramFiles"] = @"C:\Program Files", ["ProgramFiles(x86)"] = @"C:\Program Files (x86)", ["PATH"] = @"C:\cygwin\bin;C:\Windows\System32" };
-        Equal(new ShellConfiguration(@"C:\Program Files\Git\bin\bash.exe", ["-c"]).ToString(),
-            ShellDiscovery.Resolve(null, Host(env, @"C:\Program Files\Git\bin\bash.exe", @"C:\Program Files (x86)\Git\bin\bash.exe")).ToString());
+        var gitBash = ShellDiscovery.Resolve(null, Host(env, @"C:\Program Files\Git\bin\bash.exe", @"C:\Program Files (x86)\Git\bin\bash.exe"));
+        Check(gitBash.Shell == @"C:\Program Files\Git\bin\bash.exe" && gitBash.Arguments.Length == 2 && gitBash.Arguments[0] == "-c" && gitBash.CommandTransport == ShellCommandTransport.Env,
+            "Windows Git Bash should use Env transport: " + gitBash);
         Equal(@"C:\Program Files (x86)\Git\bin\bash.exe", ShellDiscovery.Resolve(null, Host(env, @"C:\Program Files (x86)\Git\bin\bash.exe")).Shell);
         Equal(@"C:\cygwin\bin\bash.exe", ShellDiscovery.Resolve(null, Host(env, @"C:\cygwin\bin\bash.exe", @"C:\Windows\System32\bash.exe")).Shell);
         // Legacy inbox WSL bash receives the command over stdin with -s.
