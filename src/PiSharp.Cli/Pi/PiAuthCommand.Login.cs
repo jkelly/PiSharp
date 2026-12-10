@@ -65,10 +65,11 @@ internal static partial class PiAuthCommand
                     .Select(option => option.Provider.Id).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))).ConfigureAwait(false);
                 return 1;
             }
-            if (!host.StdinIsTty || !host.StdoutIsTty) return await Error("auth login requires an interactive terminal.").ConfigureAwait(false);
+            if (provider.Id == "google-ai-ultra") return await Error(GoogleAiUltraOAuth.NotApprovedByGoogleMessage).ConfigureAwait(false);
             var method = !apiKey && provider.OAuth is not null ? "oauth" : "api_key";
             var option = options.FirstOrDefault(option => option.AuthType == method);
             if (option is null) return await Error($"{provider.Name} has no API key login. Omit --api-key to sign in.").ConfigureAwait(false);
+            if (!host.StdinIsTty || !host.StdoutIsTty) return await Error("auth login requires an interactive terminal.").ConfigureAwait(false);
             var loginHost = supplied ?? new ProviderLoginHost(store, runtime.CreateAuthHttp ?? (() => new HttpClient()),
                 url => PiSharp.Cli.Interactive.Mode.Utilities.BrowserOpener.OpenBrowser(url), runtime.Time)
             {

@@ -34,7 +34,7 @@ internal sealed partial class InteractiveMode
     private sealed class LoginCatalog(InteractiveMode mode) : ILoginProviderCatalog
     {
         public IReadOnlyList<LoginProviderInfo> GetProviders() => ProviderAuthCatalog.Entries().Select(provider => new LoginProviderInfo(provider.Id, provider.Name,
-            provider.OAuth is { } oauth ? new AuthMethodInfo(oauth.Name, true, oauth.IsSubscription, oauth.LoginLabel) : null,
+            provider.OAuth is { } oauth ? new AuthMethodInfo(oauth.Name, true, oauth.IsSubscription, oauth.LoginLabel, oauth.UnavailableReason) : null,
             new AuthMethodInfo(provider.ApiKeyName, provider.ApiKeyLogin != ApiKeyLoginKind.Secret || provider.EnvironmentVariables.Length > 0))).ToList();
 
         public ProviderAuthStatus GetProviderAuthStatus(string providerId)

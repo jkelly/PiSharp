@@ -17,7 +17,7 @@ internal sealed record OAuthFlowContext(HttpMessageInvoker Http, Func<string, st
     int AnthropicCallbackPort, Func<string, bool>? IsCopilotCatalogModel, GoogleAiUltraClient? GoogleAiUltraClient = null);
 
 internal sealed record ProviderOAuthDescriptor(string Name, bool IsSubscription, string? LoginLabel, Func<OAuthFlowContext, IProviderOAuth> Create,
-    string? SignedInLabel = null);
+    string? SignedInLabel = null, string? UnavailableReason = null);
 
 /// <summary>One provider's auth: the api-key method (name, environment variables, login prompts) and an optional OAuth method.</summary>
 internal sealed record ProviderAuthEntry(string Id, string Name, string ApiKeyName, ImmutableArray<string> EnvironmentVariables,
@@ -88,37 +88,9 @@ internal static class ProviderAuthCatalog
         Key("zai", "Z.AI", "Z.AI API key", "ZAI_API_KEY"),
         Key("zai-coding-cn", "Z.AI Coding CN", "Z.AI Coding CN API key", "ZAI_CODING_CN_API_KEY"),
         new("google-ai-ultra", "Google AI Ultra plan", "", [], ApiKeyLoginKind.Secret,
-            new("Google AI Ultra plan", true, "Sign in with Google (AI Ultra)", context =>
-            {
-                GoogleAiUltraClient? ResolveClient()
-                {
-                    if (context.GoogleAiUltraClient is { } explicitClient) return explicitClient;
-                    var id = context.Environment("PISHARP_GOOGLE_AI_ULTRA_CLIENT_ID") ?? context.Environment("PI_GOOGLE_AI_ULTRA_CLIENT_ID");
-                    var secret = context.Environment("PISHARP_GOOGLE_AI_ULTRA_CLIENT_SECRET") ?? context.Environment("PI_GOOGLE_AI_ULTRA_CLIENT_SECRET");
-                    return !string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(secret) ? new(id, secret) : null;
-                }
-                return new LazyClientGoogleAiUltraOAuth(context.Http, ResolveClient, context.Environment, context.Time);
-            }, "Google AI Ultra plan connected")),
+            new("Google AI Ultra plan", true, "Sign in with Google (AI Ultra — not approved by Google)",
+                _ => new GoogleAiUltraOAuth(), "Google AI Ultra plan connected", GoogleAiUltraOAuth.UnavailableReason)),
     ];
-
-    private sealed class LazyClientGoogleAiUltraOAuth(HttpMessageInvoker http, Func<GoogleAiUltraClient?> resolveClient,
-        Func<string, string?> environment, TimeProvider? time) : IProviderOAuth
-    {
-        public string Name => "Google AI Ultra plan";
-        public bool IsSubscription => true;
-        public string? LoginLabel => "Sign in with Google (AI Ultra)";
-        public string? SignedInLabel => "Google AI Ultra plan connected";
-        private GoogleAiUltraOAuth Require() => new(http, resolveClient()
-            ?? throw new InvalidOperationException("Google AI Ultra plan requires your own Google Desktop app OAuth client. Set PISHARP_GOOGLE_AI_ULTRA_CLIENT_ID and PISHARP_GOOGLE_AI_ULTRA_CLIENT_SECRET."),
-            environment, time);
-        public Task<OAuthCredentialSnapshot> LoginAsync(IProviderAuthInteraction interaction, ProviderLoginOptions? options, CancellationToken cancellationToken) =>
-            Require().LoginAsync(interaction, options, cancellationToken);
-        public Task<OAuthCredentialSnapshot> RefreshAsync(string provider, OAuthCredentialSnapshot current, CancellationToken cancellationToken) =>
-            Require().RefreshAsync(provider, current, cancellationToken);
-        public ProviderModelAuth ToAuth(OAuthCredentialSnapshot credential) =>
-            new(null, ImmutableDictionary.CreateRange(StringComparer.Ordinal,
-                [KeyValuePair.Create<string, string?>("Authorization", "Bearer " + credential.Access)]));
-    }
 
     /// <summary>The providers extensions registered with an <c>oauth</c> config in the current run (model-runtime.ts registerProvider:
     /// their OAuth method joins /login and the stored credentials' resolution).</summary>
@@ -152,6 +124,7 @@ internal static class ProviderAuthCatalog
         public string Name => Provider.Name;
         public string? LoginLabel => AuthType == "oauth" ? Provider.OAuth?.LoginLabel : null;
         public string? SignedInLabel => AuthType == "oauth" ? Provider.OAuth?.SignedInLabel : null;
+        public string? UnavailableReason => AuthType == "oauth" ? Provider.OAuth?.UnavailableReason : null;
     }
 
     public static IEnumerable<LoginOption> LoginOptions(string? authType = null)

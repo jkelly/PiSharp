@@ -13,6 +13,7 @@ internal static partial class Program
     [
         ("sync190.llama-env-fallback-and-model-kind-rank-label", Sync190LlamaEnvAndKinds),
         ("sync190.package-update-skips-autoload-delta-override", Sync190PackageAutoloadDeltaSkip),
+        ("sync190.google-ai-ultra-auth-blocked-not-approved", Sync190GoogleAiUltraAuthBlocked),
     ];
 
     private static async Task Sync190LlamaEnvAndKinds()
@@ -75,5 +76,13 @@ internal static partial class Program
         var targeted = await manager.UpdateAsync("npm:demo-tools");
         Equal(1, targeted.Packages.Length, "project autoload delta skipped during targeted update");
         Equal("user", targeted.Packages[0].Scope, "targeted update targets user package");
+    }
+
+    private static async Task Sync190GoogleAiUltraAuthBlocked()
+    {
+        using var sandbox = new Sandbox("sync190-ultra-blocked");
+        var run = await sandbox.Run("auth", "login", "google-ai-ultra");
+        Equal(1, run.Code, "auth login google-ai-ultra exits 1");
+        Check(run.Err.Contains("not approved by Google", StringComparison.Ordinal), "stderr explains not approved by Google: " + run.Err);
     }
 }

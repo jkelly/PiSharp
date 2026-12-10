@@ -131,5 +131,14 @@ internal static class Sync190Cases
             // Loaded first (my-preset), then sleeping (other/model:Q4), then unloaded sorted by rank (local.gguf [0], org/main:Q4 [2], org/draft:Q8 [3]).
             Equal("my-preset,other/model:Q4,local.gguf,org/main:Q4,org/draft:Q8", string.Join(",", ordered), "CompareEntries order");
         }));
+
+        yield return ("sync190.ui.google-ai-ultra-marked-not-approved-by-google", Sync(() =>
+        {
+            var blocked = new AuthSelectorProvider("google-ai-ultra", "Google AI Ultra plan", "oauth",
+                new AuthMethodInfo("Google AI Ultra plan", true, true, "Sign in with Google (AI Ultra — not approved by Google)", "not approved by Google"),
+                null, true);
+            var status = AuthSelectorFormatting.FormatAuthSelectorProviderStatus(blocked);
+            Check(status.Contains("not approved by Google", StringComparison.Ordinal), "status marks not approved by Google: " + status);
+        }));
     }
 }

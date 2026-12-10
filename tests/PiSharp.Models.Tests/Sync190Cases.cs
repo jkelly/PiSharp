@@ -21,33 +21,50 @@ internal static partial class Program
         var entry = ProviderAuthCatalog.Find("google-ai-ultra");
         Check(entry is not null && entry.OAuth is not null, "ProviderAuthCatalog registers google-ai-ultra");
         Equal("Google AI Ultra plan", entry!.OAuth!.Name, "oauth name");
-        Equal("Sign in with Google (AI Ultra)", entry.OAuth.LoginLabel, "login label");
+        Equal("Sign in with Google (AI Ultra — not approved by Google)", entry.OAuth.LoginLabel, "login label");
+        Equal("not approved by Google", entry.OAuth.UnavailableReason, "unavailable reason");
         Equal("Google AI Ultra plan connected", entry.OAuth.SignedInLabel, "signedIn label");
         Equal("https://www.googleapis.com/auth/generative-language.peruserquota", GoogleAiUltraOAuth.QuotaScope, "quota scope");
         Equal("openid email profile " + GoogleAiUltraOAuth.QuotaScope, GoogleAiUltraOAuth.Scopes, "scopes");
 
         var option = ProviderAuthCatalog.LoginOptions("oauth").Single(opt => opt.Provider.Id == "google-ai-ultra");
-        Equal("Google AI Ultra plan connected", option.SignedInLabel, "login option signedInLabel");
+        Equal("not approved by Google", option.UnavailableReason, "login option unavailable reason");
 
         using var http = new HttpClient();
-        var missingClient = entry.OAuth.Create(new(http, _ => null, null, null, 0, null));
-        Equal("Google AI Ultra plan connected", missingClient.SignedInLabel, "lazy wrapper signedInLabel");
-        var authHeaders = missingClient.ToAuth(new("access-123", "refresh-456", 0, ImmutableDictionary<string, string>.Empty));
-        Equal("Bearer access-123", authHeaders.Headers!["Authorization"], "bearer header");
-        var err = Throws<InvalidOperationException>(() => missingClient.RefreshAsync("google-ai-ultra", new("a", "r", 0, ImmutableDictionary<string, string>.Empty), CancellationToken.None).GetAwaiter().GetResult(),
-            "missing Google AI Ultra OAuth client");
-        Check(err.Message.Contains("PISHARP_GOOGLE_AI_ULTRA_CLIENT_ID", StringComparison.Ordinal) &&
-              err.Message.Contains("PISHARP_GOOGLE_AI_ULTRA_CLIENT_SECRET", StringComparison.Ordinal), "client env hint: " + err.Message);
+        // Blocked unconditionally even when env vars or an explicit client are supplied.
+        var fromCatalog = entry.OAuth.Create(new(http,
+            name => name.Contains("GOOGLE_AI_ULTRA", StringComparison.Ordinal) ? "supplied" : null,
+            null, null, 0, null, new("explicit-id", "explicit-secret")));
+        var cred = new OAuthCredentialSnapshot("access-123", "refresh-456", 0, ImmutableDictionary<string, string>.Empty);
 
-        var oauth = new GoogleAiUltraOAuth(http, new("client-id", "client-secret"));
-        Equal("Sign in with Google (AI Ultra)", oauth.LoginLabel, "oauth LoginLabel");
-        Equal("Google AI Ultra plan connected", oauth.SignedInLabel, "oauth SignedInLabel");
+        var refreshErr = Throws<InvalidOperationException>(() => fromCatalog.RefreshAsync("google-ai-ultra", cred, CancellationToken.None).GetAwaiter().GetResult(),
+            "blocked Google AI Ultra refresh");
+        Equal(GoogleAiUltraOAuth.NotApprovedByGoogleMessage, refreshErr.Message, "refresh blocked message");
+
+        var authErr = Throws<InvalidOperationException>(() => fromCatalog.ToAuth(cred), "blocked Google AI Ultra ToAuth");
+        Equal(GoogleAiUltraOAuth.NotApprovedByGoogleMessage, authErr.Message, "toAuth blocked message");
+
+        var loginErr = Throws<InvalidOperationException>(() => fromCatalog.LoginAsync(new NoOpInteraction(), null, CancellationToken.None).GetAwaiter().GetResult(),
+            "blocked Google AI Ultra login");
+        Equal(GoogleAiUltraOAuth.NotApprovedByGoogleMessage, loginErr.Message, "login blocked message");
+
+        var direct = new GoogleAiUltraOAuth(http, new("client-id", "client-secret"));
+        Equal("Sign in with Google (AI Ultra — not approved by Google)", direct.LoginLabel, "oauth LoginLabel");
+        Equal(GoogleAiUltraOAuth.NotApprovedByGoogleMessage,
+            Throws<InvalidOperationException>(() => direct.LoginAsync(new NoOpInteraction(), null, CancellationToken.None).GetAwaiter().GetResult(), "direct login").Message,
+            "direct login blocked");
 
         var registry = ModelRegistry.Create(new());
         Equal("Google AI Ultra plan", registry.GetProviderDisplayName("google-ai-ultra"), "display name");
         var resolved = ModelResolver.ResolveModelReference(new("google-ai-ultra/gemini-4-hydrogen", null, ThinkingSuffixMode.None, true), registry.GetAll(), _ => true);
         Equal(ModelReferenceStatus.Resolved, resolved.Status, "default model resolved");
         Equal("gemini-4-hydrogen", resolved.Model!.Id, "gemini-4-hydrogen id");
+    }
+
+    private sealed class NoOpInteraction : IProviderAuthInteraction
+    {
+        public Task<string> PromptAsync(AuthPrompt prompt, CancellationToken cancellationToken) => throw new InvalidOperationException("Should not prompt");
+        public void Notify(AuthEvent authEvent) => throw new InvalidOperationException("Should not notify");
     }
 
     private static async Task Sync190RankAndLabel()

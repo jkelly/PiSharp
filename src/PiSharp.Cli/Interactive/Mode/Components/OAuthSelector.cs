@@ -13,7 +13,7 @@ namespace PiSharp.Cli.Interactive.Mode.Components;
 /// The parts of a provider's ApiKeyAuth or OAuthAuth (pi-ai) the login UI reads: display name, whether it has an interactive
 /// <c>login</c>, OAuth <c>isSubscription</c> and OAuth <c>loginLabel</c>.
 /// </summary>
-internal sealed record AuthMethodInfo(string Name, bool HasLogin = true, bool? IsSubscription = null, string? LoginLabel = null);
+internal sealed record AuthMethodInfo(string Name, bool HasLogin = true, bool? IsSubscription = null, string? LoginLabel = null, string? UnavailableReason = null);
 
 /// <summary>Source AuthCheck (pi-ai): <c>Type</c> is "api_key" or "oauth".</summary>
 internal sealed record AuthCheck(string Type, string? Source = null);
@@ -50,6 +50,8 @@ internal static partial class AuthSelectorFormatting
     /// <summary>Themed suffix describing whether and how a login option is configured, for example " ✓ configured".</summary>
     public static string FormatAuthSelectorProviderStatus(AuthSelectorProvider provider)
     {
+        if (provider.Method?.UnavailableReason is { Length: > 0 } unavailable)
+            return theme.Fg("muted", " • ") + theme.Fg("error", unavailable);
         if (provider.Status is not { } status) return theme.Fg("muted", " • not configured");
         if (status.Type == "unresolved") return theme.Fg("muted", " • ") + theme.Fg("error", "stored key did not resolve");
         if (status.Type != provider.AuthType)

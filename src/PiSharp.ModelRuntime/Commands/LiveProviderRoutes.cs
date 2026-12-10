@@ -86,11 +86,12 @@ internal sealed class LiveProviderRoute
             return new(selection, runtime.CreateHttpHandler(), key) { CacheRetention = LiveSessionConnection.ResolveCacheRetention(
                 resolved.Environment?.GetValueOrDefault("PI_CACHE_RETENTION"), environment.Get("PI_CACHE_RETENTION")) };
         }
+        if (provider == "google-ai-ultra")
+            throw new LiveSessionException("GoogleAiUltraNotApproved", GoogleAiUltraOAuth.NotApprovedByGoogleMessage);
         if (resolved is null)
             throw new LiveSessionException("MissingLiveApiKey", provider switch
             {
                 "openai-codex" => "Run /login to sign in to OpenAI Codex before launching the live session.",
-                "google-ai-ultra" => "Run /login to sign in to Google AI Ultra plan before launching the live session.",
                 _ => $"Run /login, or set {string.Join(" or ", entry.EnvironmentVariables)}, before launching the live session."
             });
         // providers/github-copilot.ts filterModels: an OAuth credential's availableModelIds hide every other model.
@@ -149,11 +150,7 @@ internal sealed class LiveProviderRoute
                 }, maximum, plain, handler, runtime.ThinkingBudgets);
             }
             case "google-ai-ultra":
-                return NativeProviderFactory.CreateGoogleInteractionsRoute(model, definition.Raw, async token =>
-                {
-                    var auth = await CurrentAsync(token).ConfigureAwait(false);
-                    return new ProviderRequestAuth(auth.ApiKey, auth.BaseUrl ?? definition.BaseUrl, auth.Headers);
-                }, maximum, plain, handler, runtime.ThinkingBudgets);
+                throw new InvalidOperationException(GoogleAiUltraOAuth.NotApprovedByGoogleMessage);
             default:
                 return LiveSessionConnection.BindWithThinkingFallback(definition.Raw, metadata => NativeProviderFactory.CreateProviderRoute(model, metadata, new ProviderRouteOptions(async token =>
                 {
