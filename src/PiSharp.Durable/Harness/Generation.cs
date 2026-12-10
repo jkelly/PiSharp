@@ -294,8 +294,8 @@ internal static partial class GenerationPhases
         var input = new PromptInput { ConversationId = conversationId, Agent = agent, Env = env, Shown = shown, Read = runtime };
         var desired = await HarnessPrompt.RenderSectionsAsync(agent.Sections, input, shown,
             (error, section) => runtime.Report(error, ReportFrom.FromExtension(Agents.SectionExtension(agent, section.Key))), context).ConfigureAwait(false);
-        var entries = HarnessPrompt.PlanSystemEntries(view, desired, agent.Tools, runtime.Now());
-        var threshold = compacted is null ? ThresholdCompaction(view, entries, resolved.ContextWindow, Compaction.PolicyFor(settings, model, agent.Compaction)) : null;
+        var entry = HarnessPrompt.PlanSystemEntry(view, desired, agent.Tools, runtime.Now());
+        var threshold = compacted is null ? ThresholdCompaction(view, entry, resolved.ContextWindow, Compaction.PolicyFor(settings, model, agent.Compaction)) : null;
         if (threshold == "blocking")
         {
             // Compact first and prepare again; the transcript is unchanged until the compaction appends.
@@ -310,7 +310,7 @@ internal static partial class GenerationPhases
         {
             // The context ends in a message the model answers, so the conversation has an entry.
             var tail = (await tx.LatestEntryIdAsync(conversationId).ConfigureAwait(false))!.Value;
-            foreach (var entry in entries) tail = (await tx.AppendEntryAsync(Entries.SystemEntry, conversationId, entry).ConfigureAwait(false)).Id;
+            if (entry is not null) tail = (await tx.AppendEntryAsync(Entries.SystemEntry, conversationId, entry).ConfigureAwait(false)).Id;
             // Checked in this commit, so a compaction admitted during preparation counts.
             if (threshold == "background" && !(await tx.DocAsync(Live.LiveDoc, conversationId).ConfigureAwait(false)).ContainsKey("compactions"))
                 await Compaction.CreateCompactionAsync(tx, conversationId, "threshold").ConfigureAwait(false);
@@ -677,10 +677,10 @@ internal static partial class GenerationPhases
     /// above <c>contextWindow - reserveTokens</c>, <c>background</c> above the background threshold, and only when range selection finds a
     /// cut. The caller starts a background one only while no compaction is listed.
     /// </summary>
-    private static string? ThresholdCompaction(ContextView view, IReadOnlyList<TypedEntryDraft> planned, double contextWindow, CompactionPolicy policy)
+    private static string? ThresholdCompaction(ContextView view, TypedEntryDraft? planned, double contextWindow, CompactionPolicy policy)
     {
         if (!policy.Enabled || contextWindow <= 0) return null;
-        var tokens = Compaction.EstimateContext(view, planned.SelectMany(entry => (IEnumerable<JsonValue>?)entry.Model ?? []));
+        var tokens = Compaction.EstimateContext(view, (IEnumerable<JsonValue>?)planned?.Model ?? []);
         var blocking = contextWindow - policy.ReserveTokens;
         var background = blocking - policy.BackgroundTokens;
         var over = tokens > blocking ? "blocking" : policy.BackgroundTokens > 0 && tokens > background ? "background" : null;
@@ -699,7 +699,8 @@ internal static partial class GenerationPhases
         var compacted = OptionalTask(checkpoint, "compacted");
         var policy = runtime.Settings.Retry;
         var retry = policy.Enabled && attempt <= policy.MaxRetries;
-        var until = retry ? runtime.Now() + PiAiRetry.RetryDelayMs(policy.BaseDelayMs, policy.MaxAgentDelayMs, attempt) : 0;
+        var from = runtime.Now();
+        var until = retry ? from + PiAiRetry.RetryDelayMs(policy.BaseDelayMs, policy.MaxAgentDelayMs, attempt) : 0;
         var polled = Str(checkpoint, "phase") == "poll" ? checkpoint : null;
         var text = polled is null
             ? $"The host stopped while the model was answering, on attempt {attempt}"
@@ -715,6 +716,7 @@ internal static partial class GenerationPhases
             if (failure is null)
             {
                 var retryState = JsonValue.Object([
+                    KeyValuePair.Create("from", (JsonValue)from),
                     KeyValuePair.Create("at", (JsonValue)until),
                     KeyValuePair.Create("error", (JsonValue)text),
                 ]);

@@ -1,4 +1,4 @@
-// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/ai/src/api/google-vertex.lazy.ts.
+// Pi 1a6ac0bd5f435e21e35f1f9314ac24765664820d (MIT): packages/ai/src/api/google-vertex.lazy.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 import { lazyApi } from "./lazy.mjs";
 export const googleVertexApi = ()=>lazyApi(()=>import("../../ai-host/api.mjs"));

@@ -4,18 +4,29 @@ using System.Text;
 namespace PiSharp.Cli.Interactive.Mode;
 
 /// <summary>Source ModelSearchItem.</summary>
-internal sealed record ModelSearchItem(string Id, string Provider, string? Name = null);
+internal sealed record ModelSearchItem(string Id, string Provider, string? Name = null, string? Label = null, double? Rank = null);
 
 /// <summary>The text the model pickers fuzzy-match against.</summary>
 internal static class ModelSearch
 {
+    private const double RankSearchPenalty = 5;
+
+    private static string SearchSuffix(ModelSearchItem item)
+    {
+        var name = string.IsNullOrEmpty(item.Name) ? "" : $" {item.Name}";
+        var label = string.IsNullOrEmpty(item.Label) ? "" : $" {item.Label}";
+        return $"{name}{label}";
+    }
+
     /// <summary>Source getModelSearchText.</summary>
     public static string GetModelSearchText(ModelSearchItem item)
     {
         var (id, provider) = (item.Id, item.Provider);
-        var name = string.IsNullOrEmpty(item.Name) ? "" : $" {item.Name}";
-        return $"{id} {provider} {provider}/{id} {provider} {id}{name}";
+        return $"{id} {provider} {provider}/{id} {provider} {id}{SearchSuffix(item)}";
     }
+
+    /// <summary>Source getModelSearchPenalty: fuzzy-search score penalty for a model's <c>rank</c>.</summary>
+    public static double GetModelSearchPenalty(double? rank) => (rank ?? 0) * RankSearchPenalty;
 
     /// <summary>Source splitModelLabel: the lower-cased words of runs of letters and numbers (<c>/[^\p{L}\p{N}]+/u</c>, by code point).</summary>
     private static List<string> SplitModelLabel(string value)
@@ -52,7 +63,6 @@ internal static class ModelSearch
     public static string GetModelSelectorSearchText(ModelSearchItem item)
     {
         var (id, provider) = (item.Id, item.Provider);
-        var name = string.IsNullOrEmpty(item.Name) ? "" : $" {item.Name}";
-        return $"{provider} {provider}/{id} {provider} {id}{name}";
+        return $"{provider} {provider}/{id} {provider} {id}{SearchSuffix(item)}";
     }
 }

@@ -21,13 +21,14 @@ namespace PiSharp.Cli.Commands;
 internal sealed class LiveProviderRoute
 {
     internal static bool Handles(string provider) =>
-        provider is "amazon-bedrock" or "openai-codex" or "github-copilot" or "cloudflare-workers-ai" or "cloudflare-ai-gateway" or "google-vertex";
+        provider is "amazon-bedrock" or "openai-codex" or "github-copilot" or "cloudflare-workers-ai" or "cloudflare-ai-gateway" or "google-vertex" or "google-ai-ultra";
 
     /// <summary>The APIs each routed provider serves (providers/*.ts api maps).</summary>
     internal static bool SupportsApi(string provider, string api) => provider switch
     {
         "amazon-bedrock" => api == "bedrock-converse-stream",
         "google-vertex" => api == "google-vertex",
+        "google-ai-ultra" => api == "google-interactions",
         "openai-codex" => api == "openai-codex-responses",
         "github-copilot" or "cloudflare-ai-gateway" => api is "anthropic-messages" or "openai-completions" or "openai-responses",
         "cloudflare-workers-ai" => api == "openai-completions",
@@ -86,9 +87,12 @@ internal sealed class LiveProviderRoute
                 resolved.Environment?.GetValueOrDefault("PI_CACHE_RETENTION"), environment.Get("PI_CACHE_RETENTION")) };
         }
         if (resolved is null)
-            throw new LiveSessionException("MissingLiveApiKey", provider == "openai-codex"
-                ? "Run /login to sign in to OpenAI Codex before launching the live session."
-                : $"Run /login, or set {string.Join(" or ", entry.EnvironmentVariables)}, before launching the live session.");
+            throw new LiveSessionException("MissingLiveApiKey", provider switch
+            {
+                "openai-codex" => "Run /login to sign in to OpenAI Codex before launching the live session.",
+                "google-ai-ultra" => "Run /login to sign in to Google AI Ultra plan before launching the live session.",
+                _ => $"Run /login, or set {string.Join(" or ", entry.EnvironmentVariables)}, before launching the live session."
+            });
         // providers/github-copilot.ts filterModels: an OAuth credential's availableModelIds hide every other model.
         if (provider == "github-copilot" && GitHubCopilotOAuth.AvailableModels(authentication.LastCredential) is { } available && !available.Contains(selection.Model.Id))
             throw new LiveSessionException("UnknownLiveModel", "The selected GitHub Copilot model is not available to this account.");
@@ -144,6 +148,12 @@ internal sealed class LiveProviderRoute
                     return new(PiSharp.AI.Protocols.GoogleVertex.GoogleVertexEndpoints.Adc(model.Id, project, location, definition.BaseUrl), access, false, project, location);
                 }, maximum, plain, handler, runtime.ThinkingBudgets);
             }
+            case "google-ai-ultra":
+                return NativeProviderFactory.CreateGoogleInteractionsRoute(model, definition.Raw, async token =>
+                {
+                    var auth = await CurrentAsync(token).ConfigureAwait(false);
+                    return new ProviderRequestAuth(auth.ApiKey, auth.BaseUrl ?? definition.BaseUrl, auth.Headers);
+                }, maximum, plain, handler, runtime.ThinkingBudgets);
             default:
                 return LiveSessionConnection.BindWithThinkingFallback(definition.Raw, metadata => NativeProviderFactory.CreateProviderRoute(model, metadata, new ProviderRouteOptions(async token =>
                 {

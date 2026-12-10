@@ -188,7 +188,7 @@ public sealed class TableEditor
         if (indexes.ContainsKey(name)) throw new ArgumentException($"{indexWhat} exists");
         // Checked against the columns at this edit: the migration creates the index here, whatever later edits do.
         var byName = StoreInternal.DescribeColumns(schemas, what).ToDictionary(column => column.Name, StringComparer.Ordinal);
-        var checkedColumns = StoreInternal.OrderColumns(byName, columns, indexWhat);
+        var checkedColumns = StoreInternal.IndexColumns(byName, columns, indexWhat);
         indexes[name] = checkedColumns;
         afterStep.Add(new TableEdit.Index(name, checkedColumns));
         return this;

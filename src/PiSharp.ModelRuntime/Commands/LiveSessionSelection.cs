@@ -138,7 +138,7 @@ internal sealed class LiveSessionSelection
         "azure" => api is "azure-openai-responses" or "openai-completions",
         // IMPL-A1: per-request auth routes (Bedrock SigV4, Codex OAuth, Copilot tokens, Cloudflare ids).
         _ when LiveProviderRoute.Handles(provider) => LiveProviderRoute.SupportsApi(provider, api),
-        _ => api is "openai-completions" or "openai-responses" or "azure-openai-responses" or "anthropic-messages" or "google-generative-ai" or "pi-messages" or "mistral-conversations"
+        _ => api is "openai-completions" or "openai-responses" or "azure-openai-responses" or "anthropic-messages" or "google-generative-ai" or "google-interactions" or "pi-messages" or "mistral-conversations"
     };
     internal FrozenCatalogModel Definition { get; }
     internal ModelDescriptor Model { get; }
@@ -826,6 +826,9 @@ internal sealed class LiveSessionConnection(LiveSessionSelection selection, Http
             case "google-generative-ai":
                 return NativeProviderFactory.CreateCatalogGoogle(model, credential, definition.Raw,
                     new PiSharp.AI.Protocols.GoogleGenerativeAI.GoogleGenerativeAIOptions(definition.Raw) { MaxTokens = maximum, Headers = headers, ThinkingBudgets = ThinkingBudgets }, handler);
+            case "google-interactions":
+                return NativeProviderFactory.CreateGoogleInteractionsRoute(model, definition.Raw, _ => ValueTask.FromResult(new ProviderRequestAuth(credential, definition.BaseUrl)),
+                    maximum, plain, handler, ThinkingBudgets);
             case "pi-messages":
                 return NativeProviderFactory.CreateCatalogPiMessages(model, credential, definition.Raw,
                     new PiSharp.AI.Protocols.PiMessages.PiMessagesOptions(definition.Raw)

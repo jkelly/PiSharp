@@ -264,11 +264,14 @@ internal sealed partial class PiPackageManager
         var identity = source is null ? null : GetPackageIdentity(source);
         var matched = false;
         var updateSources = new List<(string Source, string Scope)>();
+        var userSources = Packages("user").Select(package => (package, "user")).ToList();
         foreach (var (scope, packages) in new[] { ("user", Packages("user")), ("project", Packages("project")) })
             foreach (var package in packages)
             {
                 if (identity is not null && GetPackageIdentity(package.Source, scope) != identity) continue;
                 matched = true;
+                // A filtering delta over a user package loads from the user install, which is updated above.
+                if (scope == "project" && FindAutoloadDeltaBase(package, "project", userSources) is not null) continue;
                 updateSources.Add((package.Source, scope));
             }
         if (source is not null && !matched)
@@ -402,7 +405,9 @@ internal sealed partial class PiPackageManager
         var all = new List<(PiPackageEntry Package, string Scope)>();
         all.AddRange(Packages("project").Select(package => (package, "project")));
         all.AddRange(Packages("user").Select(package => (package, "user")));
-        var checks = DedupePackages(all).Where(entry => entry.Scope != "temporary").Select(entry => (Func<Task<PiPackageUpdate?>>)(async () =>
+        var deduped = DedupePackages(all);
+        var checks = deduped.Where(entry => entry.Scope != "temporary" && FindAutoloadDeltaBase(entry.Package, entry.Scope, deduped) is null)
+            .Select(entry => (Func<Task<PiPackageUpdate?>>)(async () =>
         {
             var source = entry.Package.Source;
             switch (PiPackageSource.Parse(source))

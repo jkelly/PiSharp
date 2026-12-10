@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "package": "@earendil-works/pi-ai",
+  "version": "1.9.0",
+  "sourceCommit": "1a6ac0bd5f435e21e35f1f9314ac24765664820d",
+  "tarball": {
+    "url": "https://registry.npmjs.org/@earendil-works/pi-ai/-/pi-ai-1.9.0.tgz",
+    "integrity": "sha512-9KCbKoXv6a79bButLXfH0qShNkpVo1H4HSJYt2vd1jTvi8UZUb9TpCozy9kydn+JbAKW2e6QJ5LCF0veyPzdqQ==",
+    "sha256": "dc9c4beb852d9b97cc99a53c9950d6f7d353e30cb2bc55de8690180af66b0b5c"
+  },
+  "manifestSha256": "d7373bd1377cd54f083baf5e12243be27b24483b57451eb0225c1aa2b8664f08",
+  "providerCount": 44,
+  "generatedAt": "2026-12-09T20:50:41.618Z",
+  "entries": {
+    "chat": 1703,
+    "image": 86,
+    "classifier": 104
+  },
+  "previousRelease": {
+    "version": "1.8.0",
+    "providersAdded": 1,
+    "providersRemoved": 0,
+    "entriesAdded": 70,
+    "entriesRemoved": 22,
+    "entriesChanged": 89
+  },
+  "verification": "The package passed npm SHA-512 integrity verification. All embedded provider shard digests match the archived manifest."
+}

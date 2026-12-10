@@ -15,7 +15,7 @@ internal static partial class Program
             var current = ModelRegistry.Create(new() { MaintainedCatalogPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".absent") });
             var expected = CurrentModelCatalog.Providers.SelectMany(p => CurrentModelCatalog.Get(p)!.Models)
                 .Where(m => m.Type == CatalogModelType.Chat).ToArray();
-            Equal(1666, expected.Length, "released current chat count (Pi 1.8.0)");
+            Equal(1703, expected.Length, "released current chat count (Pi 1.9.0)");
             Equal(expected.Length, current.GetAll().Count, "no removed historical entries leak into current catalog");
             foreach (var row in expected)
             {
@@ -27,7 +27,7 @@ internal static partial class Program
         {
             var registry = ModelRegistry.Create(new());
             using var client = new HttpClient();
-            foreach (var id in new[] { "claude-sonnet-5", "claude-sonnet-4-5", "claude-opus-5-5", "claude-haiku-5-5" })
+            foreach (var id in new[] { "claude-sonnet-5", "claude-opus-4-5", "claude-opus-5-5", "claude-haiku-5-5" })
             {
                 var model = registry.GetAll().Single(m => m.Provider == "opencode" && m.Id == id);
                 var descriptor = new ModelDescriptor(model.Id, model.Api, model.Provider);
@@ -35,7 +35,7 @@ internal static partial class Program
                     new(MaximumTokens: 128, Temperature: 0.7m), id.Contains("5-5") ? "high" : null);
                 var factory = new AnthropicMessagesSimpleRequestFactory(client, new Uri(model.BaseUrl), descriptor, options);
                 var payload = factory.Prepare(Request(descriptor), "fixture-key").Payload.Value;
-                Equal(id == "claude-sonnet-4-5", payload.TryGetProperty("temperature", out _), id + " temperature eligibility");
+                Equal(id == "claude-opus-4-5", payload.TryGetProperty("temperature", out _), id + " temperature eligibility");
                 if (id.Contains("5-5"))
                 {
                     Equal("drop_block", payload.GetProperty("thinking").GetProperty("block_binding").GetProperty("prefix_mismatch_behavior").GetString(), id + " thinking binding");
@@ -46,7 +46,7 @@ internal static partial class Program
         yield return ("catalog-c19.direct-catalog-temperature", async () =>
         {
             var registry = ModelRegistry.Create(new());
-            foreach (var (provider, id) in new[] { ("anthropic", "claude-sonnet-5"), ("opencode", "claude-sonnet-5"), ("opencode", "claude-sonnet-4-5") })
+            foreach (var (provider, id) in new[] { ("anthropic", "claude-sonnet-5"), ("opencode", "claude-sonnet-5"), ("opencode", "claude-opus-4-5") })
             {
                 var model = registry.GetAll().Single(m => m.Provider == provider && m.Id == id);
                 var descriptor = new ModelDescriptor(id, model.Api, provider);
@@ -60,7 +60,7 @@ internal static partial class Program
                 var seen = endpoint.Snapshot();
                 Equal(1, seen.Length, "direct factory sends once");
                 var payload = JsonNode.Parse(seen[0].Body!)!.AsObject();
-                Equal(id == "claude-sonnet-4-5", payload.ContainsKey("temperature"), provider + "/" + id + " direct temperature eligibility");
+                Equal(id == "claude-opus-4-5", payload.ContainsKey("temperature"), provider + "/" + id + " direct temperature eligibility");
             }
         });
     }

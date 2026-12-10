@@ -76,7 +76,7 @@ internal static partial class PiAuthCommand
                 GetDeviceId = () => DeviceIdentity.GetOrCreate(Path.GetDirectoryName(authPath)!), IsCopilotCatalogModel = CopilotCatalog.Contains
             };
             await loginHost.LoginAsync(option, new ShellLoginInteraction(host, loginHost, method == "oauth", browser), token).ConfigureAwait(false);
-            await PiCommand.Line(host.Stdout, (method == "oauth" ? $"Logged in to {provider.Name}." : $"Saved API key for {provider.Name}.") + $" Credentials saved to {authPath}").ConfigureAwait(false);
+            await PiCommand.Line(host.Stdout, (method == "oauth" ? (option.SignedInLabel ?? $"Logged in to {provider.Name}") + "." : $"Saved API key for {provider.Name}.") + $" Credentials saved to {authPath}").ConfigureAwait(false);
             await RefreshLoginCatalogAsync(provider.Id, provider.Name, host.Stdout, async refreshToken =>
             {
                 var registry = await (runtime with { Credentials = () => store }).CreateModelRegistryAsync(refreshToken).ConfigureAwait(false);

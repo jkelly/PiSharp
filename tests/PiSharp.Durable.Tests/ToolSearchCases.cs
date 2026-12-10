@@ -298,8 +298,9 @@ internal static partial class ToolSearchTests
                 "messages, assistant messages and plans. Continue with afterPosition until hasMore is false.", tool => tool with { Deferred = true });
             AddTool(chat.Registry, threadRead);
             chat.Registry.Install(ToolSearch.CreateExtension());
+            using var threadDoc = JsonDocument.Parse(threadRead.Parameters.ToJson());
             Equal("Read durable state and a paginated timeline from any thread. The default view returns user messages, assistant messages and plans. " +
-                "Continue with afterPosition until hasMore is false. number Issue number", ToolSearch.SearchText(threadRead), "search text");
+                "Continue with afterPosition until hasMore is false. number Issue number", MainToolSearch.CreateDocument(threadRead.Name, threadRead.Description, threadDoc.RootElement).Text, "search text");
             chat.Faux.SetResponses(Call("tool_search", Obj(("query", "thread_read"), ("limit", 1))), Done);
             var (harness, root) = await OpenChat(new MemoryStorage(), chat);
             await (await root.SubmitAsync(SubmissionDraft.Input("go"), Context)).WaitAsync(Context);
@@ -381,7 +382,8 @@ internal static partial class ToolSearchTests
                 });
                 using var document = JsonDocument.Parse(parameters.ToJson());
                 var main = MainToolSearch.CreateDocument(name, description, document.RootElement);
-                Equal(main.Text, ToolSearch.SearchText(tool), $"trial {trial}: search text of {parameters.ToJson()}");
+                using var durDoc = JsonDocument.Parse(tool.Parameters.ToJson());
+                Equal(main.Text, MainToolSearch.CreateDocument(tool.Name, tool.Description, durDoc.RootElement).Text, $"trial {trial}: search text of {parameters.ToJson()}");
             }
         });
     }

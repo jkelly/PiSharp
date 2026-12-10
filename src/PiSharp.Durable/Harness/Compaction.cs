@@ -260,7 +260,8 @@ internal static class Compaction
         var policy = runtime.Settings.Retry;
         var retry = Str(message, "stopReason") == "error" && (answer.IsRetryableTransportFailure || PiAiRetry.IsRetryableAssistantError(message)) && policy.Enabled &&
             request.Attempt <= policy.MaxRetries;
-        var until = retry ? runtime.Now() + PiAiRetry.RetryDelayMs(policy.BaseDelayMs, policy.MaxAgentDelayMs, request.Attempt) : 0;
+        var from = runtime.Now();
+        var until = retry ? from + PiAiRetry.RetryDelayMs(policy.BaseDelayMs, policy.MaxAgentDelayMs, request.Attempt) : 0;
         await runtime.CommitAsync(async (tx, current) =>
         {
             await UsageLedger.RecordUsageAsync(tx, runtime.ConversationId, "models", $"{Text(message, "provider")}/{Text(message, "model")}",
@@ -271,6 +272,7 @@ internal static class Compaction
             {
                 if (Live.CompactionStatus(live, runtime.TaskId) is { } status)
                     status.Set("retry", JsonValue.Object([
+                        KeyValuePair.Create("from", (JsonValue)from),
                         KeyValuePair.Create("at", (JsonValue)until),
                         KeyValuePair.Create("error", (JsonValue)(Str(message, "errorMessage") ?? "")),
                     ]));

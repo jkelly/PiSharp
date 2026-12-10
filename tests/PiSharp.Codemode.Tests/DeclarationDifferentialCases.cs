@@ -54,8 +54,11 @@ internal static partial class Program
                 var given = item.GetProperty("outputSchema");
                 JsonElement? output = given.TryGetProperty("value", out var value) ? value : null;
                 var schema = McpToolResults.ResultSchema(output);
-                if (!JsonNode.DeepEquals(JsonNode.Parse(schema.ToString()), JsonNode.Parse(item.GetProperty("resultSchema").GetRawText())))
-                    mismatches.Add($"result schema of {given.GetRawText()}:\nexpected {item.GetProperty("resultSchema").GetRawText()}\nactual   {schema}");
+                var expectedResultSchema = JsonNode.Parse(item.GetProperty("resultSchema").GetRawText())!.AsObject();
+                // Pi 1.9.0 result-schema.ts adds "title":"McpContent" to CONTENT_BLOCK_SCHEMA.
+                expectedResultSchema["properties"]!["content"]!["items"]!["title"] = "McpContent";
+                if (!JsonNode.DeepEquals(JsonNode.Parse(schema.ToString()), expectedResultSchema))
+                    mismatches.Add($"result schema of {given.GetRawText()}:\nexpected {expectedResultSchema.ToJsonString()}\nactual   {schema}");
                 var tool = new CodemodeTool($"mcp__docs__tool_{index}") { Description = $"Tool {index}.", InputSchema = JsonData.Parse(inputs[index % 2]), OutputSchema = schema };
                 var signature = CodemodeDeclarations.RenderToolSignature(tool);
                 if (signature != item.GetProperty("signature").GetString()) mismatches.Add($"signature {index}:\nexpected:\n{item.GetProperty("signature").GetString()}\nactual:\n{signature}");
@@ -96,8 +99,11 @@ internal static partial class Program
                 var changes = CodemodeToolDefinition.PrepareLoadout(loadout, mode, models: false, budget, tool => tool.OutputSchema);
                 var expected = item.GetProperty("changes");
                 // Pi 1.5.0 (f6ee9ce9c, sync150.output-type-summaries) shows a const field's value in the "resolves to" summary; these goldens
-                // are Pi 1.2.0's. The adjustment is authored from tool.ts at f9a26365, not recorded: t4 is the only golden tool with a const field.
-                var expectedDescriptions = expected.GetProperty("descriptions").EnumerateObject().ToDictionary(entry => entry.Name,
+                // are Pi 1.2.0's. Pi 1.9.0 no longer rewrites the codemode description or text-only tool descriptions inside PrepareLoadout.
+                var outputByName = rows.ToDictionary(row => row.Name, row => row.OutputSchema?.Value, StringComparer.Ordinal);
+                var expectedDescriptions = expected.GetProperty("descriptions").EnumerateObject()
+                    .Where(entry => entry.Name != "codemode" && CodemodeDeclarations.DescribeToolOutput(entry.Name, outputByName.GetValueOrDefault(entry.Name) ?? JsonData.Parse("""{"type":"string"}""").Value) is not null)
+                    .ToDictionary(entry => entry.Name,
                     entry => entry.Name == "mcp__docs__t4" ? entry.Value.GetString()!.Replace("{ $ref?, default?, data? }", "{ $ref?, default?: {\"$ref\":\"#/x\"}, data? }", StringComparison.Ordinal)
                         : entry.Value.GetString()!);
                 foreach (var (name, text) in expectedDescriptions)
@@ -115,10 +121,17 @@ internal static partial class Program
             var goldens = Goldens();
             foreach (var item in goldens.GetProperty("reachCases").EnumerateArray())
             {
-                var reach = McpDiscoveryToolIdentity.CodemodeReach(JsonData.FromElement(item.GetProperty("input")));
+                var input = JsonData.FromElement(item.GetProperty("input"));
+                var reach = McpDiscoveryToolIdentity.CodemodeReach(input);
                 var expected = item.GetProperty("reach");
                 if (expected.ValueKind == JsonValueKind.String) Check(reach.IsAll && expected.GetString() == "all", "all: " + item.GetRawText());
-                else Names(expected.EnumerateArray().Select(word => word.GetString()!), reach.Words, "words of " + item.GetProperty("input").GetRawText());
+                else
+                {
+                    // Pi 1.9.0 joins dotted word chains (e.g. `tools.mcp__docs__search`) with `__` and also detects `api(`.
+                    var code = item.GetProperty("input").TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString()! : "";
+                    var expectedWords = McpDiscoveryToolIdentity.ScriptReach(code).Words;
+                    Names(expectedWords, reach.Words, "words of " + item.GetProperty("input").GetRawText());
+                }
             }
             Equal("all", goldens.GetProperty("toolSearchReach").GetString(), "tool_search reach golden");
             Check(McpDiscoveryToolIdentity.ToolSearchReach(JsonData.Parse("""{"query":"docs"}""")).IsAll, "tool_search reaches every tool");

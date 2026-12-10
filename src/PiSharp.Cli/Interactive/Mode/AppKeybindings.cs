@@ -114,15 +114,18 @@ internal static class AppKeybindings
         return (ordered, migrated);
     }
 
-    public static Dictionary<string, IReadOnlyList<string>?> LoadFromFile(string path)
+    public static Dictionary<string, IReadOnlyList<string>?> LoadFromFile(string path) => LoadFromFileWithError(path).Bindings;
+
+    public static (Dictionary<string, IReadOnlyList<string>?> Bindings, string? Error) LoadFromFileWithError(string path)
     {
         var result = new Dictionary<string, IReadOnlyList<string>?>(StringComparer.Ordinal);
+        if (!File.Exists(path)) return (result, null);
         try
         {
-            if (!File.Exists(path)) return result;
             var text = File.ReadAllText(path);
             if (text.StartsWith('﻿')) text = text[1..];
-            if (JsonNode.Parse(text) is not JsonObject raw) return result;
+            if (JsonNode.Parse(text) is not JsonObject raw)
+                return (result, $"Invalid keybindings file {path}: expected a JSON object");
             foreach (var (key, value) in MigrateKeybindingsConfig(raw).Config)
             {
                 // Pi 1.2.0 toKeybindingsConfig: $schema is not an action, and a value must be a valid key id (or an array of them).
@@ -131,25 +134,38 @@ internal static class AppKeybindings
                 else if (value is JsonArray array && array.All(entry => entry is JsonValue v && v.TryGetValue<string>(out _)))
                     result[key] = array.Select(entry => entry!.GetValue<string>()).ToList();
             }
+            return (result, null);
         }
-        catch { }
-        return result;
+        catch (Exception error)
+        {
+            return (result, $"Invalid keybindings file {path}: {error.Message}");
+        }
     }
 
     /// <summary>KeybindingsManager.create: the app definitions with the user's keybindings.json.</summary>
     public static AppKeybindingsManager Create(string agentDir)
     {
         var path = Path.Join(agentDir, "keybindings.json");
-        return new AppKeybindingsManager(new TuiKeybindingsManager(Definitions(), LoadFromFile(path)), path);
+        var (bindings, error) = LoadFromFileWithError(path);
+        return new AppKeybindingsManager(new TuiKeybindingsManager(Definitions(), bindings), path, error);
     }
 }
 
 /// <summary>The app keybindings manager: the TUI manager plus the config path for reload.</summary>
-internal sealed class AppKeybindingsManager(TuiKeybindingsManager manager, string? configPath)
+internal sealed class AppKeybindingsManager(TuiKeybindingsManager manager, string? configPath, string? loadError = null)
 {
+    private string? loadError = loadError;
     public TuiKeybindingsManager Manager { get; } = manager;
     public string? ConfigPath { get; } = configPath;
-    public void Reload() { if (ConfigPath is not null) Manager.SetUserBindings(AppKeybindings.LoadFromFile(ConfigPath)); }
+    public void Reload()
+    {
+        if (ConfigPath is null) return;
+        var (bindings, error) = AppKeybindings.LoadFromFileWithError(ConfigPath);
+        loadError = error;
+        Manager.SetUserBindings(bindings);
+    }
+    /// <summary>Warning for a keybindings file that could not be used, or null when it loaded or does not exist.</summary>
+    public string? GetLoadError() => loadError;
     public IReadOnlyDictionary<string, IReadOnlyList<string>> GetEffectiveConfig() => Manager.GetResolvedBindings();
     public bool Matches(string data, string id) => Manager.Matches(data, id);
     public IReadOnlyList<string> GetKeys(string id) => Manager.GetKeys(id);

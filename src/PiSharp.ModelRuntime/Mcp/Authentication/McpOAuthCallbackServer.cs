@@ -133,6 +133,9 @@ public sealed class McpOAuthCallbackServer : IAsyncDisposable
 
     private (int Status, bool Ok, string? Message, string? Details) Handle(string target)
     {
+        // Any local process can send a request target URI parsing refuses; return 400 Bad request.
+        if (string.IsNullOrEmpty(target) || !Uri.TryCreate(new Uri(RedirectUrl), target, out _))
+            return (400, false, "Bad request", null);
         var question = target.IndexOf('?');
         var pathname = question < 0 ? target : target[..question];
         var query = question < 0 ? "" : target[(question + 1)..];

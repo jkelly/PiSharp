@@ -491,6 +491,7 @@ internal sealed partial class InteractiveMode
             themeController.ApplyFromSettings();
             SetupAutocompleteProvider();
             ShowLoadedResources(force: false, showDiagnosticsWhenQuiet: true);
+            if (keybindings.GetLoadError() is { } keybindingsError) ShowWarning(keybindingsError);
             ShowStatus("Reloaded keybindings, extensions, skills, prompts, themes, and context files");
             DismissReloadBox(editor);
             dismissed = true;

@@ -46,10 +46,10 @@ internal static partial class Program
                 return [...new Set(await Promise.all(names.map(async (name) => (await describeNamespace(name))?.name)))];
                 """, host));
             Equal("[\"mcp__slow_docs\"]", names, "every form of the name and alias");
-            // Without an alias, the part after `__` no longer names the namespace.
-            Equal("undefined", ResultText(await Execute("return String(await describeNamespace(\"other_docs\"));", host)), "no suffix match");
+            // In Pi 1.9.0 looseName(), `mcp__other_docs` and `other_docs` map to the same namespace; describeNamespace stays strict.
+            Equal("undefined", ResultText(await Execute("return String(await describeNamespace(\"other_docs\"));", host)), "no suffix match on describeNamespace");
             Equal("[\"mcp__other_docs__fetch\"]", ResultText(await Execute("return (await searchTools(\"fetch docs\", { namespace: \"mcp__other-docs\" })).map((t) => t.name);", host)), "name as identifier");
-            Equal("[]", ResultText(await Execute("return (await searchTools(\"fetch docs\", { namespace: \"other_docs\" })).map((t) => t.name);", host)), "searchTools has no suffix match");
+            Equal("[\"mcp__other_docs__fetch\"]", ResultText(await Execute("return (await searchTools(\"fetch docs\", { namespace: \"other_docs\" })).map((t) => t.name);", host)), "looseName skips mcp__ prefix");
             Equal("[\"mcp__slow_docs__search\"]", ResultText(await Execute("return (await searchTools(\"search\", { namespace: \"slow_docs\" })).map((t) => t.name);", host)), "searchTools alias");
         }),
         // agent-session-codemode.test.ts #10631: a misplaced options line fails before the script runs.
@@ -144,7 +144,7 @@ internal static partial class Program
         Case("sync120.description-says-object-results-resolve-on-failure", () =>
         {
             var description = CodemodeToolDefinition.CreateDescription([]);
-            Contains(description, "and rejects with an Error on failure. A tool whose declaration returns an object resolves on failure too when it returned that object; check its fields. Calls still running when the script ends are cancelled.");
+            Contains(description, "Calls resolve to JSON values, or text for tools without an output type, and reject on failure, unless a tool with an output type resolves with a value reporting it (check its fields).");
             Check(!description.Contains("Shared MCP Types", StringComparison.Ordinal), "no shared MCP types");
         }),
         // mcp-extension.test.ts "declares the CallToolResult scripts receive, keeping references in the server's output schema".
@@ -165,14 +165,15 @@ internal static partial class Program
         // agent-session-mcp.test.ts "tells scripts what directly exposed MCP tools resolve to".
         Case("sync120.direct-mcp-tools-describe-their-result", () =>
         {
-            ToolLoadoutTool Tool(string name, JsonData output) => new(JsonData.Parse(new JsonObject { ["name"] = name, ["description"] = "Docs " + name + ".",
-                ["parameters"] = new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() } }.ToJsonString()), ToolExposure.Direct)
-            { Namespace = new("mcp__docs") { Aliases = ["docs"] }, OutputSchema = output };
-            ImmutableArray<ToolLoadoutTool> tools = [Tool("mcp__docs__search", McpToolResults.ResultSchema(Parse("""{"type":"object","properties":{"hits":{"type":"array"}},"required":["hits"]}""").Value)),
-                Tool("mcp__docs__fail", McpToolResults.ResultSchema(null))];
-            var changes = CodemodeToolDefinition.PrepareLoadout(new(tools, tools, tools), CodemodeMode.On, false, null, tool => tool.OutputSchema);
-            Contains(changes.Descriptions["mcp__docs__search"], "Codemode: `tools.mcp__docs__search(args)` resolves to `{ content, structuredContent?: { hits }, isError? }`.");
-            Contains(changes.Descriptions["mcp__docs__fail"], "Codemode: `tools.mcp__docs__fail(args)` resolves to `{ content, structuredContent?, isError? }`.");
+            var searchOut = McpToolResults.ResultSchema(Parse("""{"type":"object","properties":{"hits":{"type":"array"}},"required":["hits"]}""").Value);
+            var failOut = McpToolResults.ResultSchema(null);
+            Equal("`{ content, structuredContent?: { hits }, isError? }`",
+                CodemodeDeclarations.DescribeToolOutput("mcp__docs__search", searchOut.Value), "search output");
+            Equal("`{ content, structuredContent?, isError? }`",
+                CodemodeDeclarations.DescribeToolOutput("mcp__docs__fail", failOut.Value), "fail output");
+            var line = CodemodeDiscovery.OfferedToolsLine([("mcp__docs__search", searchOut.Value), ("mcp__docs__fail", failOut.Value)]);
+            Equal("In scripts, the tools you are offered resolve to text, except: `tools.mcp__docs__search()` to `{ content, structuredContent?: { hits }, isError? }`; `tools.mcp__docs__fail()` to `{ content, structuredContent?, isError? }`.",
+                line, "offered tools line");
         }),
         // mcp-extension.test.ts #10416: array structured content reaches the model as JSON and scripts as sent.
         Case("sync120.mcp-array-structured-content", async () =>
@@ -187,7 +188,8 @@ internal static partial class Program
         Case("sync120.reaches-tools-on-descriptors-and-registrations", async () =>
         {
             Check(McpCodemode.Create(CodemodeMode.On, null, () => null).Descriptor.ReachesTools is { } codemode &&
-                codemode(Parse("""{"code":"await tools.mcp__docs__search({})"}""")).Words.Contains("mcp__docs__search"), "codemode reach");
+                codemode(Parse("""{"code":"await tools.mcp__docs__search({})"}""")).Words.Contains("tools__mcp__docs__search") &&
+                McpCodemode.ReachesServer(codemode(Parse("""{"code":"await tools.mcp__docs__search({})"}""")), "docs"), "codemode reach");
             Check(McpToolSearch.Create().Descriptor.ReachesTools is { } search && search(Parse("""{"query":"x"}""")).IsAll, "tool_search reach");
             Check(ToolReach.Of(["mcp__docsearch__x"]).Reaches("mcp__docs") && !ToolReach.Of(["return", "1"]).Reaches("mcp__docs") && ToolReach.All.Reaches("anything"), "reaches");
             await using var registry = new ExtensionRegistry();

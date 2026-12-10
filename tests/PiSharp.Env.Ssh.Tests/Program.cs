@@ -21,9 +21,11 @@ internal static class Program
         {
             await Case("structured-options-and-quoting", () =>
             {
-                var target = Target() with { User = "person", Port = 2222, KnownHostsFile = "C:/host keys/100%", IdentityFile = "key with space" };
+                var target = Target() with { User = "person", Port = 2222, KnownHostsFile = "C:/host keys/100%", IdentityFile = "key with space", IdentityAgent = "/tmp/ssh-agent.sock", ControlPath = "/tmp/ctrl %C" };
                 var command = Ssh.Arguments(target);
                 Check(command.Contains("StrictHostKeyChecking=yes") && command.Contains("ClearAllForwardings=yes") && command.Contains("ConnectTimeout=15"), "transport restrictions");
+                Check(command.Contains("IgnoreUnknown=KnownHostsCommand") && command.Contains("KnownHostsCommand=none") && command.Contains("VerifyHostKeyDNS=no") && command.Contains("UpdateHostKeys=no"), "host key restrictions");
+                Check(command.Contains("ControlPath=\"/tmp/ctrl %%C\"") && command.Contains("IdentityAgent=\"/tmp/ssh-agent.sock\"") && command.Contains("PreferredAuthentications=publickey") && command.Contains("AddKeysToAgent=no"), "identity agent and control path");
                 Check(command.Contains("UserKnownHostsFile=\"C:/host keys/100%%\"") && command[^2] == "--" && command[^1] == "fixture", "literal option values and terminator");
                 foreach (var host in new[] { "-oBad", "bad host", "x\n" }) Throws<ArgumentException>(() => Ssh.Arguments(target with { Host = host }));
                 Check(Ssh.LaunchCommand(new("linux", "x64", "/"), "/tmp/a'b").Contains("'\\''"), "POSIX apostrophe");

@@ -1,4 +1,4 @@
-// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/ai/src/telemetry.ts.
+// Pi 1a6ac0bd5f435e21e35f1f9314ac24765664820d (MIT): packages/ai/src/telemetry.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 import { createTypedMetrics, createTypedSpanStarter, defineTelemetrySchema, NOOP_TELEMETRY_CONTEXT, NOOP_TELEMETRY_METRICS } from "../telemetry/index.mjs";
 import { ownedSlice } from "./utils/text.mjs";

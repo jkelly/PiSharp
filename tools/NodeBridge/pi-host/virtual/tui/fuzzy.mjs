@@ -1,4 +1,4 @@
-// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/tui/src/fuzzy.ts.
+// Pi 1a6ac0bd5f435e21e35f1f9314ac24765664820d (MIT): packages/tui/src/fuzzy.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 function scorePositions(textLower, positions) {
     let score = 0;
@@ -85,7 +85,7 @@ export function fuzzyMatch(query, text) {
         score: swappedMatch.score + 5
     };
 }
-export function fuzzyFilter(items, query, getText) {
+export function fuzzyFilter(items, query, getText, getPenalty) {
     if (!query.trim()) {
         return items;
     }
@@ -108,6 +108,7 @@ export function fuzzyFilter(items, query, getText) {
             }
         }
         if (allMatch) {
+            if (getPenalty) totalScore += getPenalty(item);
             results.push({
                 item,
                 totalScore

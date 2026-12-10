@@ -68,12 +68,12 @@ internal static partial class Program
             }
             """);
         await using var host = await StartHost(sandbox, extension);
-        Equal("pi@1.8.0", host.Modules, "modules");
+        Equal("pi@1.9.0", host.Modules, "modules");
         Check(host.RuntimeFallback is null, "no fallback");
         var (code, _, stderr) = await sandbox.Run([.. new[] { "-p" }, .. Model, "-e", extension, "/probe"]);
         Equal(0, code, "exit; " + stderr);
         Check(!stderr.Contains("compatibility modules", StringComparison.Ordinal), "no fallback warning: " + stderr);
-        Equal("""["probe","1.8.0",true,"string","string","function",true]""", LogLines(sandbox).Single(), "real packages");
+        Equal("""["probe","1.9.0",true,"string","string","function",true]""", LogLines(sandbox).Single(), "real packages");
     }
 
     // PI_OFFLINE: nothing is installed, the compatibility modules run the extension, and the run says so.
@@ -91,7 +91,7 @@ internal static partial class Program
             """);
         var (code, _, stderr) = await sandbox.Run([.. new[] { "-p" }, .. Model, "-e", extension, "/probe"]);
         Equal(0, code, "exit; " + stderr);
-        Check(stderr.Contains("Warning: Extensions are not running against the Pi 1.8.0 packages: offline (PI_OFFLINE)", StringComparison.Ordinal), "fallback warning: " + stderr);
+        Check(stderr.Contains("Warning: Extensions are not running against the Pi 1.9.0 packages: offline (PI_OFFLINE)", StringComparison.Ordinal), "fallback warning: " + stderr);
         Check(!Directory.Exists(Path.Combine(sandbox.Root, "no-runtime")), "nothing installed offline");
         Check(LogLines(sandbox).Single().StartsWith("""["offline",""", StringComparison.Ordinal), "extension ran: " + string.Join("|", LogLines(sandbox)));
     }

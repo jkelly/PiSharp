@@ -218,8 +218,9 @@ public static partial class Fuzzy
         return swappedMatch.Matches ? new(true, swappedMatch.Score + 5) : primary;
     }
 
-    /// <summary>Filters and sorts by match quality; whitespace- and slash-separated tokens must all match.</summary>
-    public static List<T> Filter<T>(IReadOnlyList<T> items, string query, Func<T, string> getText)
+    /// <summary>Filters and sorts by match quality; whitespace- and slash-separated tokens must all match.
+    /// <paramref name="getPenalty"/> adds to an item's match score (lower is better), demoting it among similar matches without hiding it.</summary>
+    public static List<T> Filter<T>(IReadOnlyList<T> items, string query, Func<T, string> getText, Func<T, double>? getPenalty = null)
     {
         if (TextUtils.JsTrim(query).Length == 0) return [.. items];
         var tokens = Regex.Split(TextUtils.JsTrim(query), @"[\s/]+").Where(token => token.Length > 0).ToList();
@@ -234,7 +235,7 @@ public static partial class Fuzzy
                 var match = Match(token, text);
                 if (match.Matches) total += match.Score; else { all = false; break; }
             }
-            if (all) results.Add((item, total, order));
+            if (all) results.Add((item, getPenalty is null ? total : total + getPenalty(item), order));
             order++;
         }
         return results.OrderBy(result => result.Score).ThenBy(result => result.Order).Select(result => result.Item).ToList();

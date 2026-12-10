@@ -426,10 +426,63 @@ internal static partial class CompatTests
                     // v1.2.0's wire, and no observed value holds pi.live).
                     var runFailure = RunFailure150.For(scenario.Name);
                     var live = LiveV3150.For(Path.Combine(root, scenario.Name));
+                    // Pi v1.9.0: Codemode 1.9.0 updates the codemode tool description, drops the empty section when only direct text tools
+                    // exist (reducing Faux prompt tokens by 208 per turn), drops start.namespaces, and adds api() to start.globals.
+                    static JsonObjectValue Codemode190Usage(JsonObjectValue usage)
+                    {
+                        var mapped = usage;
+                        if (usage.TryGetValue("input", out var input) && input is JsonNumberValue inputNum)
+                        {
+                            var next = inputNum.Value switch { 895d => 687d, 966d => 758d, 1861d => 1445d, _ => inputNum.Value };
+                            var delta = inputNum.Value - next;
+                            if (delta != 0)
+                            {
+                                mapped = mapped.SetItem("input", next).SetItem("cacheWrite", next);
+                                if (mapped.TryGetValue("totalTokens", out var total) && total is JsonNumberValue totalNum)
+                                    mapped = mapped.SetItem("totalTokens", totalNum.Value - (2 * delta));
+                            }
+                        }
+                        return mapped;
+                    }
+                    static JsonObjectValue Codemode190Start(JsonObjectValue start) =>
+                        JsonValue.Object(start.Where(p => p.Key != "namespaces").Select(p => KeyValuePair.Create(p.Key, p.Key == "globals" && p.Value is JsonArrayValue globals
+                            ? (JsonValue)JsonValue.Array([JsonValue.Object([KeyValuePair.Create("name", (JsonValue)"api"), KeyValuePair.Create("spread", (JsonValue)true)]), .. globals])
+                            : p.Value)));
+                    static JsonValue Codemode190(JsonValue value) => value switch
+                    {
+                        JsonArrayValue items => JsonValue.Array(items.Select(Codemode190)),
+                        JsonObjectValue obj when obj.TryGetValue("role", out var role) && role is JsonStringValue { Value: "system" } &&
+                            obj.TryGetValue("toolsAdded", out var added) && added is JsonArrayValue tools &&
+                            tools.OfType<JsonObjectValue>().Any(t => t.TryGetValue("name", out var n) && n is JsonStringValue { Value: "codemode" }) =>
+                            JsonValue.Object(obj.Where(p => p.Key != "sections").Select(p => KeyValuePair.Create(p.Key, p.Key == "toolsAdded"
+                                ? JsonValue.Array(tools.Select(item => item is JsonObjectValue tool && tool.TryGetValue("name", out var n) && n is JsonStringValue { Value: "codemode" }
+                                    ? tool.SetItem("description", PiSharp.Durable.Tools.CodemodeDescribe.Description(models: true))
+                                    : item))
+                                : Codemode190(p.Value)))),
+                        JsonObjectValue obj when obj.TryGetValue("start", out var start) && start is JsonObjectValue startObj && startObj.ContainsKey("namespaces") =>
+                            obj.SetItem("start", Codemode190Start(startObj)),
+                        JsonObjectValue obj when obj.TryGetValue("faux/faux-1", out var model) && model is JsonObjectValue modelObj =>
+                            obj.SetItem("faux/faux-1", Codemode190Usage(modelObj)),
+                        JsonObjectValue obj when obj.TryGetValue("usage", out var usage) && usage is JsonObjectValue usageObj && usageObj.ContainsKey("cacheWrite") =>
+                            JsonValue.Object(obj.Select(p => KeyValuePair.Create(p.Key, p.Key == "usage" ? (JsonValue)Codemode190Usage(usageObj) : Codemode190(p.Value)))),
+                        JsonObjectValue obj => JsonValue.Object(obj.Select(p => KeyValuePair.Create(p.Key, Codemode190(p.Value)))),
+                        _ => value,
+                    };
+                    static string Codemode190Text(string text)
+                    {
+                        if (text.Length == 0 || text[0] is not ('{' or '[') ||
+                            (!text.Contains("\"name\":\"codemode\"", StringComparison.Ordinal) &&
+                             !text.Contains("\"faux/faux-1\"", StringComparison.Ordinal) &&
+                             !text.Contains("\"cacheWrite\":", StringComparison.Ordinal) &&
+                             !text.Contains("\"namespaces\":", StringComparison.Ordinal))) return text;
+                        var parsed = JsonValue.Parse(text);
+                        var updated = Codemode190(parsed).ToJson();
+                        return updated == parsed.ToJson() ? text : updated;
+                    }
                     JsonValue Authored(JsonValue capture) =>
-                        ToolTasks150.Written(runFailure.Authored(ModelRequests150.Authored(ToolsSchema150.Authored(capture))));
+                        ToolTasks150.Written(runFailure.Authored(ModelRequests150.Authored(ToolsSchema150.Authored(scenario.Name == "codemode" ? Codemode190(capture) : capture))));
                     string AuthoredText(string text) =>
-                        live.Text(ToolTasks150.WrittenText(runFailure.AuthoredText(ModelRequests150.AuthoredText(ToolsSchema150.AuthoredText(text)))));
+                        live.Text(ToolTasks150.WrittenText(runFailure.AuthoredText(ModelRequests150.AuthoredText(ToolsSchema150.AuthoredText(scenario.Name == "codemode" ? Codemode190Text(text) : text)))));
                     var deferred = DeferredCommits150.For(Path.Combine(root, scenario.Name));
                     // Pi v1.6.0: every toolResult message of the events carries a durationMs (Durations160.cs).
                     var writtenEvents = expectedEvents is null ? null : (JsonObjectValue)Durations160.WrittenEvents(Authored(expectedEvents));

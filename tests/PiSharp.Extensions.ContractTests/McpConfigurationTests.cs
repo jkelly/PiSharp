@@ -168,10 +168,9 @@ internal static class McpConfigurationTests
         Equal(3, plan.Tools.Length); Equal("description", plan.Tools[0].Description); Equal("title", plan.Tools[1].Description);
         Equal("MCP tool hidden from server docs", plan.Tools[2].Description);
         Equal(ToolExposure.Direct, plan.Tools[0].Exposure); Equal(ToolExposure.Deferred, plan.Tools[1].Exposure); Equal(ToolExposure.Hidden, plan.Tools[2].Exposure);
-        // Pi v1.1.0: `codemode-deferred` is an alias of `codemode`; server instructions are kept apart from the
-        // namespace description, which only a configured `description` sets.
+        // Pi v1.9.0: Namespace.Description uses ServerSummary (config description else instructions), truncated to 160 chars.
         Equal(McpExposure.Codemode, plan.Tools[1].McpExposure); Check(plan.NeedsCodemode); Check(!plan.NeedsToolSearch);
-        Equal("mcp__docs", plan.Tools[0].Namespace.Name); Equal<string?>(null, plan.Tools[0].Namespace.Description);
+        Equal("mcp__docs", plan.Tools[0].Namespace.Name); Equal<string?>("Instructions", plan.Tools[0].Namespace.Description);
         Equal("Instructions", plan.Tools[0].NamespaceInstructions);
         Equal("docs/direct", plan.Tools[0].Label); Equal(2500d, plan.Tools[0].TimeoutMilliseconds);
         Equal("object", plan.Tools[0].Parameters.Value.GetProperty("type").GetString());

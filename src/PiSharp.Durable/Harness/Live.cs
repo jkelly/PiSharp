@@ -71,10 +71,10 @@ public static class Live
 
     /// <summary>
     /// Built-in live conversation state: run control and presentation of the current generation and tool round (upstream <c>LiveDoc</c>),
-    /// version 3. A complete base is stored whenever nothing runs (spec §8.2): no generation and no running tool slot. An older value
-    /// migrates when it is read (<see cref="MigrateLive"/>), and the next commit stores it at version 3.
+    /// version 4. A complete base is stored whenever nothing runs (spec §8.2): no generation and no running tool slot. An older value
+    /// migrates when it is read (<see cref="MigrateLive"/>), and the next commit stores it at version 4.
     /// </summary>
-    public static ConversationDocToken LiveDoc { get; } = Documents.DefineConversationDoc("pi.live", 3, DocumentFork.Initial,
+    public static ConversationDocToken LiveDoc { get; } = Documents.DefineConversationDoc("pi.live", 4, DocumentFork.Initial,
         () => JsonObjectValue.Empty,
         checkpointWhen: (value, _, _) => !value.ContainsKey("generation") && !AnyRunning(value, "tools") && !AnyRunning(value, "nestedTools"),
         migrate: MigrateLive);
@@ -82,19 +82,32 @@ public static class Live
     /// <summary>
     /// The migrate of <see cref="LiveDoc"/> (upstream <c>LiveDoc.migrate</c>). Version 1 named a compaction's trigger <c>reason</c>, in
     /// <c>compactions</c> and <c>compactionFailure</c>. Versions 1 and 2 (as builds before <c>run.turns</c> stored it) may lack
-    /// <c>run.turns</c>: a run in flight across the upgrade counts its turns from 0. Version 2 already names the trigger <c>trigger</c>, so
-    /// renaming leaves it alone. Keys keep their positions, as upstream's object spread keeps them.
+    /// <c>run.turns</c>: a run in flight across the upgrade counts its turns from 0. Versions 1 to 3 stored a retry backoff without its
+    /// start <c>from</c>: a pending one gets <c>from = at</c>. Keys keep their positions, as upstream's object spread keeps them.
     /// </summary>
     private static JsonObjectValue MigrateLive(JsonObjectValue value, int fromVersion)
     {
         var live = value;
         if (value.TryGetValue("run", out var run) && run is JsonObjectValue fields)
             live = live.SetItem("run", fields.SetItem("turns", fields.TryGetValue("turns", out var turns) && turns is JsonNumberValue ? turns : 0));
+        if (value.TryGetValue("generation", out var generation) && generation is JsonObjectValue genFields)
+            live = live.SetItem("generation", StartRetry(genFields));
         if (value.TryGetValue("compactions", out var compactions) && compactions is JsonArrayValue statuses)
-            live = live.SetItem("compactions", JsonValue.Array(statuses.Select(status => status is JsonObjectValue item ? RenameReason(item) : status)));
+            live = live.SetItem("compactions", JsonValue.Array(statuses.Select(status => status is JsonObjectValue item ? StartRetry(RenameReason(item)) : status)));
         if (value.TryGetValue("compactionFailure", out var failure) && failure is JsonObjectValue recorded)
             live = live.SetItem("compactionFailure", RenameReason(recorded));
         return live;
+    }
+
+    /// <summary>A generation or compaction status whose pending retry, stored before version 4, gets <c>from = at</c> (upstream <c>startRetry</c>).</summary>
+    private static JsonObjectValue StartRetry(JsonObjectValue value)
+    {
+        if (!value.TryGetValue("retry", out var retryValue) || retryValue is not JsonObjectValue retry) return value;
+        if (retry.ContainsKey("from")) return value;
+        var updated = retry.TryGetValue("at", out var at)
+            ? JsonObjectValue.From([KeyValuePair.Create("from", at), .. retry])
+            : retry;
+        return value.SetItem("retry", updated);
     }
 
     /// <summary>A copy of a version 1 compaction status or failure with <c>reason</c> renamed <c>trigger</c>, its keys in their order

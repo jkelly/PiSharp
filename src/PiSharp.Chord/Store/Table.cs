@@ -71,7 +71,7 @@ public sealed class TableDefinition : IMatchedSet
         foreach (var index in StoreInternal.JavaScriptOrder(declared.Keys))
         {
             if (!StoreInternal.IndexName.IsMatch(index)) throw new ArgumentException($"{name}: index \"{index}\": expected [a-z0-9_]+");
-            indexes[index] = StoreInternal.OrderColumns(ByName, declared[index], $"{name}: index \"{index}\"");
+            indexes[index] = StoreInternal.IndexColumns(ByName, declared[index], $"{name}: index \"{index}\"");
         }
         HostColumn = StoreInternal.HostColumnOf(Columns, Key, indexes, name);
         Indexes = indexes;
@@ -147,15 +147,25 @@ internal static partial class StoreInternal
     /// <summary>Checks <paramref name="names"/> as key, index or order columns of a table whose columns are <paramref name="byName"/>:
     /// existing, non-<c>Opt</c> <c>str</c> or <c>int</c>, no column twice (declaration policy: callers reach it); <paramref name="what"/>
     /// names the use in errors (upstream <c>orderColumns</c>).</summary>
-    internal static IReadOnlyList<string> OrderColumns(IReadOnlyDictionary<string, Column> byName, IReadOnlyList<string>? names, string what)
+    internal static IReadOnlyList<string> OrderColumns(IReadOnlyDictionary<string, Column> byName, IReadOnlyList<string>? names, string what) =>
+        CheckedColumns(byName, names, what, static column => column.Type is ColumnType.Str or ColumnType.Int, "a non-opt str() or int() column");
+
+    /// <summary>Checks <paramref name="names"/> as index columns of a table whose columns are <paramref name="byName"/>: existing,
+    /// non-<c>Opt</c> <c>str</c>, <c>int</c>, or <c>bool</c>, no column twice (upstream <c>indexColumns</c>).</summary>
+    internal static IReadOnlyList<string> IndexColumns(IReadOnlyDictionary<string, Column> byName, IReadOnlyList<string>? names, string what) =>
+        CheckedColumns(byName, names, what, static column => column.Type is ColumnType.Str or ColumnType.Int or ColumnType.Bool,
+            "a non-opt str(), int() or bool() column");
+
+    private static IReadOnlyList<string> CheckedColumns(IReadOnlyDictionary<string, Column> byName, IReadOnlyList<string>? names, string what,
+        Func<Column, bool> allowed, string allowedDescription)
     {
         if (names is null) throw new ArgumentException($"{what}: expected an array of column names");
         if (names.Distinct(StringComparer.Ordinal).Count() != names.Count) throw new ArgumentException($"{what}: a column occurs twice");
         foreach (var name in names)
         {
             if (name is null || !byName.TryGetValue(name, out var column)) throw new ArgumentException($"{what}: no column \"{name}\"");
-            if (column.Optional || column.Type is not (ColumnType.Str or ColumnType.Int))
-                throw new ArgumentException($"{what}: column \"{name}\" is not a non-opt str() or int() column");
+            if (column.Optional || !allowed(column))
+                throw new ArgumentException($"{what}: column \"{name}\" is not {allowedDescription}");
         }
         return [.. names];
     }

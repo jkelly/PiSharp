@@ -12,10 +12,12 @@ public record SshTarget
     public string? User { get; init; }
     public int? Port { get; init; }
     public string? IdentityFile { get; init; }
+    public string? IdentityAgent { get; init; }
     public required string KnownHostsFile { get; init; }
     public required string HostKeyAlias { get; init; }
     public string Ssh { get; init; } = "ssh";
     public string? ConfigFile { get; init; }
+    public string? ControlPath { get; init; }
     public TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(15);
     public TimeSpan CommandTimeout { get; init; } = TimeSpan.FromSeconds(60);
 }
@@ -105,13 +107,33 @@ public static class Ssh
         if (target.ConfigFile is not null) { SafeText(target.ConfigFile); arguments.AddRange(["-F", target.ConfigFile]); }
         arguments.AddRange(["-T", "-a", "-x"]);
         void Option(string value) => arguments.AddRange(["-o", value]);
-        foreach (var setting in new[] { "BatchMode=yes", "ClearAllForwardings=yes", "ForwardAgent=no", "ForwardX11=no", "ControlMaster=no", "ControlPath=none", "RemoteCommand=none", "PermitLocalCommand=no", "SendEnv=-*", "ServerAliveInterval=15", "StrictHostKeyChecking=yes", "GlobalKnownHostsFile=none", "HashKnownHosts=no" }) Option(setting);
+        foreach (var setting in new[]
+        {
+            "BatchMode=yes", "ClearAllForwardings=yes", "ForwardAgent=no", "ForwardX11=no", "ControlMaster=no",
+            $"ControlPath={(target.ControlPath is null ? "none" : ConfigPath(target.ControlPath))}",
+            "RemoteCommand=none", "PermitLocalCommand=no", "SendEnv=-*", "ServerAliveInterval=15"
+        }) Option(setting);
         Option("ConnectTimeout=" + Math.Ceiling(target.ConnectTimeout.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Option("StrictHostKeyChecking=yes");
         Option("UserKnownHostsFile=" + ConfigPath(target.KnownHostsFile));
+        foreach (var setting in new[]
+        {
+            "GlobalKnownHostsFile=none", "IgnoreUnknown=KnownHostsCommand", "KnownHostsCommand=none",
+            "VerifyHostKeyDNS=no", "UpdateHostKeys=no", "HashKnownHosts=no"
+        }) Option(setting);
         Option("HostKeyAlias=" + target.HostKeyAlias);
         if (target.User is not null) arguments.AddRange(["-l", target.User]);
         if (target.Port is { } port) arguments.AddRange(["-p", port.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
         if (target.IdentityFile is not null) { Option("IdentityFile=" + ConfigPath(target.IdentityFile)); Option("IdentitiesOnly=yes"); }
+        if (target.IdentityAgent is not null)
+        {
+            Option("IdentityAgent=" + ConfigPath(target.IdentityAgent));
+            foreach (var setting in new[]
+            {
+                "PreferredAuthentications=publickey", "GSSAPIAuthentication=no",
+                "HostbasedAuthentication=no", "PKCS11Provider=none", "AddKeysToAgent=no"
+            }) Option(setting);
+        }
         arguments.AddRange(["--", target.Host]);
         return arguments;
     }

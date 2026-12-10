@@ -6,6 +6,7 @@ using System.Threading.Channels;
 using PiSharp.Cli.Commands;
 using PiSharp.Cli.Interactive;
 using PiSharp.Cli.Mcp;
+using PiSharp.Cli.Pi;
 using PiSharp.Contracts;
 using PiSharp.Extensions.Mcp.Runtime;
 
@@ -96,14 +97,28 @@ internal static partial class Program
         public StringWriter Error { get; } = new();
         public Task<int> Completion { get; }
         public List<JsonData> Events { get; } = [];
-        public Rpc(string[] args, Endpoint provider, McpSessionHost host)
+        public Rpc(string[] args, Endpoint provider, McpSessionHost host, string? piAgentDir = null)
         {
             connection = new((record, _) => { records.Writer.TryWrite(record); return ValueTask.CompletedTask; });
-            var runtime = new LiveSessionRuntime(name => name == "ANTHROPIC_API_KEY" ? "env-key" : null, () => provider);
+            var runtime = new LiveSessionRuntime(name => name == "ANTHROPIC_API_KEY" ? "env-key" : name == "PI_CODING_AGENT_DIR" ? piAgentDir : null, () => provider);
             Completion = Run();
             async Task<int> Run()
             {
-                try { return await RpcSessionCommand.RunWithPresentationAsync(args, connection.Input, connection.Output, Error, null!, deadline.Token, liveRuntime: runtime, mcpHost: host); }
+                try
+                {
+                    if (piAgentDir is not null)
+                    {
+                        var cwd = Path.GetDirectoryName(piAgentDir)!;
+                        return await PiCommand.RunAsync(args, new PiHost
+                        {
+                            Cwd = cwd, Home = Path.Combine(cwd, "home"), Stdout = TextWriter.Null, Stderr = Error,
+                            GetEnvironment = name => name == "ANTHROPIC_API_KEY" ? "env-key" : name == "PI_CODING_AGENT_DIR" ? piAgentDir : null,
+                            LiveRuntime = runtime, CreateMcpHost = _ => host,
+                            OpenRpcInput = () => connection.Input, OpenRpcOutput = () => connection.Output,
+                        }, deadline.Token);
+                    }
+                    return await RpcSessionCommand.RunWithPresentationAsync(args, connection.Input, connection.Output, Error, null!, deadline.Token, liveRuntime: runtime, mcpHost: host);
+                }
                 finally { records.Writer.TryComplete(); }
             }
         }
@@ -236,7 +251,7 @@ internal static partial class Program
             Check(DeclaredTools(requests[0]).Any(tool => tool.GetProperty("name").GetString() == "codemode"), "initial full request declares codemode");
             var declared = declarations[1].Single(tool => tool.GetProperty("name").GetString() == "codemode");
             var description = declared.GetProperty("description").GetString()!;
-            Check(description.StartsWith("Run JavaScript that calls other tools.", StringComparison.Ordinal), "codemode description: " + description);
+            Check(description.StartsWith("Run JavaScript in a sandbox: the input is the raw body of an async function", StringComparison.Ordinal), "codemode description: " + description);
             Check(!declarations[1].Any(tool => tool.GetProperty("name").GetString()!.StartsWith("mcp__", StringComparison.Ordinal)), "codemode MCP tools are not declared");
             var unknown = requests[1] with { Body = """{"thread":{"type":"continue","previous_message_id":"uncompleted"},"messages":[]}""" };
             Throws<InvalidOperationException>(() => EffectiveDeclarations([unknown], replies[..1]), "initial continuation cannot acquire codemode");
@@ -320,19 +335,23 @@ internal static partial class Program
             Names(["MCP tools are only reachable from the codemode or tool_search tool, but neither is active; they cannot be called."], Diagnostics(error), "warning without reason");
             Equal(3, fixture.Servers.Count, "the server connects in every session");
         })),
-        // codemode.mode only: active direct tools are left out of requests and listed in the codemode description instead.
+        // codemode.mode only: active direct tools are left out of requests and listed in the codemode section instead.
         Case("session.codemode-mode-only-from-settings", () => WithSessionRoot("only", CodemodeDocs, async (root, fixture) =>
         {
-            var settings = Path.Combine(root, "settings.json");
-            await File.WriteAllTextAsync(settings, """{"codemode":{"mode":"only"}}""");
+            await File.WriteAllTextAsync(Path.Combine(fixture.Agent, "settings.json"), """{"codemode":{"mode":"only"}}""");
             var provider = new Endpoint(() => TextReply("hi"));
-            await using var rpc = new Rpc(SessionArgs(root, "new-memory", "--tools", "read,codemode", "--user-settings", settings), provider, fixture.Host());
+            string[] piArgs = ["--mode", "rpc", "--offline", "--provider", "anthropic", "--model", "claude-sonnet-4-6",
+                "--session", Path.Combine(root, "session.jsonl"), "--tools", "read,codemode"];
+            await using var rpc = new Rpc(piArgs, provider, fixture.Host(), fixture.Agent);
             await WaitConnected(fixture, rpc);
             await rpc.Prompt("p1", "hello");
             Equal(0, await rpc.Finish(), "exit code; " + rpc.Error);
             var request = provider.Snapshot()[0];
             Names(["codemode"], ToolNamesOf(request), "read is hidden from requests");
-            Check(DeclaredTools(request)[0].GetProperty("description").GetString()!.Contains("### `read`", StringComparison.Ordinal), "codemode lists read");
+            var section = SessionEntries(root).First(entry => entry.TryGetProperty("message", out var msg) &&
+                msg.TryGetProperty("sections", out var secs) && secs.TryGetProperty("codemode", out _))
+                .GetProperty("message").GetProperty("sections").GetProperty("codemode").GetString()!;
+            Check(section.Contains("### `read`", StringComparison.Ordinal), "codemode section lists hidden read declaration: " + section);
         })),
     ];
 }

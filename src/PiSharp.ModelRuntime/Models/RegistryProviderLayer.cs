@@ -9,7 +9,7 @@ namespace PiSharp.Cli.Models;
 /// <summary>What one provider layer's catalog refresh may do (refreshModels' RefreshModelsContext): the stored catalog, the provider's
 /// stored credential (its key resolved as a config value), whether the network may be used, and the publication.</summary>
 internal sealed record RegistryLayerRefreshContext(ModelsStoreEntry? Stored, ProviderStoredCredential? Credential, bool AllowNetwork,
-    Func<ModelsPublication, Task<bool>> Publish, CancellationToken CancellationToken);
+    Func<ModelsPublication, Task<bool>> Publish, CancellationToken CancellationToken, Func<string, string?>? Environment = null);
 
 /// <summary>
 /// A built-in extension's provider that a host adds to <see cref="ModelRegistry"/> (<see cref="ModelRegistryOptions.ProviderLayers"/>):

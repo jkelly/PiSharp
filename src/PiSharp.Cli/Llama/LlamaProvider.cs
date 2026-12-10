@@ -9,7 +9,8 @@ namespace PiSharp.Cli.Llama;
 /// <summary>What one llama.cpp catalog refresh may do (provider.ts refreshModels' RefreshModelsContext): the stored catalog, the
 /// provider's stored api_key credential (its key and env), whether the network may be used, and the publication.</summary>
 internal sealed record LlamaRefreshContext(ModelsStoreEntry? Stored, ProviderStoredCredentialView? Credential, bool AllowNetwork,
-    Func<ModelsPublication, Task<bool>> Publish, CancellationToken CancellationToken, HttpMessageInvoker? Http = null);
+    Func<ModelsPublication, Task<bool>> Publish, CancellationToken CancellationToken, HttpMessageInvoker? Http = null,
+    Func<string, string?>? Environment = null);
 
 /// <summary>The stored credential as refreshModels reads it: its type, resolved key and env.</summary>
 internal sealed record ProviderStoredCredentialView(string Type, string? Key, IReadOnlyDictionary<string, string>? Environment);
@@ -84,8 +85,9 @@ internal sealed class LlamaCatalog
     /// <summary>provider.ts <c>setCatalog</c>: the selectable models of a router catalog.</summary>
     internal void SetCatalog(IReadOnlyList<LlamaModelInfo> catalog, string serverUrl, bool routerAutoload = false)
     {
-        var selectable = catalog.Where(model => ModelIsSelectable(model, routerAutoload)).ToList();
-        Set([.. selectable.Where(IsChatModel).Select(model => ToChatModel(model, serverUrl))], [.. selectable.Select(model => ToClassifierModel(model, serverUrl))]);
+        var selectable = SelectableEntries(catalog, routerAutoload);
+        Set([.. selectable.Where(entry => IsChatModel(entry.Model)).Select(entry => ToChatModel(entry, serverUrl))],
+            [.. selectable.Select(entry => ToClassifierModel(entry, serverUrl))]);
     }
 
     private void Restore(ModelsStoreEntry stored)
@@ -112,25 +114,28 @@ internal sealed class LlamaCatalog
                 .ConfigureAwait(false)) return;
         }
         var token = context.CancellationToken;
-        if (!context.AllowNetwork || token.IsCancellationRequested || context.Credential?.Type != "api_key") return;
-        if (CredentialServerUrl(context.Credential.Environment) is not { } serverUrl) return;
-        var client = new LlamaClient(serverUrl, context.Credential.Key, context.Http);
+        if (!context.AllowNetwork || token.IsCancellationRequested) return;
+        var credential = context.Credential?.Type == "api_key" ? context.Credential : null;
+        var getEnv = context.Environment ?? System.Environment.GetEnvironmentVariable;
+        if (ResolveServerUrl(credential, getEnv) is not { } serverUrl) return;
+        var apiKey = !string.IsNullOrEmpty(credential?.Key) ? credential.Key : getEnv("LLAMA_API_KEY");
+        var client = new LlamaClient(serverUrl, apiKey, context.Http);
         var catalog = await client.ListAsync(token: token).ConfigureAwait(false);
         if (token.IsCancellationRequested) return;
         var routerAutoload = await RouterAutoloadEnabledAsync(client, catalog, token).ConfigureAwait(false);
         if (token.IsCancellationRequested) return;
-        var selectable = catalog.Where(model => ModelIsSelectable(model, routerAutoload)).ToList();
+        var selectable = SelectableEntries(catalog, routerAutoload);
         // Only loaded models expose their chat template without side effects. Unloaded autoload presets would need to be loaded, while
         // querying sleeping models may wake them; they stay without thinking support until a later refresh finds them loaded.
-        var refreshed = await Task.WhenAll(selectable.Where(IsChatModel).Select(async model =>
+        var refreshed = await Task.WhenAll(selectable.Where(entry => IsChatModel(entry.Model)).Select(async entry =>
         {
-            double? cached = cachedContextWindows.TryGetValue(model.Id, out var window) ? window : null;
-            if (model.Status != "loaded") return ToChatModel(model, serverUrl, null, cached);
-            var props = await client.PropsAsync(model.Id, token).ConfigureAwait(false);
-            return ToChatModel(model, serverUrl, props, cached);
+            double? cached = cachedContextWindows.TryGetValue(entry.Model.Id, out var window) ? window : null;
+            if (entry.Model.Status != "loaded") return ToChatModel(entry, serverUrl, null, cached);
+            var props = await client.PropsAsync(entry.Model.Id, token).ConfigureAwait(false);
+            return ToChatModel(entry, serverUrl, props, cached);
         })).ConfigureAwait(false);
-        var refreshedClassifiers = selectable.Select(model => ToClassifierModel(model, serverUrl,
-            cachedContextWindows.TryGetValue(model.Id, out var window) ? window : null)).ToList();
+        var refreshedClassifiers = selectable.Select(entry => ToClassifierModel(entry, serverUrl,
+            cachedContextWindows.TryGetValue(entry.Model.Id, out var window) ? window : null)).ToList();
         if (token.IsCancellationRequested) return;
         var persisted = new JsonArray([.. refreshed.Concat(refreshedClassifiers).Select(model => (JsonNode)model.DeepClone())]);
         await context.Publish(new(new ModelsStoreEntry(persisted, CheckedAt: DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
@@ -138,6 +143,12 @@ internal sealed class LlamaCatalog
     }
 
     // ---------------------------------------------------------------------------------------------------------------- model rules
+
+    /// <summary>Selectable entries in list order. Kinds come from the whole catalog: an unselectable preset still claims its repos.</summary>
+    internal static List<LlamaCatalogEntry> SelectableEntries(IReadOnlyList<LlamaModelInfo> catalog, bool routerAutoload) =>
+        [.. LlamaModelKindHelper.Classify(catalog)
+            .Where(entry => ModelIsSelectable(entry.Model, routerAutoload))
+            .OrderBy(entry => entry, Comparer<LlamaCatalogEntry>.Create(LlamaModelKindHelper.CompareEntries))];
 
     /// <summary>provider.ts <c>modelIsSelectable</c>: loaded and sleeping models (requests wake sleeping ones); unloaded models
     /// when the router autoloads them.</summary>
@@ -196,16 +207,22 @@ internal sealed class LlamaCatalog
     /// images. Pi faac585884ae2c013a6b1400f3e9e77f10b34bac (#12282): a decision model that reports image input (Clef with its
     /// <c>mmproj</c>) accepts images, and llama.cpp reads System One images from the <c>images</c> list of data URLs, not from
     /// TypeSafe's <c>assets</c> behind the opt-in header.</summary>
-    internal static JsonObject ToClassifierModel(LlamaModelInfo model, string serverUrl, double? cachedContextWindow = null)
+    internal static JsonObject ToClassifierModel(LlamaModelInfo model, string serverUrl, double? cachedContextWindow = null) =>
+        ToClassifierModel(new LlamaCatalogEntry(model, new(LlamaModelKindType.Unknown)), serverUrl, cachedContextWindow);
+
+    internal static JsonObject ToClassifierModel(LlamaCatalogEntry entry, string serverUrl, double? cachedContextWindow = null)
     {
+        var model = entry.Model;
         var decision = IsDecisionModel(model);
         var image = decision && model.InputModality("image");
         var json = new JsonObject
         {
             ["type"] = "classifier", ["id"] = model.Id, ["name"] = model.Id, ["api"] = decision ? SystemOneApi : LlamaClassifyApi, ["provider"] = ProviderId,
             ["baseUrl"] = decision ? LlamaClient.InferenceUrl(serverUrl) : serverUrl, ["input"] = image ? new JsonArray("text", "image") : new JsonArray("text"),
-            ["cost"] = FreeCost(), ["contextWindow"] = Number(ContextWindowOf(model, cachedContextWindow))
+            ["cost"] = FreeCost(), ["contextWindow"] = Number(ContextWindowOf(model, cachedContextWindow)),
+            ["rank"] = LlamaModelKindHelper.Rank(entry.Kind)
         };
+        if (LlamaModelKindHelper.Label(entry.Kind) is { } label) json["label"] = label;
         if (image) json["compat"] = new JsonObject { ["imageInput"] = "images", ["sendImageOptInHeader"] = false };
         return json;
     }
@@ -215,8 +232,12 @@ internal sealed class LlamaCatalog
 
     /// <summary>provider.ts <c>toPiModel</c>: an openai-completions chat model; a chat template that reads <c>enable_thinking</c> makes it
     /// a reasoning model with the qwen-chat-template thinking format.</summary>
-    internal static JsonObject ToChatModel(LlamaModelInfo model, string serverUrl, LlamaServerProps? props = null, double? cachedContextWindow = null)
+    internal static JsonObject ToChatModel(LlamaModelInfo model, string serverUrl, LlamaServerProps? props = null, double? cachedContextWindow = null) =>
+        ToChatModel(new LlamaCatalogEntry(model, new(LlamaModelKindType.Unknown)), serverUrl, props, cachedContextWindow);
+
+    internal static JsonObject ToChatModel(LlamaCatalogEntry entry, string serverUrl, LlamaServerProps? props = null, double? cachedContextWindow = null)
     {
+        var model = entry.Model;
         var contextWindow = Number(ContextWindowOf(model, cachedContextWindow));
         var reasoning = props?.ChatTemplate?.Contains("enable_thinking", StringComparison.Ordinal) == true;
         var json = new JsonObject
@@ -230,6 +251,8 @@ internal sealed class LlamaCatalog
         json["cost"] = FreeCost();
         json["contextWindow"] = contextWindow.DeepClone();
         json["maxTokens"] = contextWindow;
+        json["rank"] = LlamaModelKindHelper.Rank(entry.Kind);
+        if (LlamaModelKindHelper.Label(entry.Kind) is { } label) json["label"] = label;
         var compat = new JsonObject
         {
             ["supportsStore"] = false, ["supportsReasoningEffort"] = false, ["supportsUsageInStreaming"] = true,

@@ -259,25 +259,36 @@ internal static partial class Program
                 var hidden = T("stats", ToolExposure.Codemode);
                 var mcp = T("mcp__docs__search", ToolExposure.Deferred, new("mcp__docs", "Docs."));
                 var loadout = new ToolLoadout([read, echo, codemode], [read, echo, hidden, mcp], [read, echo, codemode, hidden, mcp]);
+                CodemodeNestedTool[] nested = [
+                    Nested("read", "The read tool.", guidelines: "Use read to examine files instead of cat or sed."),
+                    Nested("echo", "The echo tool."),
+                    Nested("stats", "The stats tool."),
+                    Nested("mcp__docs__search", "The mcp__docs__search tool.", ns: new("mcp__docs", "Docs.")),
+                ];
                 var on = CodemodeToolDefinition.PrepareLoadout(loadout, CodemodeMode.On, true, null, tool => tool.Name == "read" ? Parse("""{"anyOf":[{"type":"string"},{"type":"object"}]}""") : null);
-                Check(on.Descriptions["echo"].EndsWith("Codemode: `tools.echo(args)` resolves to a string.", StringComparison.Ordinal), on.Descriptions["echo"]);
+                Check(!on.Descriptions.ContainsKey("echo"), "text output tool leaves description unchanged");
+                Check(!on.Descriptions.ContainsKey("codemode"), "PrepareLoadout on leaves fixed codemode description alone");
                 Check(on.Descriptions["read"].EndsWith("resolves to `string | { [key: string]: unknown; }`.", StringComparison.Ordinal), on.Descriptions["read"]);
-                Check(on.Descriptions["codemode"].Contains("### `stats`", StringComparison.Ordinal) && !on.Descriptions["codemode"].Contains("### `echo`", StringComparison.Ordinal) &&
-                    !on.Descriptions["codemode"].Contains("mcp__docs__search", StringComparison.Ordinal), on.Descriptions["codemode"]);
-                Check(on.Descriptions["codemode"].Contains("- `models`: classifiers and image generation.", StringComparison.Ordinal), "models line");
                 Check(on.HiddenDeclarations.IsEmpty, "on hides nothing");
-                var only = CodemodeToolDefinition.PrepareLoadout(loadout, CodemodeMode.Only, false, null);
-                Check(only.Descriptions["codemode"].Contains("### `echo`", StringComparison.Ordinal) && only.Descriptions["codemode"].Contains("- Use read to examine files instead of cat or sed.", StringComparison.Ordinal), "only lists every callable tool");
-                Names(["read", "echo"], only.HiddenDeclarations, "only hides direct declarations");
-                Check(!only.Descriptions.ContainsKey("echo"), "only keeps plain descriptions");
-                var zero = CodemodeToolDefinition.PrepareLoadout(loadout, CodemodeMode.Only, false, 0);
-                Check(!zero.Descriptions["codemode"].Contains("### `", StringComparison.Ordinal), "inline budget 0 lists nothing");
+                var onSection = CodemodeToolDefinition.CreateCodemodeSection(nested, new HashSet<string>(["read", "echo", "codemode", "stats", "mcp__docs__search"], StringComparer.Ordinal), CodemodeMode.On, 3000, toolName => loadout.GetExposure(toolName))!;
+                Check(onSection.Contains("### `stats`", StringComparison.Ordinal) && !onSection.Contains("### `echo`", StringComparison.Ordinal) &&
+                    !onSection.Contains("mcp__docs__search", StringComparison.Ordinal), onSection);
+                var only = CodemodeToolDefinition.PrepareLoadout(loadout, CodemodeMode.Only, tool => null, () => new HashSet<string>(["read", "echo"], StringComparer.Ordinal));
+                Names(["read", "echo"], only.HiddenDeclarations, "only hides listed direct declarations");
+                Check(only.Descriptions.IsEmpty, "only keeps plain descriptions");
+                var onlySection = CodemodeToolDefinition.CreateCodemodeSection(nested, new HashSet<string>(["read", "echo", "codemode", "stats", "mcp__docs__search"], StringComparer.Ordinal), CodemodeMode.Only, 3000, toolName => loadout.GetExposure(toolName))!;
+                Check(onlySection.Contains("### `echo`", StringComparison.Ordinal) && onlySection.Contains("- Use read to examine files instead of cat or sed.", StringComparison.Ordinal), "only lists every callable tool: " + onlySection);
+                var zero = CodemodeToolDefinition.CreateCodemodeSection(nested, new HashSet<string>(["read", "echo", "codemode", "stats", "mcp__docs__search"], StringComparer.Ordinal), CodemodeMode.Only, CodemodeToolDefinition.DefaultInlineBudget, toolName => loadout.GetExposure(toolName))!;
+                Equal(0, CodemodeToolDefinition.DefaultInlineBudget, "default inline budget is 0");
+                Check(zero.Contains("### `read`", StringComparison.Ordinal) && zero.Contains("### `echo`", StringComparison.Ordinal) &&
+                    !zero.Contains("### `stats`", StringComparison.Ordinal) && zero.Contains("Tools scripts can call: stats", StringComparison.Ordinal),
+                    "inline budget 0 keeps hidden direct declarations and names codemode-only tools: " + zero);
                 Equal((CodemodeMode.Only, (int?)0), CodemodeToolDefinition.ReadSettings(Parse("""{"codemode":{"mode":"only","inlineBudget":0}}""").Value), "settings");
                 Equal((CodemodeMode.On, (int?)null), CodemodeToolDefinition.ReadSettings(Parse("""{"codemode":{"mode":"other","inlineBudget":-1}}""").Value), "invalid settings");
                 var description = CodemodeToolDefinition.CreateDescription([], false);
-                Check(description.StartsWith("Run JavaScript that calls other tools. The input is raw JavaScript (not JSON, no code fence)", StringComparison.Ordinal) && !description.Contains("Nested tools:", StringComparison.Ordinal), description);
+                Check(description.StartsWith("Run JavaScript in a sandbox: the input is the raw body of an async function (not JSON, no code fence)", StringComparison.Ordinal) && !description.Contains("Namespaces of tools", StringComparison.Ordinal), description);
                 var grouped = CodemodeToolDefinition.CreateDescription([Nested("plain"), Nested("mcp__a__x", ns: new("mcp__a", "A server.")), Nested("mcp__a__y", ns: new("mcp__a"))], inlineBudget: 300);
-                Check(grouped.Contains("## mcp__a (some tools not listed)\nA server.", StringComparison.Ordinal) || grouped.Contains("## mcp__a\nA server.", StringComparison.Ordinal), grouped);
+                Check(grouped.Contains("- mcp__a: A server.", StringComparison.Ordinal), grouped);
                 Equal("""{"type":"grammar","variants":{"openai_lark":"\nstart: options_source | plain_source\noptions_source: OPTIONS_LINE NEWLINE SOURCE\nplain_source: SOURCE\n\nOPTIONS_LINE: /[ \\t]*\\/\\/ @options:[^\\r\\n]*/\nNEWLINE: /\\r?\\n/\nSOURCE: /[\\s\\S]+/\n"}}""",
                     CodemodeToolDefinition.ConstrainedSampling.ToString(), "constrained sampling");
             }),

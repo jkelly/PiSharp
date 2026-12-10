@@ -30,6 +30,7 @@ internal static partial class Program
         cases.AddRange(Sync120Cases());
         cases.AddRange(Sync150Cases());
         cases.AddRange(Sync152Cases());
+        cases.AddRange(Sync190Cases());
         cases.AddRange(SchemaReferenceCases());
         cases.AddRange(DeterministicCases());
         cases.AddRange(SandboxCases());

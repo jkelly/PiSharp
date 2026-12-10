@@ -89,7 +89,7 @@ internal static partial class Program
         var models = catalog.ChatModels;
         Names(["loaded", "sleeping"], models.Select(model => model.Id), "chat models");
         Equal("""{"id":"loaded","name":"loaded","api":"openai-completions","provider":"llama.cpp","baseUrl":"http://localhost:9931/v1","reasoning":false,"input":["text","image"],"cost":""" + LlamaFree +
-            ""","contextWindow":65536,"maxTokens":65536,"compat":{"supportsStore":false,"supportsReasoningEffort":false,"supportsUsageInStreaming":true,"supportsStrictMode":false,"maxTokensField":"max_tokens"}}""",
+            ""","contextWindow":65536,"maxTokens":65536,"rank":0,"compat":{"supportsStore":false,"supportsReasoningEffort":false,"supportsUsageInStreaming":true,"supportsStrictMode":false,"maxTokensField":"max_tokens"}}""",
             models[0].ToJsonString(), "loaded model");
         Equal(128000d, models[1].ContextWindow, "sleeping model without metadata");
         Names(["loaded \"llama-cpp-classify\" \"http://localhost:9931\" 65536", "sleeping \"llama-cpp-classify\" \"http://localhost:9931\" 128000"],
@@ -111,7 +111,7 @@ internal static partial class Program
         Check(server.Requests.All(request => request.Header("authorization") == "Bearer local"), "bearer key on every request");
         Equal("""{"id":"qwen","name":"qwen","api":"openai-completions","provider":"llama.cpp","baseUrl":""" + "\"" + server.Url + "/v1\"" +
             ""","reasoning":true,"thinkingLevelMap":{"off":"off","minimal":null,"low":null,"medium":"medium","high":null,"xhigh":null},"input":["text"],"cost":""" + LlamaFree +
-            ""","contextWindow":32768,"maxTokens":32768,"compat":{"supportsStore":false,"supportsReasoningEffort":false,"supportsUsageInStreaming":true,"supportsStrictMode":false,"maxTokensField":"max_tokens","thinkingFormat":"qwen-chat-template"}}""",
+            ""","contextWindow":32768,"maxTokens":32768,"rank":0,"compat":{"supportsStore":false,"supportsReasoningEffort":false,"supportsUsageInStreaming":true,"supportsStrictMode":false,"maxTokensField":"max_tokens","thinkingFormat":"qwen-chat-template"}}""",
             catalog.ChatModels.Single().ToJsonString(), "reasoning chat model");
         Check(publish.Persisted?.CheckedAt is > 0 && publish.Persisted.LastModified is null, "persisted with checkedAt only");
     }
@@ -177,9 +177,9 @@ internal static partial class Program
         await LlamaRefresh(catalog, server.Url, publish);
         Names(["GET /models", "GET /props"], server.Seen(), "one props request (router autoload)");
         Check(server.Requests.All(request => request.Header("authorization") == "Bearer local"), "bearer key");
-        Names(["preset", "cache", "models-dir"], catalog.ChatModels.Select(model => model.Id), "chat models");
-        Names(["\"preset\" \"openai-completions\"", "\"cache\" \"openai-completions\"", "\"models-dir\" \"openai-completions\"",
-            "\"preset\" \"llama-cpp-classify\"", "\"cache\" \"llama-cpp-classify\"", "\"models-dir\" \"llama-cpp-classify\""],
+        Names(["models-dir", "preset", "cache"], catalog.ChatModels.Select(model => model.Id), "chat models");
+        Names(["\"models-dir\" \"openai-completions\"", "\"preset\" \"openai-completions\"", "\"cache\" \"openai-completions\"",
+            "\"models-dir\" \"llama-cpp-classify\"", "\"preset\" \"llama-cpp-classify\"", "\"cache\" \"llama-cpp-classify\""],
             Rows(publish.Persisted!.Models.OfType<JsonObject>(), "id", "api"), "persisted");
     }
 
@@ -228,19 +228,19 @@ internal static partial class Program
         Equal(0, systemOne.Count, "no System One probe");
         Names(["GET /props?model=qwen&autoload=false", "GET /props?model=legacy&autoload=false"],
             [.. server.Seen().Where(line => line.StartsWith("GET /props", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Reverse()], "props of the chat models only");
-        Names(["qwen", "legacy"], registry.GetAllOfType(PiSharp.AI.Catalogs.CatalogModelType.Chat, "llama.cpp").Select(model => model.Id), "chat models");
+        Names(["legacy", "qwen"], registry.GetAllOfType(PiSharp.AI.Catalogs.CatalogModelType.Chat, "llama.cpp").Select(model => model.Id), "chat models");
         var stored = JsonNode.Parse(File.ReadAllText(Path.Combine(sandbox.AgentDir, "models-store.json")))!["llama.cpp"]!["models"]!.AsArray();
-        Names([$"\"qwen\" \"openai-completions\" \"{server.Url}/v1\"", $"\"legacy\" \"openai-completions\" \"{server.Url}/v1\"",
-            $"\"qwen\" \"llama-cpp-classify\" \"{server.Url}\"", $"\"kev\" \"typesafe-system-one\" \"{server.Url}/v1\"",
-            $"\"laya\" \"typesafe-system-one\" \"{server.Url}/v1\"", $"\"legacy\" \"llama-cpp-classify\" \"{server.Url}\""],
+        Names([$"\"legacy\" \"openai-completions\" \"{server.Url}/v1\"", $"\"qwen\" \"openai-completions\" \"{server.Url}/v1\"",
+            $"\"kev\" \"typesafe-system-one\" \"{server.Url}/v1\"", $"\"laya\" \"typesafe-system-one\" \"{server.Url}/v1\"",
+            $"\"legacy\" \"llama-cpp-classify\" \"{server.Url}\"", $"\"qwen\" \"llama-cpp-classify\" \"{server.Url}\""],
             Rows(stored.OfType<JsonObject>(), "id", "api", "baseUrl"), "models-store.json");
 
         // A process that has not refreshed reads the persisted catalog (the classifier registry of codemode and ctx.modelRegistry).
         var operations = new PiSharp.Cli.Extensions.NativeExtensionModelOperations(PiSharp.Cli.Extensions.NativeExtensionModelOperations.CreateDefaultRegistry(
             name => sandbox.Vars.GetValueOrDefault(name), Path.Combine(sandbox.AgentDir, "auth.json")));
-        Names(["qwen llama-cpp-classify", "kev typesafe-system-one", "laya typesafe-system-one", "legacy llama-cpp-classify"],
+        Names(["kev typesafe-system-one", "laya typesafe-system-one", "legacy llama-cpp-classify", "qwen llama-cpp-classify"],
             operations.GetModelsOfType(ModelType.Classifier, "llama.cpp").Select(model => model.Value.GetProperty("id").GetString() + " " + model.Value.GetProperty("api").GetString()), "classifier registry");
-        Names(["qwen", "kev", "laya", "legacy"], (await operations.GetAvailableOfTypeAsync(ModelType.Classifier, "llama.cpp", CancellationToken.None))
+        Names(["kev", "laya", "legacy", "qwen"], (await operations.GetAvailableOfTypeAsync(ModelType.Classifier, "llama.cpp", CancellationToken.None))
             .Select(model => model.Value.GetProperty("id").GetString()!), "available with the stored credential");
         var kev = operations.GetModelOfType(ModelType.Classifier, "llama.cpp", "kev")!;
         Equal(8192, kev.Value.GetProperty("contextWindow").GetInt32(), "kev context window");

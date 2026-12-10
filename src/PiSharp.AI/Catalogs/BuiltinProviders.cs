@@ -106,13 +106,16 @@ public static class BuiltinProviders
         P("zai-coding-cn", "Z.AI Coding CN", "https://open.bigmodel.cn/api/coding/paas/v4", "ZAI_CODING_CN_API_KEY", null, Completions),
     ];
 
+    /// <summary>Google AI Ultra plan provider: uses the app's own Google Desktop OAuth client (excluded from <see cref="All"/>).</summary>
+    public static BuiltinProviderDefinition GoogleAiUltra { get; } = new("google-ai-ultra", "Google AI Ultra plan",
+        "https://generativelanguage.googleapis.com/v1beta", [], ProviderAuthKind.OAuthOnly, "Google AI Ultra plan", ["google-interactions"]);
+
     private static readonly ImmutableDictionary<string, BuiltinProviderDefinition> ById =
         All.ToImmutableDictionary(provider => provider.Id, StringComparer.Ordinal);
 
     public static bool TryGet(string id, out BuiltinProviderDefinition definition) => ById.TryGetValue(id, out definition!);
 
-    /// <summary>Source checkProviderAuth for a built-in provider without overlays: the auth source label, or null when the provider has no
-    /// usable credential. Ambient credentials are only probed (never acquired); no secret is returned.</summary>
+    /// <summary>Catalog-addressed endpoints include <c>google-interactions</c> as well as <c>google-generative-ai</c>.</summary>
     public static string? CheckAuth(BuiltinProviderDefinition provider, ProviderStoredCredential? stored, Func<string, string?> environment,
         Func<string, bool>? fileExists = null, string? home = null)
     {

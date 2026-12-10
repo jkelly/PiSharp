@@ -34,7 +34,7 @@ internal sealed partial class InteractiveSessionFrontend
                         QueueLoginRenderLocked("You can also use an AWS profile, IAM keys, or role-based credentials.");
                 }
                 await host.LoginAsync(option, new ProviderLoginInteraction(this, host), cancellation.Token).ConfigureAwait(false);
-                outcome = (option.AuthType == "oauth" ? "Logged in to " : "Saved API key for ") + option.Name + ". Credentials saved to " + host.AuthPath;
+                outcome = (option.AuthType == "oauth" ? (option.SignedInLabel ?? "Logged in to " + option.Name) : "Saved API key for " + option.Name) + ". Credentials saved to " + host.AuthPath;
             }
         }
         catch (Exception error) when (error is OperationCanceledException || error.Message == "Login cancelled") { outcome = "Login cancelled"; }

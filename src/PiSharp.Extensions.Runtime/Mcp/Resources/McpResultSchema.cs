@@ -11,7 +11,7 @@ public static class McpResultSchema
     /// <summary>tools.ts CONTENT_BLOCK_SCHEMA: MCP content blocks as one compact type with the fields of text and image blocks, which
     /// scripts read most (<c>image(block)</c> takes an image block as is). Rendered into every MCP tool's declaration.</summary>
     private const string ContentBlockSchema =
-        """{"type":"object","properties":{"type":{"enum":["text","image","audio","resource_link","resource"]},"text":{"type":"string"},"data":{"type":"string"},"mimeType":{"type":"string"}},"required":["type"],"additionalProperties":true}""";
+        """{"title":"McpContent","type":"object","properties":{"type":{"enum":["text","image","audio","resource_link","resource"]},"text":{"type":"string"},"data":{"type":"string"},"mimeType":{"type":"string"}},"required":["type"],"additionalProperties":true}""";
     /// <summary>Keywords whose values are data, so a <c>$ref</c> key in them is not a reference.</summary>
     private static readonly HashSet<string> SchemaDataKeywords = new(StringComparer.Ordinal) { "const", "enum", "default", "examples" };
     /// <summary>Keywords whose values map names to schemas, so their keys are names, not keywords.</summary>

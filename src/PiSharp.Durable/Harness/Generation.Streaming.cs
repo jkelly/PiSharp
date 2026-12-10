@@ -274,7 +274,8 @@ internal static partial class GenerationPhases
         // An overflow is never retried: only a compaction can make the next request fit.
         var retry = stopReason == "error" && !overflow && (isRetryableTransportFailure || PiAiRetry.IsRetryableAssistantError(message)) && retryPolicy.Enabled &&
             attempt <= retryPolicy.MaxRetries;
-        var until = retry ? runtime.Now() + PiAiRetry.RetryDelayMs(retryPolicy.BaseDelayMs, retryPolicy.MaxAgentDelayMs, attempt) : 0;
+        var from = runtime.Now();
+        var until = retry ? from + PiAiRetry.RetryDelayMs(retryPolicy.BaseDelayMs, retryPolicy.MaxAgentDelayMs, attempt) : 0;
         await runtime.CommitAsync(async (tx, _) =>
         {
             // Read before the first table write; only a failure uses it.
@@ -284,6 +285,7 @@ internal static partial class GenerationPhases
             if (failure is null)
             {
                 var retryState = JsonValue.Object([
+                    KeyValuePair.Create("from", (JsonValue)from),
                     KeyValuePair.Create("at", (JsonValue)until),
                     KeyValuePair.Create("error", (JsonValue)(Str(message, "errorMessage") ?? "")),
                 ]);
@@ -468,8 +470,11 @@ internal static partial class GenerationPhases
             {
                 if (request?.Task is not { } requested) throw new ArgumentException("A hook task request names no task");
                 var name = requested.Definition.Name;
-                if (name.StartsWith("pi.", StringComparison.Ordinal)) throw new InvalidOperationException($"A hook cannot start the built-in task {name}");
                 var installed = runtime.Registry.GetTask(name) ?? throw new InvalidOperationException($"Task {name} is not installed");
+                if (ReferenceEquals(installed.Definition, HarnessTasks.GenerationTask.Definition) ||
+                    ReferenceEquals(installed.Definition, HarnessTasks.ToolTask.Definition) ||
+                    ReferenceEquals(installed.Definition, HarnessTasks.CompactionTask.Definition))
+                    throw new InvalidOperationException($"A hook cannot start the built-in task {name}");
                 var input = request.Input ?? throw new ArgumentException($"The hook's request for task {name} has no input; expected strict JSON");
                 var definition = installed.Definition;
                 var checkpoint = definition.Initial(input);

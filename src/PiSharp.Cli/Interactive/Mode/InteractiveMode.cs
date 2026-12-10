@@ -455,6 +455,7 @@ internal sealed partial class InteractiveMode
         ShowRuntimeDiagnostics(options.StartupDiagnostics);
         ShowRuntimeDiagnostics(context.TakeUnreportedRuntimeDiagnostics());
         foreach (var warning in options.DeprecationWarnings) ShowWarning(warning);
+        if (keybindings.GetLoadError() is { } keybindingsError) ShowWarning(keybindingsError);
         if (options.MigratedProviders.Count > 0) ShowWarning($"Migrated credentials to auth.json: {string.Join(", ", options.MigratedProviders)}");
         if (options.ModelFallbackMessage is { } fallback) ShowWarning(fallback);
         if (context.TakeUnnotifiedCrash() is { } crash)

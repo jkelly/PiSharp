@@ -32,6 +32,7 @@ export async function loadPiModules(nodeModules, themeName) {
       load(url, context, nextLoad) {
         if (url !== identityUrl) return nextLoad(url, context);
         return { format: 'module', shortCircuit: true, source: `
+          export * from ${JSON.stringify(identityUrl + '?pisharp-upstream')};
           import { getClientIdentity as upstreamIdentity } from ${JSON.stringify(identityUrl + '?pisharp-upstream')};
           export function getClientIdentity(...args) {
             const identity = upstreamIdentity(...args);

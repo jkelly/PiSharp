@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using PiSharp.Contracts;
 
 namespace PiSharp.Extensions.Mcp.Configuration;
@@ -49,8 +50,38 @@ public sealed record McpToolCatalogPlan(ImmutableArray<McpPlannedTool> Tools,
     bool AutoEnableCodemode, McpExposure? ResourceToolsExposure);
 
 /// <summary>Pure configuration/borrowed-catalog planning. Plans neither activate tools nor open connections.</summary>
-public static class McpCatalogPlanner
+public static partial class McpCatalogPlanner
 {
+    [GeneratedRegex("^[a-zA-Z0-9_.-]{1,64}$")]
+    private static partial Regex DeclarablePropertyName();
+
+    /// <summary>input-schema.ts <c>isMcpInputSchemaDeclarable</c>: whether every property name in the input schema, at any depth,
+    /// matches <c>^[a-zA-Z0-9_.-]{1,64}$</c>. Tools with other parameter names would make provider requests fail if declared, so
+    /// direct tools failing this check are demoted to codemode-only exposure.</summary>
+    public static bool IsMcpInputSchemaDeclarable(JsonElement schema)
+    {
+        if (schema.ValueKind == JsonValueKind.Array)
+            return schema.EnumerateArray().All(IsMcpInputSchemaDeclarable);
+        if (schema.ValueKind != JsonValueKind.Object) return true;
+        foreach (var entry in schema.EnumerateObject())
+        {
+            if (entry.Name == "properties" && entry.Value.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var prop in entry.Value.EnumerateObject())
+                    if (!DeclarablePropertyName().IsMatch(prop.Name) || !IsMcpInputSchemaDeclarable(prop.Value))
+                        return false;
+                continue;
+            }
+            if (entry.Name is "const" or "enum" or "default" or "examples") continue;
+            if (!IsMcpInputSchemaDeclarable(entry.Value)) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Checks whether a direct-configured tool has parameter names rejected by providers and must be demoted to codemode.</summary>
+    public static bool IsDemoted(McpServerConfiguration config, McpOfferedTool tool) =>
+        McpConfigurationReader.GetToolExposure(config, tool.Name) == McpExposure.Direct &&
+        !IsMcpInputSchemaDeclarable(tool.InputSchema.Value);
     public static McpServerCatalog ComposeServers(McpLoadedConfiguration configured, IEnumerable<McpRegisteredServer> registered)
     {
         ArgumentNullException.ThrowIfNull(configured); ArgumentNullException.ThrowIfNull(registered);
@@ -84,13 +115,15 @@ public static class McpCatalogPlanner
     { ArgumentNullException.ThrowIfNull(server); return "mcp__" + server.Replace('-', '_'); }
 
     /// <summary>naming.ts mcpServerSummary: a server's one-line summary for the system prompt, the first line of its configured
-    /// `description`, else of the instructions it sent in `initialize`; empty when it has neither. A description that is
-    /// only white space counts as none, and the first line is the first of the trimmed text.</summary>
+    /// `description`, else of the instructions it sent in `initialize`; empty when it has neither. Heading lines that end
+    /// in `:` ("Azure MCP server usage rules:") are skipped when a line follows.</summary>
     public static string ServerSummary(string? description, string? instructions)
     {
-        var text = description is null ? "" : McpJson.JsTrim(description);
-        if (text.Length == 0) text = instructions is null ? "" : McpJson.JsTrim(instructions);
-        return McpJson.JsTrim(text.Split('\n', 2)[0]);
+        var trimmed = description is null ? "" : McpJson.JsTrim(description);
+        if (trimmed.Length == 0) trimmed = instructions is null ? "" : McpJson.JsTrim(instructions);
+        var lines = trimmed.Split('\n').Select(McpJson.JsTrim).ToArray();
+        return lines.FirstOrDefault(line => line.Length > 0 && !line.EndsWith(':'))
+            ?? (lines.Length > 0 ? lines[0] : "");
     }
 
     /// <summary>`codemode` and `deferred` both leave tools out of the codemode description; they differ only in
@@ -127,9 +160,9 @@ public static class McpCatalogPlanner
             var entry = snapshot.Entry;
             if (!snapshot.Connected || !entry.Config.Enabled) continue;
             if (snapshot.Tools.IsDefault) throw new ArgumentException("An initialized borrowed tool snapshot is required.", nameof(snapshots));
-            var configured = entry.Config.Description is { } text ? McpJson.JsTrim(text) : null;
-            // Like upstream registerTools: the configured description and the server's connection instructions.
-            var group = new ToolNamespace(Namespace(entry.Name), string.IsNullOrEmpty(configured) ? null : configured)
+            var summary = McpServersSection.Truncate(ServerSummary(entry.Config.Description, snapshot.Instructions), McpServersSection.MaxServerDescriptionChars);
+            // Like upstream registerTools: server summary (truncated) for the `codemode` section and server instructions.
+            var group = new ToolNamespace(Namespace(entry.Name), string.IsNullOrEmpty(summary) ? null : summary)
                 // index.ts: `describeNamespace("docs")` finds `mcp__docs`.
                 { Aliases = [entry.Name], Instructions = string.IsNullOrEmpty(snapshot.Instructions) ? null : snapshot.Instructions };
             var current = new HashSet<string>(StringComparer.Ordinal);
@@ -145,12 +178,15 @@ public static class McpCatalogPlanner
                 var name = CreateToolName(entry.Name, tool.Name, candidate =>
                     (owners.TryGetValue(candidate, out var existing) && existing != owner) || current.Contains(candidate) || shared.Contains(candidate));
                 owners[name] = owner; current.Add(name);
-                var exposure = McpConfigurationReader.GetToolExposure(entry.Config, tool.Name); exposures.Add(exposure);
+                var demoted = IsDemoted(entry.Config, tool);
+                var exposure = demoted ? McpExposure.Codemode : McpConfigurationReader.GetToolExposure(entry.Config, tool.Name);
+                exposures.Add(exposure);
+                var toolExposure = demoted ? ToolExposure.Codemode : ToToolExposure(exposure);
                 var description = tool.Description is { } offered ? McpJson.JsTrim(offered) : null;
                 if (string.IsNullOrEmpty(description)) description = tool.Title ?? tool.AnnotationTitle;
                 if (string.IsNullOrEmpty(description)) description = $"MCP tool {tool.Name} from server {entry.Name}";
                 tools.Add(new(entry.Name, tool.Name, name, entry.Name + "/" + tool.Name, description,
-                    NormalizeInputSchema(tool.InputSchema), group, exposure, ToToolExposure(exposure), entry.Config.TimeoutSeconds * 1000,
+                    NormalizeInputSchema(tool.InputSchema), group, exposure, toolExposure, entry.Config.TimeoutSeconds * 1000,
                     snapshot.Instructions) { Annotations = tool.Annotations, OutputSchema = tool.OutputSchema });
             }
         }

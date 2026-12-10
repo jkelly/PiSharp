@@ -243,7 +243,9 @@ internal sealed partial class InteractiveMode
 
     private async Task CompleteProviderAuthenticationAsync(string providerId, string providerName, string authType)
     {
-        var actionLabel = authType == "oauth" ? $"Logged in to {providerName}" : $"Saved API key for {providerName}";
+        var actionLabel = authType == "oauth"
+            ? (ProviderAuthCatalog.Find(providerId)?.OAuth?.SignedInLabel ?? $"Logged in to {providerName}")
+            : $"Saved API key for {providerName}";
         await RefreshStoredCredentialTypesAsync();
         try { await context.OnCredentialsChanged(providerId); } catch { }
         await RefreshAvailableModelsAsync();

@@ -37,7 +37,7 @@ public static class McpServersSection
         if (reaches.Contains("tool_search")) intro += " Load the tools of `tool_search` servers with `tool_search`.";
         var heads = listed.Select((server, index) => $"- {McpCatalogPlanner.Namespace(server.Entry.Name)} ({reaches[index]})").ToArray();
         static string[] Omitted(int count) =>
-            count > 0 ? [$"- \u2026 {count} more server{(count == 1 ? "" : "s")}; find their tools with searchTools()"] : [];
+            count > 0 ? [$"- \u2026 {count} more server{(count == 1 ? "" : "s")}; find their tools with api()"] : [];
         // Characters of the intro, the first `kept` server lines without descriptions, and the omission line.
         int Size(int kept) => string.Join("\n", heads.Take(kept).Prepend(intro).Concat(Omitted(listed.Length - kept))).Length;
         var kept = listed.Length;
@@ -64,7 +64,7 @@ public static class McpServersSection
         return string.Equals(current, desired, StringComparison.Ordinal) ? null : new(Name, desired);
     }
 
-    private static string Truncate(string text, int max)
+    internal static string Truncate(string text, int max)
     {
         if (text.Length <= max) return text;
         return max <= 1 ? "" : text[..(max - 1)].TrimEnd(McpJson.JsWhiteSpace) + "\u2026";

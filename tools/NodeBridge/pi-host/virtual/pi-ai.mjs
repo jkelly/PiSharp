@@ -1,9 +1,10 @@
-// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/ai/src/compat.ts.
+// Pi 1a6ac0bd5f435e21e35f1f9314ac24765664820d (MIT): packages/ai/src/compat.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged except for the marked PiSharp adaptations).
 export * from "./ai/api/anthropic-messages.lazy.mjs";
 export * from "./ai/api/azure-openai-responses.lazy.mjs";
 export * from "./ai/api/bedrock-converse-stream.lazy.mjs";
 export * from "./ai/api/google-generative-ai.lazy.mjs";
+export * from "./ai/api/google-interactions.lazy.mjs";
 export * from "./ai/api/google-vertex.lazy.mjs";
 export * from "./ai/api/mistral-conversations.lazy.mjs";
 export * from "./ai/api/openai-codex-responses.lazy.mjs";
@@ -21,6 +22,7 @@ import { anthropicMessagesApi } from "./ai/api/anthropic-messages.lazy.mjs";
 import { azureOpenAIResponsesApi } from "./ai/api/azure-openai-responses.lazy.mjs";
 import { bedrockConverseStreamApi } from "./ai/api/bedrock-converse-stream.lazy.mjs";
 import { googleGenerativeAIApi } from "./ai/api/google-generative-ai.lazy.mjs";
+import { googleInteractionsApi } from "./ai/api/google-interactions.lazy.mjs";
 import { googleVertexApi } from "./ai/api/google-vertex.lazy.mjs";
 import { mistralConversationsApi } from "./ai/api/mistral-conversations.lazy.mjs";
 import { openAICodexResponsesApi } from "./ai/api/openai-codex-responses.lazy.mjs";
@@ -128,6 +130,10 @@ const BUILTIN_APIS = [
     [
         "google-vertex",
         googleVertexApi()
+    ],
+    [
+        "google-interactions",
+        googleInteractionsApi()
     ],
     [
         "mistral-conversations",

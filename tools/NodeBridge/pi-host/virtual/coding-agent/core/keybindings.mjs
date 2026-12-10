@@ -1,4 +1,4 @@
-// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/coding-agent/src/core/keybindings.ts.
+// Pi 1a6ac0bd5f435e21e35f1f9314ac24765664820d (MIT): packages/coding-agent/src/core/keybindings.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 import { TUI_KEYBINDINGS, KeybindingsManager as TuiKeybindingsManager } from "../../pi-tui.mjs";
 import { existsSync, readFileSync } from "fs";
@@ -333,36 +333,59 @@ function orderKeybindingsConfig(config) {
     return ordered;
 }
 function loadRawConfig(path) {
-    if (!existsSync(path)) return undefined;
+    if (!existsSync(path)) return {};
     try {
         const parsed = JSON.parse(stripBom(readFileSync(path, "utf-8")));
-        if (typeof parsed !== "object" || parsed === null) return undefined;
-        return parsed;
-    } catch  {
-        return undefined;
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+            return {
+                error: "expected a JSON object"
+            };
+        }
+        return {
+            config: parsed
+        };
+    } catch (error) {
+        return {
+            error: error instanceof Error ? error.message : String(error)
+        };
     }
 }
 export class KeybindingsManager extends TuiKeybindingsManager {
     configPath;
-    constructor(userBindings = {}, configPath){
+    loadError;
+    constructor(userBindings = {}, configPath, loadError){
         super(KEYBINDINGS, userBindings);
         this.configPath = configPath;
+        this.loadError = loadError;
     }
     static create(agentDir = getAgentDir()) {
         const configPath = join(agentDir, "keybindings.json");
-        const userBindings = KeybindingsManager.loadFromFile(configPath);
-        return new KeybindingsManager(userBindings, configPath);
+        const { bindings, error } = KeybindingsManager.loadFromFile(configPath);
+        return new KeybindingsManager(bindings, configPath, error);
     }
     reload() {
         if (!this.configPath) return;
-        this.setUserBindings(KeybindingsManager.loadFromFile(this.configPath));
+        const { bindings, error } = KeybindingsManager.loadFromFile(this.configPath);
+        this.loadError = error;
+        this.setUserBindings(bindings);
+    }
+    getLoadError() {
+        return this.loadError;
     }
     getEffectiveConfig() {
         return this.getResolvedBindings();
     }
     static loadFromFile(path) {
-        const rawConfig = loadRawConfig(path);
-        if (!rawConfig) return {};
-        return toKeybindingsConfig(migrateKeybindingsConfig(rawConfig).config);
+        const { config, error } = loadRawConfig(path);
+        if (error) return {
+            bindings: {},
+            error: `Invalid keybindings file ${path}: ${error}`
+        };
+        if (!config) return {
+            bindings: {}
+        };
+        return {
+            bindings: toKeybindingsConfig(migrateKeybindingsConfig(config).config)
+        };
     }
 }

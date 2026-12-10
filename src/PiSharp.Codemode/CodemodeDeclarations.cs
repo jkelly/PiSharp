@@ -63,6 +63,65 @@ public static partial class CodemodeDeclarations
     /// <summary>The type a tool call resolves to: the output schema's type, and <c>unknown</c> without a schema.</summary>
     public static string RenderToolOutputType(JsonElement? schema) => schema is null ? "unknown" : SchemaToType(schema.Value);
 
+    /// <summary>What a call of tool <paramref name="name"/> resolves to, in one line, or null for a string (a tool's text
+    /// output, which hosts tell the model is the default): the field names of an object (<c>{ output, exit_code, full_output_path? }</c>,
+    /// with object-typed fields one level deep and the values of <c>const</c> fields), the field names of each object in a union,
+    /// the rendered type when it fits on one line, or a pointer to <c>api()</c> for anything longer (#11501).</summary>
+    public static string? DescribeToolOutput(string name, JsonElement? schema)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var type = RenderToolOutputType(schema);
+        if (type == "string") return null;
+        var fields = schema is null ? null : DescribeFields(schema.Value, schema.Value, 1) ?? DescribeUnionFields(schema.Value, schema.Value);
+        if (!string.IsNullOrEmpty(fields)) return $"`{fields}`";
+        if (!type.Contains('\n', StringComparison.Ordinal)) return $"`{type}`";
+        return $"a value; `await api({Js.Stringify(name)})` shows its type";
+    }
+
+    private static string? DescribeFields(JsonElement schema, JsonElement root, int depth)
+    {
+        schema = FollowRef(schema, root);
+        if (schema.ValueKind != JsonValueKind.Object) return null;
+        if (!Get(schema, "type", out var type) || type.ValueKind != JsonValueKind.String || type.GetString() != "object" ||
+            !Get(schema, "properties", out var properties) || properties.ValueKind != JsonValueKind.Object) return null;
+        var requiredNames = Get(schema, "required", out var requiredList) && requiredList.ValueKind == JsonValueKind.Array
+            ? requiredList.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String).Select(item => item.GetString()!).ToHashSet(StringComparer.Ordinal)
+            : [];
+        var fields = Properties(properties).Select(field =>
+        {
+            var resolved = FollowRef(field.Value, root);
+            var nested = resolved.ValueKind == JsonValueKind.Object && Get(resolved, "const", out var constant) ? Js.Stringify(constant)
+                : depth > 0 ? DescribeFields(field.Value, root, depth - 1) : null;
+            return $"{field.Key}{(requiredNames.Contains(field.Key) ? "" : "?")}{(string.IsNullOrEmpty(nested) ? "" : ": " + nested)}";
+        });
+        return $"{{ {string.Join(", ", fields)} }}";
+    }
+
+    private static string? DescribeUnionFields(JsonElement schema, JsonElement root)
+    {
+        schema = FollowRef(schema, root);
+        if (schema.ValueKind != JsonValueKind.Object) return null;
+        var variants = Get(schema, "anyOf", out var anyOf) ? anyOf : Get(schema, "oneOf", out var oneOf) ? oneOf : default;
+        if (variants.ValueKind != JsonValueKind.Array || variants.GetArrayLength() == 0) return null;
+        var described = variants.EnumerateArray().Select(variant => DescribeFields(variant, root, 0)).ToList();
+        return described.All(fields => fields is not null) ? string.Join(" | ", described) : null;
+    }
+
+    private static JsonElement FollowRef(JsonElement schema, JsonElement root)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var steps = 0;
+        var current = schema;
+        while (current.ValueKind == JsonValueKind.Object && steps++ < MaxRefExpansions)
+        {
+            if (!Get(current, "$ref", out var refValue) || refValue.ValueKind != JsonValueKind.String) break;
+            var reference = refValue.GetString()!;
+            if (!seen.Add(reference) || ResolveSchemaRef(reference, root) is not { } target) break;
+            current = target;
+        }
+        return current;
+    }
+
     /// <summary>A JSON Schema as a TypeScript type expression: objects on one line, or one property per line with <c>//</c> comments
     /// when a property has a description or constraints the type cannot express (<c>// @integer @minimum 1 @default 20</c>). A result
     /// longer than <paramref name="maxChars"/> is rendered again without the constraint tags, and is <c>unknown</c> if it is still

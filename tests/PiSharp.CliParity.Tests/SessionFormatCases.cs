@@ -125,7 +125,7 @@ internal static partial class Program
             var lines = actual[index].Split('\n', StringSplitOptions.RemoveEmptyEntries);
             foreach (var line in lines)
                 if (PiSharp.AI.StreamingJson.JsonReformat(line) != line) problems.Add("not JSON.stringify(entry): " + line);
-            var want = NormalizeSession(FollowReviewedThinkingCheckpoint(expected[index].Select(FollowPi120).Select(FollowPi150), name), "pi + authored C13 delta", problems);
+            var want = NormalizeSession(FollowReviewedThinkingCheckpoint(expected[index].Select(FollowPi120).Select(FollowPi150).Select(FollowPi190), name), "pi + authored C13 delta", problems);
             var have = NormalizeSession(lines.Select(line => Scrub(line, sandbox.Root)), "pisharp", problems);
             for (var line = 0; line < Math.Max(want.Count, have.Count); line++)
             {
@@ -245,6 +245,45 @@ internal static partial class Program
 
     private static string FollowPi150(string line) => line.Contains("\"stopReason\":\"error\"", StringComparison.Ordinal) ? line
         : CalculatedCost.Replace(line, "$1,\"totalFromProvider\":false}");
+
+    /// <summary>Authored Pi 1.9.0 codemode deltas over captured v1.2.0 scenarios: direct tools resolving to text (edit, write) omit
+    /// their Codemode suffix, and the codemode tool carries the 1.9.0 api() description.</summary>
+    private static string FollowPi190(string line)
+    {
+        if (!line.Contains("\"toolsAdded\"", StringComparison.Ordinal)) return line;
+        var root = JsonNode.Parse(line)!.AsObject();
+        if (root["message"]?["toolsAdded"] is not JsonArray tools) return line;
+        var changed = false;
+        foreach (var item in tools.OfType<JsonObject>())
+        {
+            var name = item["name"]?.GetValue<string>();
+            var description = item["description"]?.GetValue<string>();
+            if (description is null) continue;
+            if (name is "edit" or "write")
+            {
+                var suffix = $"\n\nCodemode: `tools.{name}(args)` resolves to a string.";
+                if (description.EndsWith(suffix, StringComparison.Ordinal))
+                {
+                    item["description"] = description[..^suffix.Length];
+                    changed = true;
+                }
+            }
+            else if (name == "codemode")
+            {
+                var docsMatch = Regex.Match(description, @"Read (.+?) first\.$", RegexOptions.CultureInvariant);
+                if (docsMatch.Success)
+                {
+                    item["description"] =
+                        "Run JavaScript in a sandbox: the input is the raw body of an async function (not JSON, no code fence). Tools are `await tools.<name>(args)`: the tools you are offered, and the tools and namespaces in the `codemode` section. Calls resolve to JSON values, or text for tools without an output type, and reject on failure, unless a tool with an output type resolves with a value reporting it (check its fields). Only what you `return` or `text()` comes back, so filter, join and count inside the script.\n" +
+                        "Before first use, `return await api(...)` shows APIs: a namespace (signatures, or its tool names when it is large), tools by name (with their whole documentation), or `{ query: \"what you want to do\", namespace? }` to search. Ask for everything you need in one call; \"\u2026\" marks text cut short.\n" +
+                        "Also: `console.log()`, `image(dataUrlOrImageBlock)`, `exit()`, `store(key, value)`/`load(key)` across calls, an optional first line `// @options: {\"max_output_tokens\": 10000, \"timeout_ms\": 60000}`.\n" +
+                        "`models`: classifiers and image generation, described in the same file. When a script does not work as described: " + docsMatch.Groups[1].Value + ".";
+                    changed = true;
+                }
+            }
+        }
+        return changed ? root.ToJsonString(new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) : line;
+    }
 
     private static List<string> NormalizeSession(IEnumerable<string> lines, string side, List<string> problems)
     {

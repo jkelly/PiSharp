@@ -161,10 +161,16 @@ public static class DurableCodemode
             Tools = [CreateTool(options), .. options.Models == false ? [] : CodemodeModels.CreateModelTools()],
             Sections =
             [
-                Define.Section("codemode", (input, _) => ValueTask.FromResult(CodemodeDescribe.Section(
-                    // Deferred tools are found with `searchTools()`, as the coding agent leaves them out too.
-                    [.. input.Agent.Callable.Where(tool => !tool.Name.StartsWith(CodemodeModels.InternalPrefix, StringComparison.Ordinal) && !tool.Deferred)],
-                    input.Agent.Extensions, budget))),
+                Define.Section("codemode", (input, _) =>
+                {
+                    var callable = input.Agent.Callable
+                        .Where(tool => !tool.Name.StartsWith(CodemodeModels.InternalPrefix, StringComparison.Ordinal) && !tool.Deferred)
+                        .ToList();
+                    var offered = callable.Where(tool => input.Agent.Tools.Any(candidate => candidate.Name == tool.Name)).ToList();
+                    return ValueTask.FromResult(CodemodeDescribe.Section(
+                        [.. callable.Where(tool => !offered.Contains(tool))],
+                        input.Agent.Extensions, budget, offered));
+                }),
             ],
         });
     }
@@ -176,22 +182,17 @@ internal sealed class DurableCodemodeCall
 {
     private const int ArgsPreviewChars = 200;
     private const int ErrorPreviewChars = 500;
-    private const int DefaultSearchLimit = 8;
     private const int MaxTruncationExamples = 5;
     private const int MaxTruncationMessageChars = 2048;
-    /// <summary>Globals for finding tools, answered from the start data, so a replay sees what the first run saw.</summary>
-    private static readonly ImmutableArray<string> DiscoveryGlobals = ["searchTools", "describeTool", "describeNamespace"];
 
     /// <summary>One tool as the script sees it: <c>tools.&lt;jsName&gt;</c>. <c>Structured</c>: the tool declares a structured output schema,
     /// so an error result with a value resolves with it. <c>Hidden</c>: an internal tool of this extension, which scripts reach only through a
     /// global such as <c>models.classify()</c>.</summary>
     private sealed record DeclaredTool(string Name, string JsName, string Description, bool Structured, bool Hidden);
 
-    private sealed record NamespaceEntry(string Name, string? Description, string? Instructions, ImmutableArray<string> Tools);
-
     /// <summary>What a call starts with; a rerun starts the VM from exactly this (the JSON is upstream's <c>Start</c>).</summary>
     private sealed record StartData(JsonNumberValue Version, double StartedAt, uint Seed, string? Fingerprint, double? Deadline,
-        ImmutableArray<DeclaredTool> Tools, ImmutableArray<NamespaceEntry> Namespaces, ImmutableArray<(string Name, bool Spread)> Globals,
+        ImmutableArray<DeclaredTool> Tools, ImmutableArray<(string Name, bool Spread)> Globals,
         long MaxOutputTokens, JsonObjectValue Store);
 
     private sealed record GlobalEntry(string Name, JsonValue? Args, JsonObjectValue Outcome);
@@ -313,19 +314,13 @@ internal sealed class DurableCodemodeCall
         var agent = await api.AgentAsync(context);
         var tools = agent.Callable.Select(tool => new DeclaredTool(tool.Name, CodemodeIdentifier.ToIdentifier(tool.Name), CodemodeDescribe.SampleOf(tool),
             tool.StructuredOutputSchema is not null, tool.Name.StartsWith(CodemodeModels.InternalPrefix, StringComparison.Ordinal))).ToImmutableArray();
-        var callable = agent.Callable.Where(tool => !tool.Name.StartsWith(CodemodeModels.InternalPrefix, StringComparison.Ordinal)).ToList();
         IEnumerable<string> models = options.Models == false ? [] : [.. CodemodeModels.CatalogGlobals, .. CodemodeModels.ModelCallGlobals];
         ImmutableArray<(string Name, bool Spread)> globals =
         [
-            .. DiscoveryGlobals.Select(name => (name, true)),
+            .. CodemodeDiscovery.DiscoveryGlobals.Select(name => (name, true)),
             .. models.Select(name => (name, true)),
             .. (options.Globals ?? []).Select(global => (global.Name, global.Spread)),
         ];
-        // The namespaces the selected extensions declare, with their tools; one without tools yet is listed too.
-        var toolNamespaces = CodemodeDescribe.NamespacesOf(agent.Extensions);
-        var namespaces = CodemodeDescribe.DeclaredNamespaces(agent.Extensions).Select(found => (found.Name, Description: (string?)found.Description,
-            found.Instructions, Tools: callable.Where(tool => toolNamespaces.TryGetValue(tool.Name, out var own) && own.Name == found.Name)
-                .Select(tool => tool.Name).ToList())).ToList();
         var now = Now();
         var seed = BitConverter.ToUInt32(RandomNumberGenerator.GetBytes(4));
         var startJson = new List<KeyValuePair<string, JsonValue>>
@@ -336,13 +331,6 @@ internal sealed class DurableCodemodeCall
         };
         if (parsed.Options.TimeoutMs is { } timeout) startJson.Add(KeyValuePair.Create("deadline", (JsonValue)(now + timeout)));
         startJson.Add(KeyValuePair.Create("tools", (JsonValue)JsonValue.Array(tools.Select(ToolJson))));
-        startJson.Add(KeyValuePair.Create("namespaces", (JsonValue)JsonValue.Array(namespaces.Select(entry => (JsonValue)JsonValue.Object(
-        [
-            KeyValuePair.Create("name", (JsonValue)entry.Name),
-            .. entry.Description is null ? [] : new[] { KeyValuePair.Create("description", (JsonValue)entry.Description) },
-            .. entry.Instructions is null ? [] : new[] { KeyValuePair.Create("instructions", (JsonValue)entry.Instructions) },
-            KeyValuePair.Create("tools", (JsonValue)JsonValue.Array(entry.Tools.Select(name => (JsonValue)name))),
-        ])))));
         startJson.Add(KeyValuePair.Create("globals", (JsonValue)JsonValue.Array(globals.Select(global => (JsonValue)JsonValue.Object(
         [
             KeyValuePair.Create("name", (JsonValue)global.Name), KeyValuePair.Create("spread", (JsonValue)global.Spread),
@@ -460,9 +448,6 @@ internal sealed class DurableCodemodeCall
             ((JsonStringValue)tool["jsName"]).Value, ((JsonStringValue)tool["description"]).Value,
             tool.TryGetValue("structured", out var structured) && structured is JsonBooleanValue { Value: true },
             tool.TryGetValue("hidden", out var hidden) && hidden is JsonBooleanValue { Value: true }))],
-        [.. ((JsonArrayValue)value["namespaces"]).Cast<JsonObjectValue>().Select(entry => new NamespaceEntry(((JsonStringValue)entry["name"]).Value,
-            OptionalText(entry, "description"), OptionalText(entry, "instructions"),
-            [.. ((JsonArrayValue)entry["tools"]).Select(name => ((JsonStringValue)name).Value)]))],
         [.. ((JsonArrayValue)value["globals"]).Cast<JsonObjectValue>().Select(global => (((JsonStringValue)global["name"]).Value,
             global["spread"] is JsonBooleanValue { Value: true }))],
         (long)((JsonNumberValue)value["maxOutputTokens"]).Value,
@@ -1059,7 +1044,7 @@ internal sealed class DurableCodemodeCall
 
     private async Task<CodemodeOutcome> CallGlobal(CodemodeHostCall call)
     {
-        var discovery = DiscoveryGlobals.Contains(call.Name);
+        var discovery = CodemodeDiscovery.DiscoveryGlobals.Contains(call.Name);
         var catalog = CodemodeModels.CatalogGlobals.Contains(call.Name);
         var global = discovery || catalog ? null : options.Globals?.FirstOrDefault(candidate => candidate.Name == call.Name);
         if (!discovery && !catalog && global is null) return CodemodeOutcome.Failure($"Unknown global {call.Name}");
@@ -1067,7 +1052,7 @@ internal sealed class DurableCodemodeCall
         {
             // `undefined` stays undefined: the journal omits the value, and a replay resolves with undefined again.
             var value = discovery
-                ? Discover(call)
+                ? Discover(await api.AgentAsync(context).ConfigureAwait(false), call)
                 : catalog
                     ? await CodemodeModels.CatalogCall(call.Name, ToValue(call.Args), api.Models, context)
                     : await global!.Execute(ToValue(call.Args), api, context);
@@ -1097,54 +1082,14 @@ internal sealed class DurableCodemodeCall
         if (modelWaiters.TryDequeue(out var next)) next.TrySetResult();
     }
 
-    /// <summary><c>searchTools()</c>, <c>describeTool()</c>, <c>describeNamespace()</c>: answered from the start data.</summary>
-    private JsonValue? Discover(CodemodeHostCall call)
+    /// <summary><c>api()</c>, <c>searchTools()</c>, <c>describeTool()</c>, <c>describeNamespace()</c>: answered from the agent's tools.</summary>
+    private static JsonValue? Discover(Agent agent, CodemodeHostCall call)
     {
-        var args = ToValue(call.Args) as JsonArrayValue ?? JsonArrayValue.Empty;
-        JsonValue? At(int index) => index < args.Count ? args[index] : null;
-        var namespaces = start.Namespaces;
-        var tools = start.Tools.Where(tool => !tool.Hidden).ToList();
-        NamespaceEntry? NamespaceOfTool(string name) => namespaces.FirstOrDefault(entry => entry.Tools.Contains(name));
-        static bool MatchesNamespace(NamespaceEntry entry, string query) =>
-            entry.Name == query || CodemodeIdentifier.ToIdentifier(entry.Name) == CodemodeIdentifier.ToIdentifier(query);
-        if (call.Name == "describeTool")
-        {
-            if (At(0) is not JsonStringValue name) throw new InvalidOperationException("describeTool() expects a tool name");
-            return tools.FirstOrDefault(tool => tool.Name == name.Value || tool.JsName == name.Value)?.Description is { } description ? (JsonValue)description : null;
-        }
-        if (call.Name == "describeNamespace")
-        {
-            if (At(0) is not JsonStringValue name) throw new InvalidOperationException("describeNamespace() expects a namespace name");
-            var found = namespaces.FirstOrDefault(candidate => MatchesNamespace(candidate, name.Value));
-            if (found is null) return null;
-            return JsonValue.Object(
-            [
-                KeyValuePair.Create("name", (JsonValue)found.Name),
-                .. found.Description is null ? [] : new[] { KeyValuePair.Create("description", (JsonValue)found.Description) },
-                .. found.Instructions is null ? [] : new[] { KeyValuePair.Create("instructions", (JsonValue)found.Instructions) },
-                KeyValuePair.Create("tools", (JsonValue)JsonValue.Array(found.Tools.Select(tool => (JsonValue)CodemodeIdentifier.ToIdentifier(tool)))),
-            ]);
-        }
-        if (At(0) is not JsonStringValue query) throw new InvalidOperationException("searchTools() expects a query string");
-        var searchOptions = At(1) as JsonObjectValue;
-        var limit = searchOptions is not null && searchOptions.TryGetValue("limit", out var given) && given is not JsonNullValue ? given : DefaultSearchLimit;
-        if (limit is not JsonNumberValue { Value: var max } || !double.IsFinite(max) || Math.Floor(max) != max || max <= 0)
-            throw new InvalidOperationException("searchTools() limit must be a positive integer");
-        var inNamespace = searchOptions is not null && searchOptions.TryGetValue("namespace", out var named) ? named : null;
-        if (inNamespace is not null and not JsonNullValue and not JsonStringValue) throw new InvalidOperationException("searchTools() namespace must be a string");
-        var documents = tools.SelectMany(tool =>
-        {
-            var own = NamespaceOfTool(tool.Name);
-            if (inNamespace is JsonStringValue wanted && (own is null || !MatchesNamespace(own, wanted.Value))) return [];
-            var namespaceText = own is null ? "" : string.Join(" ", own.Name, own.Description ?? "", own.Instructions ?? "");
-            // `Description` is the tool's sample: its description and declaration, with the parameters' names and descriptions.
-            return new[] { new SearchDocument(tool.Name, tool.Description, namespaceText) };
-        }).ToList();
-        return JsonValue.Array(Search.RankDocuments(query.Value, documents, max >= int.MaxValue ? int.MaxValue : (int)max).Select(name =>
-        {
-            var tool = tools.First(candidate => candidate.Name == name);
-            return (JsonValue)JsonValue.Object([KeyValuePair.Create("name", (JsonValue)tool.JsName), KeyValuePair.Create("description", (JsonValue)tool.Description)]);
-        }));
+        var args = call.Args is { } supplied && supplied.Value.ValueKind == System.Text.Json.JsonValueKind.Array
+            ? supplied.Value.EnumerateArray().ToList()
+            : [];
+        var result = CodemodeDiscovery.Discover(CodemodeDescribe.DiscoveryCatalog(agent), call.Name, args);
+        return result is null ? null : JsonValue.FromData(result);
     }
 
     /// <summary>

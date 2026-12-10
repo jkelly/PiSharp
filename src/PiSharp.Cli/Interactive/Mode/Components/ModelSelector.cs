@@ -45,6 +45,10 @@ internal static class ModelJson
     public static string Id(JsonObject model) => Str(model, "id");
     public static string Provider(JsonObject model) => Str(model, "provider");
     public static string Name(JsonObject model) => Str(model, "name");
+    public static string? Label(JsonObject? model) =>
+        model?["label"] is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 0 ? text : null;
+    public static double? Rank(JsonObject? model) =>
+        model?["rank"] is JsonValue value && value.TryGetValue<double>(out var number) ? number : null;
 
     /// <summary>Source getModelType: <c>model.type ?? "chat"</c>.</summary>
     public static string Type(JsonObject model) => model["type"] is JsonValue value && value.TryGetValue<string>(out var type) ? type : "chat";
@@ -396,8 +400,8 @@ internal sealed class ModelSelectorComponent : Container, IComponent, IFocusable
             var filtered = Fuzzy.Filter(activeModels, query, item =>
             {
                 var defaultText = IsDefaultModel(item.Model) ? " default" : "";
-                return $"{ModelSearch.GetModelSelectorSearchText(new ModelSearchItem(item.Id, item.Provider, ModelJson.Str(item.Model, "name")))}{defaultText}";
-            });
+                return $"{ModelSearch.GetModelSelectorSearchText(new ModelSearchItem(item.Id, item.Provider, ModelJson.Str(item.Model, "name"), ModelJson.Label(item.Model)))}{defaultText}";
+            }, item => ModelSearch.GetModelSearchPenalty(ModelJson.Rank(item.Model)));
             if (IsDefaultSearch(query))
             {
                 var defaultItems = activeModels.Where(item => IsDefaultModel(item.Model)).ToList();
@@ -436,8 +440,9 @@ internal sealed class ModelSelectorComponent : Container, IComponent, IFocusable
             var modelText = isSelected ? theme.Fg("accent", item.Id) : item.Id;
             var name = ModelSearch.GetDistinctModelName(item.Id, ModelJson.Name(item.Model));
             var nameText = name is not null ? theme.Fg("muted", $" ({name})") : "";
+            var labelText = ModelJson.Label(item.Model) is { } label ? theme.Fg("muted", $" · {label}") : "";
             var providerBadge = theme.Fg("muted", $"[{item.Provider}]");
-            var line = $"{cursor}{currentMarker}{modelText}{nameText} {providerBadge}{defaultBadge}";
+            var line = $"{cursor}{currentMarker}{modelText}{nameText}{labelText} {providerBadge}{defaultBadge}";
 
             listContainer.AddChild(new Text(line, 0, 0));
         }

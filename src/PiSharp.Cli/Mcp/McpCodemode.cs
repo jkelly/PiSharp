@@ -23,12 +23,14 @@ internal static class McpCodemode
     internal const string Name = CodemodeToolDefinition.Name, RegistrationId = "codemode";
 
     /// <summary>A fresh definition for one generation; each binds to exactly one attachment.</summary>
-    internal static McpDiscoveryExecutableDefinition Create(CodemodeMode mode, int? inlineBudget, Func<ICodemodeModelRuntime?> models, bool defaultActive = true)
+    internal static McpDiscoveryExecutableDefinition Create(CodemodeMode mode, int? inlineBudget, Func<ICodemodeModelRuntime?> models,
+        bool defaultActive = true, Func<IReadOnlySet<string>?>? getListedTools = null)
     {
         var withModels = true;
-        return McpDiscoveryExecutableDefinition.CreateCodemode(RegistrationId, CodemodeToolDefinition.CreateDescription([], withModels),
+        return McpDiscoveryExecutableDefinition.CreateCodemode(RegistrationId, CodemodeToolDefinition.DescribeScripts(withModels),
             (code, attachment, invocation, token) => new(ExecuteAsync(code, attachment, invocation, models, token)),
-            loadout => CodemodeToolDefinition.PrepareLoadout(loadout, mode, withModels, inlineBudget, tool => tool.OutputSchema ?? OutputSchema(tool.Name, tool.Namespace)),
+            loadout => CodemodeToolDefinition.PrepareLoadout(loadout, mode,
+                tool => tool.OutputSchema ?? OutputSchema(tool.Name, tool.Namespace), getListedTools),
             descriptor => descriptor with
             {
                 DefaultActive = defaultActive, PromptGuidelines = CodemodeToolDefinition.PromptGuidelines,
@@ -48,9 +50,19 @@ internal static class McpCodemode
     };
 
     /// <summary>index.ts reachesServer: whether a call that reaches <paramref name="reach"/> (<c>ToolDefinition.reachesTools</c>) needs
-    /// the server: it reaches every tool, or one of its words contains the server's namespace.</summary>
-    internal static bool ReachesServer(ToolReach reach, string server) =>
-        reach.Reaches(PiSharp.Extensions.Mcp.Configuration.McpCatalogPlanner.Namespace(server));
+    /// the server: it reaches every tool, or one of its words contains the server's namespace, compared without case and punctuation
+    /// as codemode resolves members (<c>tools.MCP__Docs__search</c> calls <c>mcp__docs__search</c>).</summary>
+    internal static bool ReachesServer(ToolReach reach, string server)
+    {
+        ArgumentNullException.ThrowIfNull(reach);
+        ArgumentNullException.ThrowIfNull(server);
+        if (reach.IsAll) return true;
+        var ns = Comparable(PiSharp.Extensions.Mcp.Configuration.McpCatalogPlanner.Namespace(server));
+        return reach.Words.Any(word => Comparable(word).Contains(ns, StringComparison.Ordinal));
+    }
+
+    private static string Comparable(string name) =>
+        System.Text.RegularExpressions.Regex.Replace(name.ToLowerInvariant(), "[^a-z0-9]", "");
 
     private static bool IsMcpTool(string name, ToolNamespace? toolNamespace) =>
         name.StartsWith("mcp__", StringComparison.Ordinal) && toolNamespace?.Name.StartsWith("mcp__", StringComparison.Ordinal) == true;

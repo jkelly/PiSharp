@@ -23,14 +23,15 @@ public static class McpDiscoveryToolIdentity
 
     /// <summary>Script globals that list or look up tools and namespaces, which the script may then call by any name.</summary>
     private static readonly Regex DiscoveryGlobals =
-        new("(?<![A-Za-z0-9_])(searchTools|describeNamespace|describeTool|ALL_TOOLS)(?![A-Za-z0-9_])", RegexOptions.CultureInvariant);
-    /// <summary>JavaScript's <c>/\w+/g</c>: runs of ASCII letters, digits and <c>_</c>.</summary>
-    private static readonly Regex Words = new("[A-Za-z0-9_]+", RegexOptions.CultureInvariant);
+        new("(?<![A-Za-z0-9_])(api\\s*\\(|(?:searchTools|describeNamespace|describeTool|ALL_TOOLS)(?![A-Za-z0-9_]))", RegexOptions.CultureInvariant);
+    /// <summary>Dotted word chains (e.g. <c>tools.mcp.docs.search</c>) normalized to <c>__</c> identifiers, matching <c>\\w+(?:\\s*\\.\\s*\\w+)*</c>.</summary>
+    private static readonly Regex DottedWords = new("[A-Za-z0-9_]+(?:\\s*\\.\\s*[A-Za-z0-9_]+)*", RegexOptions.CultureInvariant);
+    private static readonly Regex DottedSeparator = new("\\s*\\.\\s*", RegexOptions.CultureInvariant);
 
     /// <summary>codemode/tool.ts getScriptReach, codemode's <c>reachesTools</c>: every tool when the script uses a discovery global
-    /// (<c>searchTools</c>, <c>describeNamespace</c>, <c>describeTool</c>, <c>ALL_TOOLS</c>), else the words of its source, so
-    /// <c>tools.mcp__docs__search</c> and <c>tools["mcp__docs__" + name]</c> both name the <c>mcp__docs</c> namespace. Input without
-    /// a string <c>code</c> reaches nothing.</summary>
+    /// (<c>api()</c>, <c>searchTools</c>, <c>describeNamespace</c>, <c>describeTool</c>, <c>ALL_TOOLS</c>), else the words and
+    /// dotted chains of its source joined with <c>__</c>, so <c>tools.mcp__docs__search</c>, <c>tools.mcp.docs.search</c> and
+    /// <c>tools["mcp__docs__" + name]</c> all name the <c>mcp__docs</c> namespace. Input without a string <c>code</c> reaches nothing.</summary>
     public static ToolReach CodemodeReach(JsonData input)
     {
         ArgumentNullException.ThrowIfNull(input);
@@ -43,7 +44,9 @@ public static class McpDiscoveryToolIdentity
     public static ToolReach ScriptReach(string source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        return DiscoveryGlobals.IsMatch(source) ? ToolReach.All : ToolReach.Of([.. Words.Matches(source).Select(match => match.Value)]);
+        return DiscoveryGlobals.IsMatch(source)
+            ? ToolReach.All
+            : ToolReach.Of([.. DottedWords.Matches(source).Select(match => DottedSeparator.Replace(match.Value, "__"))]);
     }
 
     /// <summary>tool-search/tool.ts: a query can match any tool that is not declared yet.</summary>

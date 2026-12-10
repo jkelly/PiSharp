@@ -24,7 +24,7 @@ internal sealed class LlamaRegistryLayer(LlamaCatalog catalog, Func<bool>? loade
 
     /// <summary>provider.ts refreshModels with the stored api_key credential of llama.cpp.</summary>
     public Task RefreshAsync(RegistryLayerRefreshContext context) =>
-        catalog.RefreshAsync(new(context.Stored, View(context.Credential), context.AllowNetwork, context.Publish, context.CancellationToken, createHttp?.Invoke()));
+        catalog.RefreshAsync(new(context.Stored, View(context.Credential), context.AllowNetwork, context.Publish, context.CancellationToken, createHttp?.Invoke(), context.Environment));
 
     /// <summary>provider.ts auth.apiKey.check: configured once a server URL is known (credential env, then LLAMA_BASE_URL).</summary>
     public string? CheckAuth(ProviderStoredCredential? credential, Func<string, string?> environment) => LlamaCatalog.Check(View(credential), environment);

@@ -2,9 +2,11 @@
 // createToolSearchToolDefinition) and packages/coding-agent/src/extensions/tool-search/index.ts.
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using PiSharp.Codemode;
 using PiSharp.CodingAgent;
 using PiSharp.Contracts;
 using PiSharp.Extensions;
+using PiSharp.Extensions.Mcp.Configuration;
 using PiSharp.Extensions.Mcp.Discovery;
 
 namespace PiSharp.Cli.Mcp;
@@ -56,16 +58,29 @@ internal static class McpToolSearch
         {
             var active = session.GetToolActivationSelection().Names;
             var candidates = session.CaptureToolCatalogRegistry().RegisteredTools
-                .Where(tool => ToolSearch.IsSearchable(tool.Exposure) && !active.Contains(tool.Adapter.Name, StringComparer.Ordinal)).ToArray();
-            var documents = candidates.Select(tool => ToolSearch.CreateDocument(tool.Adapter.Name, Description(tool),
-                tool.Declaration.Value.TryGetProperty("parameters", out var parameters) ? parameters : default, tool.Namespace)).ToArray();
-            var matches = new Bm25Ranker().Rank(query, documents, limit);
+                .Where(tool => ToolSearch.IsSearchable(tool.Exposure) &&
+                    !active.Contains(tool.Adapter.Name, StringComparer.Ordinal) &&
+                    McpCatalogPlanner.IsMcpInputSchemaDeclarable(Parameters(tool))).ToArray();
+            var namespaces = candidates.Where(tool => tool.Namespace is not null)
+                .GroupBy(tool => tool.Namespace!.Name, StringComparer.Ordinal)
+                .Select(group =>
+                {
+                    var ns = group.First().Namespace!;
+                    return new CodemodeDiscoveryNamespace(ns.Name, ns.Description, ns.Instructions) { Aliases = ns.Aliases };
+                }).ToList();
+            var catalog = new CodemodeDiscoveryCatalog(
+                candidates.Select(tool => new CodemodeDiscoveryTool(tool.Adapter.Name, Description(tool),
+                    Parameters(tool), tool.OutputSchema?.Value) { Namespace = tool.Namespace?.Name }).ToList(),
+                namespaces);
+            var matches = CodemodeDiscovery.SearchCatalog(catalog, query, limit);
             token.ThrowIfCancellationRequested();
             if (matches.Count > 0) session.ScheduleToolActivation([.. active, .. matches.Select(match => match.Name)], token);
-            return [.. matches.Select(match => new ToolSearchResultTool(match.Name,
-                Description(candidates.First(tool => tool.Adapter.Name == match.Name))))];
+            return [.. matches.Select(match => new ToolSearchResultTool(match.Name, match.Description ?? ""))];
         }
     }
+
+    private static JsonElement Parameters(SessionRegisteredTool tool) =>
+        tool.Declaration.Value.TryGetProperty("parameters", out var parameters) ? parameters : default;
 
     private static string Description(SessionRegisteredTool tool) =>
         tool.Declaration.Value.TryGetProperty("description", out var description) && description.ValueKind == JsonValueKind.String

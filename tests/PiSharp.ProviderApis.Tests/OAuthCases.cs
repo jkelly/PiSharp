@@ -116,7 +116,7 @@ internal static partial class Program
         Check(refreshed.ProviderData["clientId"] == "client-xyz" && refreshed.ProviderJson.ContainsKey("scopes"), "refreshed credential keeps clientId and scopes");
         // One refresh registry: every upstream OAuth provider refreshes a stored credential (auth/oauth/load.ts).
         var registered = PiSharp.Cli.Extensions.NativeExtensionModelOperations.DefaultOAuthRefreshes(NoEnvironment, () => new HttpClient(), time);
-        Equal("anthropic,github-copilot,kimi-coding,meta,openai,openai-codex,openrouter,radius,xai", string.Join(",", registered.Keys.Order(StringComparer.Ordinal)), "registered refreshes");
+        Equal("anthropic,github-copilot,google-ai-ultra,kimi-coding,meta,openai,openai-codex,openrouter,radius,xai", string.Join(",", registered.Keys.Order(StringComparer.Ordinal)), "registered refreshes");
         Equal("Stored OpenAI OAuth credential does not contain an issued client ID; reconnect ChatGPT",
             (await Throws<InvalidOperationException>(() => oauth.RefreshAsync("openai", new("a", "r", 1), default))).Message, "no client id");
     }

@@ -70,7 +70,7 @@ internal static partial class Program
             Check(models.GetModel("openai", "no-such-model") is null, "unknown model");
             Check(models.GetModel("no-such-provider", "gpt-4.1") is null, "unknown provider");
             Check(models.GetModels("openai").All(model => model.Provider == "openai" && model.Api == "openai-responses"), "openai chat models");
-            Equal(43, models.Providers.Count, "every built-in provider registers");
+            Equal(44, models.Providers.Count, "every built-in provider registers");
         }),
         // pi-ai 1.2.0 Model.inputLimits (work list area e): the read tool's image limits come from images.resize.
         Case("models.catalog.input-limits-come-from-the-catalog-entry", () =>
@@ -106,7 +106,7 @@ internal static partial class Program
         }),
         Case("models.catalog.every-embedded-shard-matches-its-pinned-hash", () =>
         {
-            Equal(43, DurableBuiltinCatalog.Providers.Length, "frozen and reviewed providers");
+            Equal(44, DurableBuiltinCatalog.Providers.Length, "frozen and reviewed providers");
             foreach (var provider in DurableBuiltinCatalog.Providers)
                 Equal(provider, DurableBuiltinCatalog.Get(provider)!.Provider, "shard " + provider);
             // The shards are PiSharp.Cli's pinned copies, linked rather than copied.
@@ -234,7 +234,7 @@ internal static partial class Program
                 new DurableStreamOptions { Identity = new PiSharp.AI.ClientIdentity { UserAgent = PiSharp.AI.ClientUserAgent.Custom("acme-agent/2") } },
                 CancellationToken.None);
             var detailed = PiSharp.AI.ClientIdentities.FormatUserAgent(null);
-            Check(detailed.StartsWith("pi/1.8.0 (", StringComparison.Ordinal), "the default user agent: " + detailed);
+            Check(detailed.StartsWith("pi/1.9.0 (", StringComparison.Ordinal), "the default user agent: " + detailed);
             // RecordingHandler joins a header's values with commas, and HttpHeaders splits User-Agent into its products and comment.
             static string Recorded(string userAgent)
             {

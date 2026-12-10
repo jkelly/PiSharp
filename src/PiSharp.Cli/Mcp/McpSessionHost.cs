@@ -183,7 +183,7 @@ internal sealed record McpSessionHost(string AgentDirectory, string HomeDirector
         var credentials = new McpOAuthCredentialStore(Credentials ?? McpOAuthFileCredentialBackend.InAgentDirectory(AgentDirectory));
         var serverLog = new McpServerLog(Path.Combine(AgentDirectory, "mcp.log"));
         // One source for every generation: the profile admits a single servers prompt source for its lifetime.
-        var promptSource = new McpServersPromptSource();
+        var promptSource = new McpServersPromptSource { CodemodeMode = codemodeMode, CodemodeInlineBudget = inlineBudget };
         var hostStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         McpProfileRuntimeAdmission admission = async (currentCwd, generation, nativeRegistry, exactPolicy, token) =>
         {
@@ -259,7 +259,7 @@ internal sealed record McpSessionHost(string AgentDirectory, string HomeDirector
                 bool codemodeReachable;
                 if (codemodeLoaded && !definitions.Any(definition => definition.Kind == McpDiscoveryKind.Codemode) && selection?.IsAllowed(McpCodemode.Name) != false)
                 {
-                    definitions = definitions.Add(McpCodemode.Create(codemodeMode, inlineBudget, codemodeModels, codemodeActivated));
+                    definitions = definitions.Add(McpCodemode.Create(codemodeMode, inlineBudget, codemodeModels, codemodeActivated, () => promptSource.LastListedDirectTools));
                     codemodeReachable = codemodeActivated || Named(McpCodemode.Name);
                 }
                 else codemodeReachable = definitions.Any(definition => definition.Kind == McpDiscoveryKind.Codemode) ||
@@ -317,6 +317,12 @@ internal sealed record McpSessionHost(string AgentDirectory, string HomeDirector
                     ReportBackgroundConnection = report =>
                     {
                         if (report.Failure is { } failure) lock (failures) failures.Add($"{report.Entry.Name}: {Describe(report.Entry, failure)}");
+                        else if (report.Snapshot is { } snap)
+                        {
+                            var demoted = snap.Catalog.Tools.Where(tool => McpCatalogPlanner.IsDemoted(report.Entry.Config, tool)).ToList();
+                            if (demoted.Count > 0)
+                                lock (failures) failures.Add($"{report.Entry.Name}: {string.Join(", ", demoted.Select(t => t.Name))} only reachable from codemode (parameter names providers reject)");
+                        }
                         manager.Settled(report);
                         ObserveBackgroundConnection?.Invoke(report);
                     },
@@ -326,6 +332,9 @@ internal sealed record McpSessionHost(string AgentDirectory, string HomeDirector
                     {
                         try { await resources.UpdateAsync(entry.Name, server, entry.Config.Exposure, snapshot.Catalog.HasResources, cancellation).ConfigureAwait(false); }
                         catch (Exception) when (!cancellation.IsCancellationRequested) { /* The resource tools follow on the next change. */ }
+                        if (snapshot.Catalog.Tools.Any(tool => McpCatalogPlanner.IsDemoted(entry.Config, tool)))
+                            try { await manager.EnsureDiscoveryActiveAsync(cancellation).ConfigureAwait(false); }
+                            catch (Exception) when (!cancellation.IsCancellationRequested) { }
                     },
                     BindManager = (owner, attachment, connections) =>
                     {
