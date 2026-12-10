@@ -71,7 +71,7 @@ public sealed class McpServerManager
     internal const string Usage = "Usage: /mcp, /mcp login [server], /mcp logout [server], /mcp reconnect [server]";
     private static readonly ImmutableArray<(McpExposure Exposure, string Name, string Description)> Exposures =
     [
-        (McpExposure.Codemode, "codemode", "called from codemode scripts, which find them with searchTools()"),
+        (McpExposure.Codemode, "codemode", "called from codemode scripts, which find them with api()"),
         (McpExposure.Deferred, "deferred", "not declared until tool_search loads them, then called directly; no codemode needed"),
         (McpExposure.Direct, "direct", "declared to the model like built-in tools")
     ];
@@ -665,13 +665,20 @@ public sealed class McpServerManager
     private int sessionStarted;
 
     /// <summary>ensureDiscoveryActive after a change: activate codemode for enabled `codemode` servers (unless autoEnableCodemode is
-    /// false) and tool_search for `deferred` ones, when the session registers them and they are not active yet. Another server
-    /// closing meanwhile holds the session until its close ended: the activation waits for it rather than fail.</summary>
-    private async Task EnsureDiscoveryActiveAsync(CancellationToken token = default)
+    /// false) and tool_search for `deferred` ones, when the session registers them and they are not active yet. Also activates
+    /// codemode when a connected server has tools demoted due to non-declarable parameter names. Another server closing meanwhile
+    /// holds the session until its close ended: the activation waits for it rather than fail.</summary>
+    internal async Task EnsureDiscoveryActiveAsync(CancellationToken token = default)
     {
         if (Session() is not { } session) return;
         HashSet<McpExposure> exposures;
-        lock (gate) exposures = [.. servers.Where(IsEnabled).SelectMany(slot => McpConfigurationReader.ConfiguredExposures(slot.Entry.Config))];
+        lock (gate)
+        {
+            exposures = [.. servers.Where(IsEnabled).SelectMany(slot => McpConfigurationReader.ConfiguredExposures(slot.Entry.Config))];
+            foreach (var slot in servers.Where(IsEnabled))
+                if (slot.Server?.Snapshot.Catalog.Tools.Any(tool => McpCatalogPlanner.IsDemoted(slot.Entry.Config, tool)) == true)
+                    exposures.Add(McpExposure.Codemode);
+        }
         try
         {
             await session.Owner.AccessSessionAsync(session.Attachment, current =>

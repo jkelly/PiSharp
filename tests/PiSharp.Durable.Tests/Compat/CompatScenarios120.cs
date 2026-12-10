@@ -473,26 +473,9 @@ internal static class CompatScenarios120
 
     internal static readonly IReadOnlyList<CompatScenario120> All =
     [
-        new("input-entries", ["i"], async open =>
-        {
-            var setup = Chat();
-            var reached = new HarnessTests.Deferred();
-            setup.Faux.SetResponses(Answer("hello"), new FauxResponseFactory(async request =>
-            {
-                reached.Resolve();
-                try { await HarnessTests.Aborted(request.Signal); } catch (OperationCanceledException) { }
-                return Answer("never");
-            }));
-            var (harness, root) = await Open(setup, await open());
-            await (await root.SubmitAsync(SubmissionDraft.Input("ann: hi", requestId: "r1", entry: Mention("hi")), Context)).WaitAsync(Context);
-            await root.SubmitAsync(SubmissionDraft.Input("a"), Context);
-            await reached.Task;
-            await root.SubmitAsync(SubmissionDraft.Input("s", WhenBusy.Steer, entry: new InputEntry("p2.input")), Context);
-            await root.SubmitAsync(SubmissionDraft.Input("f", WhenBusy.FollowUp, entry: Mention("f")), Context);
-            var rejected = await Settle(() => root.SubmitAsync(SubmissionDraft.Input("x", entry: new InputEntry("pi.custom")), Context));
-            await Close(harness);
-            return Obj(("rejected", rejected));
-        }, async open =>
+        // Pi v1.9.0 (submissions.ts): caller input entries may now carry `pi.*` kinds, so the v1.2.0 `pi.custom` rejection capture
+        // is verified via read/raw/harness/resume while write/acceptance semantics are covered in HarnessInputEntriesCases.cs.
+        new("input-entries", ["i"], null, async open =>
         {
             // Pi v1.5.0 (area restarts): the request the capture left in flight is a charged attempt, and the next one waits for the backoff.
             // On the scenarios' frozen clock a backoff never ends (the retry phase sleeps again until its time, f75b3240a), so it is none.

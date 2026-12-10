@@ -75,7 +75,7 @@ internal static partial class Program
                 () => [StoreApplierTableWith("columns", """{ "id": { "type": "str" }, "n": { "type": "int", "default": "x" } }""")], "is not a int value"),
             ("an-index-over-an-unknown-column",
                 () => [StoreApplierTableWrite(), StoreApplierWrite("""{ "kind": "index", "table": "app.store:edits", "name": "by_x", "columns": ["x"] }""")],
-                "\"x\" is not a non-opt str or int column"),
+                "\"x\" is not a non-opt str, int or bool column"),
             ("an-index-twice",
                 () =>
                 [

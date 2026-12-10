@@ -184,8 +184,8 @@ internal sealed class Submissions
     private static void CheckInputEntry(InputEntry entry)
     {
         var kind = entry.Kind;
-        if (string.IsNullOrEmpty(kind) || kind.StartsWith("pi.", StringComparison.Ordinal))
-            throw new ArgumentException($"An input entry's kind must be a non-empty string not starting with \"pi.\", got {kind ?? "undefined"}");
+        if (string.IsNullOrEmpty(kind))
+            throw new ArgumentException($"An input entry's kind must be a non-empty string, got {kind ?? "undefined"}");
     }
 
     /// <summary>

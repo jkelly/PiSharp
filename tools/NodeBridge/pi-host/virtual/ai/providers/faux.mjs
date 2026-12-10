@@ -1,4 +1,4 @@
-// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/ai/src/providers/faux.ts.
+// Pi 1a6ac0bd5f435e21e35f1f9314ac24765664820d (MIT): packages/ai/src/providers/faux.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 import { createProvider } from "../models.mjs";
 import { createAssistantMessageEventStream } from "../utils/event-stream.mjs";
@@ -499,7 +499,9 @@ export function createFauxCore(options) {
                 cacheWrite: 0
             },
             contextWindow: definition.contextWindow ?? 128000,
-            maxTokens: definition.maxTokens ?? 16384
+            maxTokens: definition.maxTokens ?? 16384,
+            rank: definition.rank,
+            label: definition.label
         }));
     const resolveResponse = async (step, context, streamOptions, requestModel)=>{
         const resolved = typeof step === "function" ? await step(context, streamOptions, state, requestModel) : step;

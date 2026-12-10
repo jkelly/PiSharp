@@ -54,7 +54,7 @@ public sealed class ColumnSet : IMatchedSet
         var indexes = new OrderedDictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         var declared = options.Indexes ?? new OrderedDictionary<string, IReadOnlyList<string>>();
         foreach (var index in StoreInternal.JavaScriptOrder(declared.Keys))
-            indexes[index] = StoreInternal.OrderColumns(ByName, declared[index], $"{name}: index \"{index}\"");
+            indexes[index] = StoreInternal.IndexColumns(ByName, declared[index], $"{name}: index \"{index}\"");
         Indexes = indexes;
         // One reference per column, tagged with the set: a condition names the side it means by it.
         Refs = described.ToDictionary(column => column.Name, column => new ColumnRef(column.Name, name), StringComparer.Ordinal);

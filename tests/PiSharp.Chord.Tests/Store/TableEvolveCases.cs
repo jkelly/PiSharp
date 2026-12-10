@@ -37,7 +37,7 @@ internal static partial class Program
             ("a-second-data-step", () => Tables.EvolveTable(v1, t => t.Rows(_ => StorePatch()).Rows(_ => StorePatch())), "rows comes before the data step"),
             ("an-existing-index", () => Tables.EvolveTable(v1, t => t.Index("by_file", ["at"])), "index \"by_file\" exists"),
             ("dropindex-of-an-unknown-index", () => Tables.EvolveTable(v1, t => t.DropIndex("nope")), "no index \"nope\""),
-            ("an-index-over-an-opt-column", () => Tables.EvolveTable(v1, t => t.Index("by_meta", ["meta"])), "is not a non-opt str() or int() column"),
+            ("an-index-over-an-opt-column", () => Tables.EvolveTable(v1, t => t.Index("by_meta", ["meta"])), "is not a non-opt str(), int() or bool() column"),
             ("a-json-edit-of-a-scalar-column", () => Tables.EvolveTable(v1, t => t.Json("file", Tables.Json(Obj(), new JsonColumnOptions { Version = 2 }))),
                 "is not a json(...) column"),
             ("a-json-edit-changing-the-schema-at-the-cell-s-version-d9",
@@ -137,6 +137,14 @@ internal static partial class Program
             Case("store.table-evolve.checks-a-rename-may-change-only-the-case-of-its-own-column", () =>
             {
                 Check(Tables.EvolveTable(v1, t => t.Rename("at", "AT")).ByName.ContainsKey("AT"), "renamed to AT");
+            }),
+            Case("store.table-evolve.allows-bool-secondary-index-and-refuses-bool-key", () =>
+            {
+                var table = Tables.DefineTable("flags", new TableOptions { Version = 1, Columns = StoreColumns(("id", Str()), ("active", Bool())), Key = ["id"] });
+                var evolved = Tables.EvolveTable(table, t => t.Index("by_active", ["active"]));
+                Sequence(["by_active: active"], StoreIndexesText(evolved.Indexes), "bool secondary index");
+                StoreThrows(() => Tables.DefineTable("bad_flags", new TableOptions { Version = 1, Columns = StoreColumns(("active", Bool())), Key = ["active"] }),
+                    "is not a non-opt str() or int() column");
             }),
             .. refusals.Select(row => Case($"store.table-evolve.checks-refuses-{row.Case}-at-declaration", () =>
             {

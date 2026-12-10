@@ -58,25 +58,24 @@ internal static class HarnessPrompt
         return desired;
     }
 
-    /// <summary><see cref="PlanSystemEntries(ContextView, IEnumerable{KeyValuePair{string, string}}, IReadOnlyList{JsonObjectValue}, double)"/>
+    /// <summary><see cref="PlanSystemEntry(ContextView, IEnumerable{KeyValuePair{string, string}}, IReadOnlyList{JsonObjectValue}, double)"/>
     /// for registered tools, of which only the pi-ai declaration enters the transcript.</summary>
-    public static List<TypedEntryDraft> PlanSystemEntries(ContextView view, IEnumerable<KeyValuePair<string, string>> desired,
+    public static TypedEntryDraft? PlanSystemEntry(ContextView view, IEnumerable<KeyValuePair<string, string>> desired,
         IEnumerable<ToolRegistration> tools, double timestamp) =>
-        PlanSystemEntries(view, desired, [.. tools.Select(PiAiTranscript.ToToolDeclaration)], timestamp);
+        PlanSystemEntry(view, desired, [.. tools.Select(PiAiTranscript.ToToolDeclaration)], timestamp);
 
     /// <summary>
-    /// Plans the <c>pi.system</c> entries that make the replayed sections and tools of <paramref name="view"/> equal
-    /// <paramref name="desired"/> and <paramref name="tools"/> in values and order (upstream <c>planSystemEntries</c>):
+    /// Plans the <c>pi.system</c> entry that makes the replayed sections and tools of <paramref name="view"/> equal
+    /// <paramref name="desired"/> and <paramref name="tools"/> in values (upstream <c>planSystemEntry</c>); null when nothing needs appending:
     /// <list type="bullet">
-    /// <item>A head marker with no later <c>pi.system</c> entry in context: one complete baseline that omits every retained earlier
-    /// <c>pi.system</c> entry, written even when it restates the replayed values.</item>
-    /// <item>Otherwise, when a minimal section patch would leave a different order: remove every shown section, then re-add every desired
-    /// section in order.</item>
-    /// <item>Otherwise the minimal patch of changed values and <c>null</c> removals, or nothing.</item>
+    /// <item>A head marker with no later <c>pi.system</c> entry in context: a complete baseline in the desired order that omits every
+    /// retained earlier <c>pi.system</c> entry, written even when it restates the replayed values.</item>
+    /// <item>Otherwise the minimal section patch (changed values, new sections, <c>null</c> removals) with the minimal tool changes
+    /// (pi-ai's <c>GetToolStateChanges</c>: new and changed declarations added, gone and changed ones removed). Section and tool slots
+    /// keep their places until the next baseline.</item>
     /// </list>
-    /// Tool changes ride on the last planned entry, or on one entry of their own.
     /// </summary>
-    public static List<TypedEntryDraft> PlanSystemEntries(ContextView view, IEnumerable<KeyValuePair<string, string>> desired,
+    public static TypedEntryDraft? PlanSystemEntry(ContextView view, IEnumerable<KeyValuePair<string, string>> desired,
         IReadOnlyList<JsonObjectValue> tools, double timestamp)
     {
         var wanted = desired.ToList();
@@ -84,47 +83,21 @@ internal static class HarnessPrompt
         {
             var edits = view.Entries.Where(entry => Entries.SystemEntry.Is(entry)).Select(entry => ContextEdit.Omit(entry.Id)).ToImmutableArray();
             var baseline = SystemEntry(Patch(wanted.Select(pair => KeyValuePair.Create(pair.Key, (string?)pair.Value))),
-                new ToolChanges([], [.. tools.Select(PiAiTranscript.ToToolDeclaration)]), timestamp);
-            return [edits.IsEmpty ? baseline : baseline with { Edits = edits }];
+                new PiAiTranscript.ToolStateChanges([], [.. tools.Select(PiAiTranscript.ToToolDeclaration)]), timestamp);
+            return edits.IsEmpty ? baseline : baseline with { Edits = edits };
         }
         var sections = PlanSections(ReplaySections(view.Messages), wanted);
-        var changes = PlanTools(PiAiTranscript.GetCurrentTools(view.Messages), tools);
-        if (changes.Removed.Count == 0 && changes.Added.Count == 0) return [.. sections.Select(patch => SystemEntry(patch, null, timestamp))];
-        if (sections.Count == 0) return [SystemEntry(null, changes, timestamp)];
-        return [.. sections.Select((patch, index) => SystemEntry(patch, index == sections.Count - 1 ? changes : null, timestamp))];
+        var changes = PiAiTranscript.GetToolStateChanges(PiAiTranscript.GetCurrentTools(view.Messages), tools);
+        var toolsChanged = changes.Removed.Count > 0 || changes.Added.Count > 0;
+        return sections is null && !toolsChanged ? null : SystemEntry(sections, changes, timestamp);
     }
 
-    private sealed record ToolChanges(List<JsonObjectValue> Removed, List<JsonObjectValue> Added);
-
-    /// <summary>
-    /// Tool changes from <paramref name="offered"/> to <paramref name="desired"/> (upstream <c>planTools</c>). A changed declaration is
-    /// removed and re-added. Replay keeps retained tools in place and appends additions; when that would not yield the desired order, every
-    /// offered tool is removed and every desired tool re-added in order.
-    /// </summary>
-    private static ToolChanges PlanTools(List<JsonObjectValue> offered, IReadOnlyList<JsonObjectValue> desired)
-    {
-        var wanted = new Dictionary<string, JsonObjectValue>(StringComparer.Ordinal);
-        foreach (var tool in desired) wanted[Name(tool)] = tool;
-        var kept = offered.Where(tool => wanted.TryGetValue(Name(tool), out var next) && PiAiTranscript.DeclarationsEqual(tool, next)).ToList();
-        var keptNames = kept.Select(Name).ToHashSet(StringComparer.Ordinal);
-        var added = desired.Where(tool => !keptNames.Contains(Name(tool))).ToList();
-        var replayed = kept.Concat(added).ToList();
-        if (replayed.Where((tool, index) => index >= desired.Count || Name(tool) != Name(desired[index])).Any())
-            return new([.. offered.Select(Reference)], [.. desired.Select(PiAiTranscript.ToToolDeclaration)]);
-        return new([.. offered.Where(tool => !keptNames.Contains(Name(tool))).Select(Reference)], [.. added.Select(PiAiTranscript.ToToolDeclaration)]);
-    }
-
-    /// <summary>Section patches: none, the minimal patch, or a remove-all/re-add-all pair when the order would differ (upstream
-    /// <c>planSections</c>).</summary>
-    private static List<JsonObjectValue> PlanSections(OrderedDictionary<string, string> shown, List<KeyValuePair<string, string>> desired)
+    /// <summary>The minimal section patch from <paramref name="shown"/> to <paramref name="desired"/> (upstream <c>planSections</c>):
+    /// each changed or new value, <c>null</c> for each section gone; null when the values are equal. Order is not compared.</summary>
+    private static JsonObjectValue? PlanSections(OrderedDictionary<string, string> shown, List<KeyValuePair<string, string>> desired)
     {
         var desiredMap = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, value) in desired) desiredMap[key] = value;
-        var patchedOrder = shown.Keys.Where(desiredMap.ContainsKey).Concat(desired.Select(pair => pair.Key).Where(key => !shown.ContainsKey(key))).ToList();
-        var desiredOrder = desired.Select(pair => pair.Key).ToList();
-        if (patchedOrder.Where((key, index) => index >= desiredOrder.Count || key != desiredOrder[index]).Any())
-            return [Patch(shown.Keys.Select(key => KeyValuePair.Create(key, (string?)null))),
-                Patch(desired.Select(pair => KeyValuePair.Create(pair.Key, (string?)pair.Value)))];
         var patch = new List<KeyValuePair<string, string?>>();
         foreach (var (key, value) in shown)
         {
@@ -132,14 +105,14 @@ internal static class HarnessPrompt
             if (next != value) patch.Add(KeyValuePair.Create(key, next));
         }
         foreach (var (key, value) in desired) if (!shown.ContainsKey(key)) patch.Add(KeyValuePair.Create(key, (string?)value));
-        return patch.Count == 0 ? [] : [Patch(patch)];
+        return patch.Count == 0 ? null : Patch(patch);
     }
 
     /// <summary><c>Object.fromEntries(entries)</c> of a section patch: a null text removes the section.</summary>
     private static JsonObjectValue Patch(IEnumerable<KeyValuePair<string, string?>> entries) =>
         JsonValue.Object(entries.Select(pair => KeyValuePair.Create(pair.Key, pair.Value is null ? (JsonValue)JsonValue.Null : pair.Value)));
 
-    private static TypedEntryDraft SystemEntry(JsonObjectValue? sections, ToolChanges? tools, double timestamp)
+    private static TypedEntryDraft SystemEntry(JsonObjectValue? sections, PiAiTranscript.ToolStateChanges tools, double timestamp)
     {
         var message = new List<KeyValuePair<string, JsonValue>>
         {
@@ -147,13 +120,11 @@ internal static class HarnessPrompt
             KeyValuePair.Create("content", (JsonValue)""),
         };
         if (sections is not null) message.Add(KeyValuePair.Create("sections", (JsonValue)sections));
-        if (tools is { Removed.Count: > 0 }) message.Add(KeyValuePair.Create("toolsRemoved", (JsonValue)JsonValue.Array(tools.Removed)));
-        if (tools is { Added.Count: > 0 }) message.Add(KeyValuePair.Create("toolsAdded", (JsonValue)JsonValue.Array(tools.Added)));
+        if (tools.Removed.Count > 0) message.Add(KeyValuePair.Create("toolsRemoved", (JsonValue)JsonValue.Array(tools.Removed)));
+        if (tools.Added.Count > 0) message.Add(KeyValuePair.Create("toolsAdded", (JsonValue)JsonValue.Array(tools.Added)));
         message.Add(KeyValuePair.Create("timestamp", (JsonValue)timestamp));
         return new TypedEntryDraft { Model = JsonValue.Array(JsonValue.Object(message)) };
     }
-
-    private static JsonObjectValue Reference(JsonObjectValue tool) => JsonValue.Object([KeyValuePair.Create("name", tool.TryGetValue("name", out var name) ? name : JsonValue.Null)]);
 
     private static string Name(JsonObjectValue tool) => tool.TryGetValue("name", out var name) && name is JsonStringValue text ? text.Value : "undefined";
 

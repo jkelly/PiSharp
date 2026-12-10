@@ -651,7 +651,7 @@ await test("pi-coding-agent: defineTool, guards, truncation, frontmatter, config
 	assert.equal(fm.body, "Body text");
 	assert.equal(ca.stripFrontmatter("---\na: 1\n---\nrest"), "rest");
 	assert.equal(ca.CONFIG_DIR_NAME, ".pi");
-	assert.equal(ca.VERSION, "1.8.0");
+	assert.equal(ca.VERSION, "1.9.0");
 	const previous = process.env.PI_CODING_AGENT_DIR;
 	process.env.PI_CODING_AGENT_DIR = path.join(here, "agent-dir-test");
 	assert.equal(ca.getAgentDir(), path.join(here, "agent-dir-test"));
@@ -755,7 +755,7 @@ await test("(1.2.0) keybindings.json: $schema is skipped and values are checked 
 			"tui.select.cancel": 42,
 			"tui.select.confirm": "ctrl+ctrl+a",
 		}));
-		assert.deepEqual(KeybindingsManager.loadFromFile(file), { "app.interrupt": "ctrl+q", "app.exit": ["ctrl+d", "alt+x"] });
+		assert.deepEqual(KeybindingsManager.loadFromFile(file), { bindings: { "app.interrupt": "ctrl+q", "app.exit": ["ctrl+d", "alt+x"] } });
 	} finally {
 		fs.rmSync(dir, { recursive: true, force: true });
 	}

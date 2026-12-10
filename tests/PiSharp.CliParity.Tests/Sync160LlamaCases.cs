@@ -66,11 +66,11 @@ internal static partial class Program
             Info("""{"id":"vision-chat","status":{"value":"loaded"},"architecture":{"input_modalities":["text","image"],"output_modalities":["text"]}}"""),
             Info("""{"id":"kev","status":{"value":"sleeping"},"architecture":{"input_modalities":["text"],"output_modalities":["decisions"]}}""")], "http://localhost:9931");
         Names(["""{"type":"classifier","id":"clef","name":"clef","api":"typesafe-system-one","provider":"llama.cpp","baseUrl":"http://localhost:9931/v1","input":["text","image"],"cost":""" + LlamaFree +
-            ""","contextWindow":128000,"compat":{"imageInput":"images","sendImageOptInHeader":false}}""",
-            """{"type":"classifier","id":"vision-chat","name":"vision-chat","api":"llama-cpp-classify","provider":"llama.cpp","baseUrl":"http://localhost:9931","input":["text"],"cost":""" + LlamaFree +
-            ""","contextWindow":128000}""",
+            ""","contextWindow":128000,"rank":0,"compat":{"imageInput":"images","sendImageOptInHeader":false}}""",
             """{"type":"classifier","id":"kev","name":"kev","api":"typesafe-system-one","provider":"llama.cpp","baseUrl":"http://localhost:9931/v1","input":["text"],"cost":""" + LlamaFree +
-            ""","contextWindow":128000}"""],
+            ""","contextWindow":128000,"rank":0}""",
+            """{"type":"classifier","id":"vision-chat","name":"vision-chat","api":"llama-cpp-classify","provider":"llama.cpp","baseUrl":"http://localhost:9931","input":["text"],"cost":""" + LlamaFree +
+            ""","contextWindow":128000,"rank":0}"""],
             detached.ClassifierJson.Select(model => model.ToJsonString()), "classifier models");
         Names(["\"vision-chat\" [\"text\",\"image\"]"], Rows(detached.ChatModels, "id", "input"), "the chat model keeps its image input");
 

@@ -65,7 +65,8 @@ internal sealed class ModelRegistry
         Values = new(options.Environment, options.RunCommand);
         config = ModelsJsonConfig.Load(options.ModelsPath);
         var client = options.CreateCatalogClient ?? (() => new HttpClient());
-        foreach (var provider in BuiltinProviders.All.Where(provider => provider.Id != "radius" && CurrentModelCatalog.Providers.Contains(provider.Id)))
+        foreach (var provider in BuiltinProviders.All.Append(BuiltinProviders.GoogleAiUltra)
+            .Where(provider => provider.Id != "radius" && CurrentModelCatalog.Providers.Contains(provider.Id)))
             overlays[provider.Id] = provider.Id == "openrouter"
                 // model-runtime.ts: OpenRouter narrows the catalog to the models, limits and prices of the user's key (Pi 1.2.0).
                 ? new PersonalizedCatalogOverlay(provider.Id, client, () => BuiltinModels(provider.Id),
@@ -268,6 +269,14 @@ internal sealed class ModelRegistry
         static bool KnownType(JsonObject model) => JsonTree.String(model, "type") is null or "chat" or "image" or "classifier";
     }
 
+    private static bool TryGetBuiltinOrPlan(string id, out BuiltinProviderDefinition definition)
+    {
+        if (BuiltinProviders.TryGet(id, out definition)) return true;
+        if (id == BuiltinProviders.GoogleAiUltra.Id) { definition = BuiltinProviders.GoogleAiUltra; return true; }
+        definition = null!;
+        return false;
+    }
+
     /// <summary>models.ts resolveRefreshCredential for a built-in provider's catalog: a stored OAuth credential's access token (refreshed
     /// when expired), else the composed API key (a stored api_key, then the models.json <c>apiKey</c>, then the provider's environment
     /// variable). Null when the provider has no credential.</summary>
@@ -275,7 +284,7 @@ internal sealed class ModelRegistry
     {
         var stored = Stored(providerId);
         if (stored?.Type == "oauth")
-            return BuiltinProviders.TryGet(providerId, out var oauthProvider) && oauthProvider.OAuthName is not null && options.ResolveOAuthKey is { } resolve
+            return TryGetBuiltinOrPlan(providerId, out var oauthProvider) && oauthProvider.OAuthName is not null && options.ResolveOAuthKey is { } resolve
                 ? await resolve(providerId, cancellationToken).ConfigureAwait(false) : null;
         if (stored is { Type: "api_key", Key: { Length: > 0 } storedKey }) return storedKey;
         // composeApiKeyAuth: a stored credential (even one whose key does not resolve) skips models.json apiKey.
@@ -291,7 +300,7 @@ internal sealed class ModelRegistry
     private string? RefreshBaseUrl(string providerId) =>
         (extensionProviders.TryGetValue(providerId, out var extension) ? JsonTree.String(extension, "baseUrl") : null) ??
         (config.GetProvider(providerId) is { } configured ? JsonTree.String(configured, "baseUrl") : null) ??
-        (BuiltinProviders.TryGet(providerId, out var builtin) ? builtin.BaseUrl : null);
+        (TryGetBuiltinOrPlan(providerId, out var builtin) ? builtin.BaseUrl : null);
 
     /// <summary>A layer's refreshModels with the provider's stored credential (an api_key's key resolved as a config value).</summary>
     private Task RefreshLayerAsync(IRegistryProviderLayer layer, ModelsStoreEntry? stored, bool allowNetwork, IModelsStore? store,
@@ -306,7 +315,7 @@ internal sealed class ModelRegistry
             }
             publication.Update?.Invoke();
             return true;
-        }, cancellationToken));
+        }, cancellationToken, EnvironmentValue));
 
     /// <summary>The loaded layer that owns a provider's auth here: models.json and extensions did not configure the provider.</summary>
     private IRegistryProviderLayer? OwningLayer(string provider) =>
@@ -384,7 +393,7 @@ internal sealed class ModelRegistry
             catch (InvalidOperationException) { return null; }
         }
         var stored = Stored(providerId);
-        BuiltinProviders.TryGet(providerId, out var builtin);
+        TryGetBuiltinOrPlan(providerId, out var builtin);
         if (builtin is null && !composed.Overlaid)
             return virtualModels.ContainsKey(providerId) ? "virtual" : null; // A provider of only virtual models needs no credentials.
         string? Inherited(ProviderStoredCredential? credential) =>
@@ -420,7 +429,7 @@ internal sealed class ModelRegistry
     /// <summary>Source getProviderDisplayName.</summary>
     internal string GetProviderDisplayName(string provider) =>
         config.GetProvider(provider) is { } providerConfig && JsonTree.String(providerConfig, "name") is { } configured ? configured :
-        BuiltinProviders.TryGet(provider, out var builtin) ? builtin.Name : provider;
+        TryGetBuiltinOrPlan(provider, out var builtin) ? builtin.Name : provider;
 
     internal JsonObject? GetProviderConfig(string provider) => ProviderConfig(provider);
 
@@ -459,7 +468,7 @@ internal sealed class ModelRegistry
         if (OwningLayer(providerId) is { } layer) return layer.ResolveRequestAuth(Stored(providerId), EnvironmentValue, out error);
         var providerConfig = ProviderConfig(providerId);
         var stored = Stored(providerId);
-        BuiltinProviders.TryGet(providerId, out var builtin);
+        TryGetBuiltinOrPlan(providerId, out var builtin);
         string? key = null; string? source = null; IReadOnlyDictionary<string, string>? env = null;
         try
         {

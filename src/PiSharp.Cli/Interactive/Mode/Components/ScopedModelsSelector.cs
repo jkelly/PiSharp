@@ -201,8 +201,9 @@ internal sealed class ScopedModelsSelectorComponent : Container, IComponent, IFo
         var items = BuildItems();
         filteredItems = query.Length > 0
             ? Fuzzy.Filter(items, query, item => item.Model is { } model
-                ? ModelSearch.GetModelSearchText(new ModelSearchItem(ModelJson.Id(model), ModelJson.Provider(model), ModelJson.Str(model, "name")))
-                : item.FullId)
+                ? ModelSearch.GetModelSearchText(new ModelSearchItem(ModelJson.Id(model), ModelJson.Provider(model), ModelJson.Str(model, "name"), ModelJson.Label(model)))
+                : item.FullId,
+                item => item.Model is { } model ? ModelSearch.GetModelSearchPenalty(ModelJson.Rank(model)) : 0)
             : items;
         selectedIndex = Math.Min(selectedIndex, Math.Max(0, filteredItems.Count - 1));
         UpdateList();
@@ -233,9 +234,10 @@ internal sealed class ScopedModelsSelectorComponent : Container, IComponent, IFo
             var modelText = isSelected ? theme.Fg("accent", styledId) : styledId;
             var name = item.Model is { } named ? ModelSearch.GetDistinctModelName(ModelJson.Id(named), ModelJson.Name(named)) : null;
             var nameText = name is not null ? theme.Fg("muted", $" ({name})") : "";
+            var labelText = ModelJson.Label(item.Model) is { } label ? theme.Fg("muted", $" · {label}") : "";
             var providerBadge = theme.Fg("muted", item.Model is not null ? $" [{ModelJson.Provider(item.Model)}]" : " [unavailable]");
             var status = item.Model is not null && item.Enabled ? theme.Fg("accent", "✓ ") : "  ";
-            listContainer.AddChild(new Text($"{prefix}{status}{modelText}{nameText}{providerBadge}", 0, 0));
+            listContainer.AddChild(new Text($"{prefix}{status}{modelText}{nameText}{labelText}{providerBadge}", 0, 0));
         }
 
         // Add scroll indicator if needed

@@ -330,7 +330,8 @@ internal static partial class StoreInternal
         if (write.Columns.Values.Count(column => column.Host is not null) > 1)
             throw DataInternal.Invalid("args", $"{what}: more than one host(...) column");
         if (write.Key.Count == 0) throw DataInternal.Invalid("args", $"{what}: the key has no column");
-        CheckOrderColumns(write.Columns, write.Key, $"{what}: the key");
+        CheckColumns(write.Columns, write.Key, $"{what}: the key", static c => c.Type is ColumnType.Str or ColumnType.Int,
+            "a non-opt str or int column");
     }
 
     private static void CheckColumn(ColumnRecord column, string what)
@@ -371,14 +372,15 @@ internal static partial class StoreInternal
         if (write.Edit is AlterEdit.Json changed) CheckColumn(changed.Column, $"{what}: column {ChordJson.Quote(changed.Name)}");
     }
 
-    /// <summary><paramref name="names"/> are distinct, recorded, non-<c>opt</c> <c>str</c> or <c>int</c> columns.</summary>
-    private static void CheckOrderColumns(IReadOnlyDictionary<string, ColumnRecord> columns, IReadOnlyList<string> names, string what)
+    /// <summary><paramref name="names"/> are distinct, recorded, non-<c>opt</c> columns matching <paramref name="allowed"/>.</summary>
+    private static void CheckColumns(IReadOnlyDictionary<string, ColumnRecord> columns, IReadOnlyList<string> names, string what,
+        Func<ColumnRecord, bool> allowed, string allowedDescription)
     {
         if (names.Distinct(StringComparer.Ordinal).Count() != names.Count) throw DataInternal.Invalid("args", $"{what}: a column occurs twice");
         foreach (var name in names)
         {
-            if (!columns.TryGetValue(name, out var column) || column.Optional || (column.Type != ColumnType.Str && column.Type != ColumnType.Int))
-                throw DataInternal.Invalid("args", $"{what}: {ChordJson.Quote(name)} is not a non-opt str or int column");
+            if (!columns.TryGetValue(name, out var column) || column.Optional || !allowed(column))
+                throw DataInternal.Invalid("args", $"{what}: {ChordJson.Quote(name)} is not {allowedDescription}");
         }
     }
 
@@ -386,7 +388,9 @@ internal static partial class StoreInternal
     {
         if (!IndexName.IsMatch(write.Name) || record.Indexes.ContainsKey(write.Name))
             throw DataInternal.Invalid("args", $"{what}: index {ChordJson.Quote(write.Name)}: not a new index name");
-        CheckOrderColumns(record.Columns, write.Columns, $"{what}: index {write.Name}");
+        CheckColumns(record.Columns, write.Columns, $"{what}: index {write.Name}",
+            static column => column.Type is ColumnType.Str or ColumnType.Int or ColumnType.Bool,
+            "a non-opt str, int or bool column");
     }
 
     /// <summary>The record of <paramref name="table"/> in <paramref name="step"/>; a write for a table not recorded is refused.</summary>

@@ -319,7 +319,7 @@ internal static class RestartFailureTests
             Equal(SubmissionStatus.Done, (await Settled(opened.Harness, id)).Status, "status");
             // The backoff showed in pi.live with why.
             var retry = values.Snapshot().Select(Generation).FirstOrDefault(generation => generation?.ContainsKey("retry") == true);
-            MatchExactly("""{"attempt":1,"retry":{"at":"<number>","error":"The host stopped while the model was answering, on attempt 1"}}""", retry, "retry");
+            MatchExactly("""{"attempt":1,"retry":{"from":"<number>","at":"<number>","error":"The host stopped while the model was answering, on attempt 1"}}""", retry, "retry");
             Check(values.Snapshot().Any(value => Number(Generation(value), "attempt") == 2), "attempt 2 shown");
             var entries = await AllEntries(opened.Root);
             Seq(["pi.user", "pi.assistant", "pi.assistant"], entries.Select(entry => entry.Kind), "kinds");
@@ -388,7 +388,7 @@ internal static class RestartFailureTests
             var record = await opened.Harness.GetTaskAsync(taskId, Context);
             MatchJson($$$$"""{"status":"sleeping","until":{{{{now + 60_000}}}},"checkpoint":{"phase":"retry"}}""", record?.State.ToJson(), "state");
             Equal(null, record?.Restarts, "restarts");
-            SameJson($$$$"""{"attempt":1,"retry":{"at":{{{{now + 60_000}}}},"error":"The host stopped while the model was answering, on attempt 1"}}""",
+            SameJson($$$$"""{"attempt":1,"retry":{"from":{{{{now}}}},"at":{{{{now + 60_000}}}},"error":"The host stopped while the model was answering, on attempt 1"}}""",
                 Generation(await Live(opened.Harness)), "generation");
             Equal(new Wake(false, now + 60_000), opened.Harness.Wake(), "wake");
             await opened.Harness.CloseAsync(Context);
@@ -649,7 +649,7 @@ internal static class RestartFailureTests
             Equal(1, (await opened.Harness.GetTaskAsync(taskId, Context))?.Restarts, "restarts");
             opened.Harness.Resume();
             Equal(SubmissionStatus.Done, (await Settled(opened.Harness, id)).Status, "status");
-            MatchExactly("""{"attempt":1,"retry":{"at":"<number>","error":"The host stopped while the deferred answer was fetched, on attempt 1"}}""",
+            MatchExactly("""{"attempt":1,"retry":{"from":"<number>","at":"<number>","error":"The host stopped while the deferred answer was fetched, on attempt 1"}}""",
                 values.Snapshot().Select(Generation).FirstOrDefault(generation => generation?.ContainsKey("retry") == true), "retry");
             Check(values.Snapshot().Select(Generation).Any(generation => Number(generation, "attempt") == 2 && generation!.ContainsKey("deferred")),
                 "attempt 2 polls");

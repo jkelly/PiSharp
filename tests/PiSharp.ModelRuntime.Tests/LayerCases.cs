@@ -96,9 +96,9 @@ internal static partial class Program
             Environment = name => environment.GetValueOrDefault(name), ModelsStore = store, ProviderLayers = [layer],
             CreateCatalogClient = () => new HttpClient(refusing), FileExists = _ => false, Home = Path.GetTempPath()
         }, CancellationToken.None);
-        // Composed after the pi-ai built-ins; the startup refresh restored the stored catalog without network.
+        // Composed after the pi-ai built-ins (plus google-ai-ultra); the startup refresh restored the stored catalog without network.
         var ids = registry.GetProviderIds();
-        Equal(BuiltinProviders.All.Length, ids.ToList().IndexOf("fake-local"), "after the built-ins: " + string.Join(",", ids));
+        Equal(PiSharp.AI.Catalogs.CurrentModelCatalog.Providers.Length, ids.ToList().IndexOf("fake-local"), "after the built-ins: " + string.Join(",", ids));
         Check(layer.Refreshes is [{ AllowNetwork: false, Stored: not null }], "one offline startup refresh with the stored catalog");
         Check(registry.Find("fake-local", "restored-1") is not null, "the restored model");
         Equal(layer, registry.Layer("fake-local"), "the registered layer");

@@ -5,6 +5,8 @@
 // - The arguments are validated against the schema before execute, so `query` is a string and `limit`, when present, a number; JavaScript's
 //   `trim()` and `Number.isInteger` are Js.Trim and a finite, whole check. A limit past int.MaxValue ranks as int.MaxValue, which no
 //   document list reaches.
+using System.Text.Json;
+using PiSharp.Codemode;
 using PiSharp.Contracts;
 using PiSharp.Durable.Chord;
 using PiSharp.Durable.Internal.PiAi.Validation;
@@ -12,9 +14,10 @@ using PiSharp.Durable.Internal.PiAi.Validation;
 namespace PiSharp.Durable.Tools;
 
 /// <summary>
-/// The <c>tool_search</c> tool, a copy of the coding agent's: the model searches the deferred tools it is not offered yet (<see cref="Agent.Deferred"/>),
-/// and the matches are loaded with <c>control.addTools</c> (<see cref="ToolControl.AddTools"/>), so the next request offers them. Loading writes
-/// the conversation's <c>modelTools</c> (its <c>add</c>), so loaded tools stay offered on that branch, also after a compaction.
+/// The <c>tool_search</c> tool, ranking with <c>PiSharp.Codemode</c>'s BM25 ranker: the model searches the deferred tools it is not
+/// offered yet (<see cref="Agent.Deferred"/>), and the matches are loaded with <c>control.addTools</c> (<see cref="ToolControl.AddTools"/>),
+/// so the next request offers them. Loading writes the conversation's <c>modelTools</c> (its <c>add</c>), so loaded tools stay offered on
+/// that branch, also after a compaction.
 /// </summary>
 public static class ToolSearch
 {
@@ -35,7 +38,7 @@ public static class ToolSearch
         DefaultLimit + """."}},"required":["query"]}""");
 
     /// <summary>The <c>tool_search</c> tool (upstream <c>createToolSearchTool</c>). Only the model may call it: searching changes what the
-    /// model is offered, and scripts have their own <c>searchTools()</c>. It is replay-safe. Each call creates a new registration.</summary>
+    /// model is offered, and scripts have their own <c>api()</c>/<c>searchTools()</c>. It is replay-safe. Each call creates a new registration.</summary>
     public static ToolRegistration CreateTool() => Define.Tool(new ToolRegistration
     {
         Name = ToolName,
@@ -58,8 +61,13 @@ public static class ToolSearch
         var max = args.TryGetValue("limit", out var limit) && limit is JsonNumberValue number ? number.Value : DefaultLimit;
         if (!double.IsFinite(max) || Math.Floor(max) != max || max <= 0) throw new InvalidOperationException("limit must be a positive integer");
         var candidates = (await api.AgentAsync(context).ConfigureAwait(false)).Deferred;
-        var documents = candidates.Select(tool => new SearchDocument(tool.Name, SearchText(tool))).ToList();
-        var loaded = Search.RankDocuments(query, documents, max >= int.MaxValue ? int.MaxValue : (int)max);
+        var tools = candidates.Select(tool =>
+        {
+            using var doc = JsonDocument.Parse(tool.Parameters.ToJson());
+            return new CodemodeDiscoveryTool(tool.Name, tool.Description, doc.RootElement.Clone());
+        }).ToList();
+        var loaded = CodemodeDiscovery.SearchCatalog(new CodemodeDiscoveryCatalog(tools, []), query, max >= int.MaxValue ? int.MaxValue : (int)max)
+            .Select(tool => tool.Name).ToList();
         var text = loaded.Count == 0
             ? "No matching tools found."
             : $"Loaded {loaded.Count} tool{(loaded.Count == 1 ? "" : "s")}. They are available from your next call:\n" + string.Join("\n", loaded.Select(name =>
@@ -81,43 +89,5 @@ public static class ToolSearch
         var end = text.IndexOf('\n', StringComparison.Ordinal);
         if (end < 0) return text;
         return end > 0 && text[end - 1] == '\r' ? text[..(end - 1)] : text[..end];
-    }
-
-    /// <summary>Schema descriptions and property names, recursively.</summary>
-    private static void SchemaText(JsonValue? schema, JsonValue root, List<string> parts, HashSet<JsonValue> seen, int depth, bool referenced = false)
-    {
-        if (depth > 64 || schema is not JsonObjectValue value) return;
-        if (referenced && !seen.Add(schema)) return;
-        static bool Lookup(JsonValue current, string name, out JsonValue property)
-        {
-            if (current is JsonObjectValue obj && obj.TryGetValue(name, out var found)) { property = found; return true; }
-            property = null!;
-            return false;
-        }
-        if (value.TryGetValue("$ref", out var reference) && reference is JsonStringValue refText &&
-            LocalSchemaReferences.TryResolve(refText.Value, root, Lookup, node => node is JsonObjectValue or JsonBooleanValue, out var target))
-            SchemaText(target, root, parts, seen, depth + 1, referenced: true);
-        if (value.TryGetValue("description", out var description) && description is JsonStringValue text) parts.Add(text.Value);
-        if (value.TryGetValue("properties", out var properties) && properties is JsonObjectValue named)
-        {
-            foreach (var (name, property) in named)
-            {
-                parts.Add(name);
-                SchemaText(property, root, parts, seen, depth + 1);
-            }
-        }
-        SchemaText(value.TryGetValue("items", out var items) ? items : null, root, parts, seen, depth + 1);
-        foreach (var key in new[] { "anyOf", "oneOf", "allOf" })
-            if (value.TryGetValue(key, out var variants) && variants is JsonArrayValue list)
-                foreach (var variant in list) SchemaText(variant, root, parts, seen, depth + 1);
-    }
-
-    /// <summary>Search text of a tool: its description and its parameters' names and descriptions; the ranker reads the name.</summary>
-    internal static string SearchText(ToolRegistration tool)
-    {
-        var parts = new List<string> { tool.Description };
-        var seen = new HashSet<JsonValue>(ReferenceEqualityComparer.Instance) { tool.Parameters };
-        SchemaText(tool.Parameters, tool.Parameters, parts, seen, 0);
-        return string.Join(" ", parts.Where(part => Js.Trim(part).Length != 0));
     }
 }

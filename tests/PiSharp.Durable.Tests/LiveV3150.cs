@@ -38,8 +38,8 @@ using PiSharp.Durable.Chord.Delta;
 /// <summary>The authored v1.5.0 forms of v1.2.0 captures for pi.live version 3 (see the file header).</summary>
 internal static class LiveV3150
 {
-    /// <summary>pi.live's version in v1.5.0.</summary>
-    internal const int Version = 3;
+    /// <summary>pi.live's version (v1.5.0: 3; v1.9.0: 4 adds optional retry.from migration).</summary>
+    internal const int Version = 4;
 
     /// <summary>A pi.live value as v1.5.0 holds it: compaction statuses and compactionFailure name their trigger, and a run carries
     /// <paramref name="turns"/>, which a value with a run must be given. With <paramref name="entryOf"/> (a submission's placement's entry,

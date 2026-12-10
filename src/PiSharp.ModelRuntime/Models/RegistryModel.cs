@@ -79,6 +79,8 @@ internal sealed class RegistryModel
     internal ImmutableArray<string> Input { get; }
     internal double ContextWindow { get; }
     internal double MaxTokens { get; }
+    internal double? Rank { get; }
+    internal string? Label { get; }
     /// <summary>True when <see cref="ModelProviderComposer.ModelFromJson"/> synthesized the default 16,384 <c>maxTokens</c> and
     /// <c>compat.supportsMaxOutputTokens = false</c> because the user's <c>models.json</c> entry omitted <c>maxTokens</c>.</summary>
     internal bool DefaultedMaxTokens { get; }
@@ -102,6 +104,8 @@ internal sealed class RegistryModel
         Input = json["input"] is JsonArray input ? [.. input.Select(item => item is JsonValue value && value.TryGetValue<string>(out var text) ? text : "")] : [];
         ContextWindow = JsonTree.Number(json, "contextWindow") ?? 0;
         MaxTokens = JsonTree.Number(json, "maxTokens") ?? 0;
+        Rank = JsonTree.Number(json, "rank");
+        Label = JsonTree.String(json, "label");
     }
 
     internal static RegistryModel FromCatalog(FrozenCatalogModel row) => new((JsonObject)JsonTree.From(row.Raw.Value)!, row);

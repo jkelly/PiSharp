@@ -1693,7 +1693,7 @@ internal static class CompactionTests
             await Eventually(async () => await Compactions(chat) is JsonArrayValue { Count: > 0 } statuses &&
                 ((JsonObjectValue)statuses[0]).ContainsKey("retry"));
             var late = await chat.Root.WatchAsync(Context);
-            MatchExactly($$$"""[{"taskId":{{{id.Value}}},"trigger":"manual","blocking":false,"attempt":1,"retry":{"at":"<number>","error":"overloaded"}}]""",
+            MatchExactly($$$"""[{"taskId":{{{id.Value}}},"trigger":"manual","blocking":false,"attempt":1,"retry":{"from":"<number>","at":"<number>","error":"overloaded"}}]""",
                 (late.Value.Doc("pi.live") ?? JsonObjectValue.Empty)["compactions"], "late view");
             await late.StopAsync();
             await chat.Harness.AbortTaskAsync(id, Context);
@@ -2658,7 +2658,7 @@ internal static class CompactionTests
                 live.GetArray("compactions").GetObject(0).Set("attempt", 3);
             }, Context);
             var after = await Stored(storage, conversationId);
-            Equal(3, after.Version, "migrated version");
+            Equal(4, after.Version, "migrated version");
             MatchJson("""{"compactions":[{"trigger":"threshold","attempt":3}],"compactionFailure":{"trigger":"manual"}}""", after.Value, "migrated value");
             await session.CloseAsync(Context);
         });

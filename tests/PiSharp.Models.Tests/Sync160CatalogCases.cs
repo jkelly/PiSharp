@@ -36,14 +36,14 @@ internal static partial class Program
         ("qwen-token-plan-individual-cn", "Qwen Token Plan Individual CN", QwenChinaGateway, "QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY", "QWEN_TOKEN_PLAN_CN_API_KEY"),
     ];
 
-    // qwen-token-plan-models.test.ts TEXT_MODELS, INDIVIDUAL_TEXT_MODELS, IMAGE_MODELS and QWEN_THINKING_MODELS at v1.6.0.
-    private static readonly string[] QwenTeamTextModels = ["MiniMax-M2.5", "deepseek-v4-pro", "glm-5", "glm-5.1", "glm-5.2", "kimi-k2.5", "kimi-k2.6",
-        "kimi-k2.7-code", "qwen3.6-flash", "qwen3.6-plus", "qwen3.7-max", "qwen3.7-plus", "qwen3.8-flash", "qwen3.8-max"];
+    // qwen-token-plan-models.test.ts TEXT_MODELS, INDIVIDUAL_TEXT_MODELS, IMAGE_MODELS and QWEN_THINKING_MODELS (synced through v1.9.0).
+    private static readonly string[] QwenTeamTextModels = ["deepseek-v4-pro", "glm-5.1", "glm-5.2", "glm-5.4", "kimi-k2.6",
+        "kimi-k2.7-code", "kimi-k3.1-pro", "qwen3.6-flash", "qwen3.6-plus", "qwen3.7-max", "qwen3.7-plus", "qwen3.8-flash", "qwen3.8-max"];
     private static readonly string[] QwenIndividualTextModels = ["deepseek-v4-flash-0731", "deepseek-v4-pro", "deepseek-v4-pro-0813", "deepseek-v4.1-flash",
         "deepseek-v4.1-flash-1017", "glm-5.2", "glm-5.3", "qwen3.6-flash", "qwen3.7-max", "qwen3.7-plus", "qwen3.8-flash", "qwen3.8-max", "qwen4-max"];
     private static readonly string[] QwenImageModels = ["qwen-image-2.0", "qwen-image-2.0-pro", "wan2.7-image", "wan2.7-image-pro"];
-    private static readonly string[] QwenTeamThinkingModels = ["deepseek-v4-pro", "glm-5", "glm-5.1", "glm-5.2", "kimi-k2.5", "kimi-k2.6", "kimi-k2.7-code",
-        "qwen3.6-flash", "qwen3.6-plus", "qwen3.7-max", "qwen3.7-plus", "qwen3.8-flash", "qwen3.8-max"];
+    private static readonly string[] QwenTeamThinkingModels = ["deepseek-v4-pro", "glm-5.1", "glm-5.2", "glm-5.4", "kimi-k2.6", "kimi-k2.7-code",
+        "kimi-k3.1-pro", "qwen3.6-flash", "qwen3.6-plus", "qwen3.7-max", "qwen3.7-plus", "qwen3.8-flash", "qwen3.8-max"];
     private static readonly string[] QwenRetiredModels = ["qwen3.8-max-preview", "deepseek-v3.2", "deepseek-v4-flash"];
 
     private static readonly string[] Gpt6MidConversationEffort = ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"];
@@ -63,32 +63,32 @@ internal static partial class Program
     {
         yield return ("sync170.catalog.exact-current-package-resources", Sync(() =>
         {
-            Equal("1.8.0", CurrentModelCatalog.PackageVersion, "current package version");
-            Equal("867444aa64f64a5dd69efe74a620530fa5fd37ea", CurrentModelCatalog.SourceCommit, "current source commit");
-            Equal("867444aa64f64a5dd69efe74a620530fa5fd37ea", ReviewedModelCatalog.UpstreamCommit, "effective source provenance");
-            Equal("5f8b002ff0e38fd7b6d4637c4bc0660ba5d0b833502013263827fd9f408ebcbc", CurrentModelCatalog.PackageSha256, "package SHA256");
-            Equal("sha512-piJgd8RcoF4AmGB2wHXdefCa7ERua9bgnTZTTJNaEfgiTt8Q3mAcvVWSavEk43/S9WG58lK8O36RTJty6EFUDw==", CurrentModelCatalog.PackageIntegrity, "npm integrity");
-            const string manifestHash = "f7e273b86b954b29a61deafa6411d88e130d4462b3c10604265d4d0e563eb56b";
+            Equal("1.9.0", CurrentModelCatalog.PackageVersion, "current package version");
+            Equal("1a6ac0bd5f435e21e35f1f9314ac24765664820d", CurrentModelCatalog.SourceCommit, "current source commit");
+            Equal("1a6ac0bd5f435e21e35f1f9314ac24765664820d", ReviewedModelCatalog.UpstreamCommit, "effective source provenance");
+            Equal("dc9c4beb852d9b97cc99a53c9950d6f7d353e30cb2bc55de8690180af66b0b5c", CurrentModelCatalog.PackageSha256, "package SHA256");
+            Equal("sha512-9KCbKoXv6a79bButLXfH0qShNkpVo1H4HSJYt2vd1jTvi8UZUb9TpCozy9kydn+JbAKW2e6QJ5LCF0veyPzdqQ==", CurrentModelCatalog.PackageIntegrity, "npm integrity");
+            const string manifestHash = "d7373bd1377cd54f083baf5e12243be27b24483b57451eb0225c1aa2b8664f08";
             Equal(manifestHash, CurrentModelCatalog.ManifestSha256, "pinned manifest fingerprint");
-            using var resource = typeof(CurrentModelCatalog).Assembly.GetManifestResourceStream("PiSharp.AI.Catalogs.Releases.1.8.0..manifest.json");
+            using var resource = typeof(CurrentModelCatalog).Assembly.GetManifestResourceStream("PiSharp.AI.Catalogs.Releases.1.9.0..manifest.json");
             Check(resource is not null, "exact release manifest resource");
             using var buffer = new MemoryStream(); resource!.CopyTo(buffer);
             Equal(manifestHash, Convert.ToHexStringLower(SHA256.HashData(buffer.ToArray())), "manifest byte fingerprint");
             using var manifest = JsonDocument.Parse(buffer.ToArray());
             Equal(6, manifest.RootElement.GetProperty("schemaVersion").GetInt32(), "manifest schema version");
-            Equal("2026-12-03T12:16:54.054Z", manifest.RootElement.GetProperty("generatedAt").GetString(), "manifest generatedAt");
-            Equal(1_796_300_214_054L, CurrentModelCatalog.GeneratedAtUnixMilliseconds, "current snapshot age gate");
+            Equal("2026-12-09T20:50:41.618Z", manifest.RootElement.GetProperty("generatedAt").GetString(), "manifest generatedAt");
+            Equal(1_796_849_441_618L, CurrentModelCatalog.GeneratedAtUnixMilliseconds, "current snapshot age gate");
             var files = manifest.RootElement.GetProperty("files").EnumerateObject().ToArray();
-            Equal(43, files.Length, "all released provider files");
+            Equal(44, files.Length, "all released provider files");
             Names(files.Select(file => file.Name[..^5]).Order(StringComparer.Ordinal), CurrentModelCatalog.Providers, "provider enumeration derives from the current snapshot");
             foreach (var file in files)
                 Equal(file.Value.GetString(), CurrentModelCatalog.Get(file.Name[..^5])!.ProviderJsonSha256, file.Name + " byte fingerprint");
-            Check(ReferenceEquals(ReleasedModelCatalog.Current.Get("openai"), CurrentModelCatalog.Get("openai")), "the current facade serves the 1.8.0 release");
+            Check(ReferenceEquals(ReleasedModelCatalog.Current.Get("openai"), CurrentModelCatalog.Get("openai")), "the current facade serves the 1.9.0 release");
             var registry = ModelRegistry.Create(new() { MaintainedCatalogPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".absent") });
-            Equal(1666, registry.GetAllOfType(CatalogModelType.Chat).Count, "current chat rows");
-            Equal(75, registry.GetAllOfType(CatalogModelType.Image).Count, "current image rows");
+            Equal(1703, registry.GetAllOfType(CatalogModelType.Chat).Count, "current chat rows");
+            Equal(86, registry.GetAllOfType(CatalogModelType.Image).Count, "current image rows");
             Equal(104, registry.GetAllOfType(CatalogModelType.Classifier).Count, "current classifier rows");
-            Equal(1845, Rows(ReleasedModelCatalog.Current).Count(), "current entries of every type");
+            Equal(1893, Rows(ReleasedModelCatalog.Current).Count(), "current entries of every type");
         }));
         // cache-retention.test.ts "does not enable cache warming from the documented TTL alone": 1.6.0 adds gpt-6.2-astra and
         // gpt-6.2-sol to the OpenAI models whose promptCache stays unset.
@@ -116,7 +116,7 @@ internal static partial class Program
                 if (!entry.Name.StartsWith(prefix, StringComparison.Ordinal) || !entry.Name.EndsWith(".json", StringComparison.Ordinal) || entry.DataStream is null) continue;
                 using var member = new MemoryStream(); await entry.DataStream.CopyToAsync(member);
                 var name = entry.Name[prefix.Length..];
-                using var embedded = typeof(CurrentModelCatalog).Assembly.GetManifestResourceStream("PiSharp.AI.Catalogs.Releases.1.8.0." + name);
+                using var embedded = typeof(CurrentModelCatalog).Assembly.GetManifestResourceStream("PiSharp.AI.Catalogs.Releases.1.9.0." + name);
                 Check(embedded is not null, name + " is embedded");
                 using var copy = new MemoryStream(); embedded!.CopyTo(copy);
                 Check(copy.ToArray().AsSpan().SequenceEqual(member.ToArray()), name + " differs from the tarball");
@@ -146,7 +146,7 @@ internal static partial class Program
         {
             var before = Rows(ReleasedModelCatalog.Pi152).ToDictionary(model => (model.Provider, model.Type, model.Id));
             var current = Rows(ReleasedModelCatalog.Pi160).ToDictionary(model => (model.Provider, model.Type, model.Id));
-            Names(ReleasedModelCatalog.Pi152.Providers, CurrentModelCatalog.Providers, "no provider added or removed");
+            Names(ReleasedModelCatalog.Pi152.Providers, ReleasedModelCatalog.Pi160.Providers, "no provider added or removed in 1.6.0");
             var added = current.Keys.Except(before.Keys).ToArray(); var removed = before.Keys.Except(current.Keys).ToArray();
             Equal(129, added.Length, "all released additions");
             Equal(49, removed.Length, "all released removals");
@@ -412,7 +412,7 @@ internal static partial class Program
             foreach (var provider in new[] { "qwen-token-plan", "qwen-token-plan-cn" })
             {
                 var ids = Ids(provider);
-                Equal(20, ids.Length, provider + " text models");
+                Equal(19, ids.Length, provider + " text models");
                 foreach (var expected in QwenTeamTextModels) Check(ids.Contains(expected), provider + " should include " + expected);
                 foreach (var excluded in QwenImageModels) Check(!ids.Contains(excluded), provider + " should not include " + excluded);
                 Check(ids.Contains("qwen4-max") && ids.Contains("deepseek-v4-flash-0731") && ids.Contains("deepseek-v4.1-flash"), provider + " successors of the retired models");
@@ -440,14 +440,14 @@ internal static partial class Program
                 Check(!ReleasedModelCatalog.Pi152.Get(provider)!.TryGetModel(CatalogModelType.Chat, "qwen4-max-preview", out _), provider + " 1.5.2 had no qwen4-max-preview");
             }
             // "exposes Qwen reasoning_effort levels" and "exposes qwen3.8 reasoning_effort levels".
-            foreach (var (provider, ids) in new[] { ("qwen-token-plan", new[] { "deepseek-v4-pro", "glm-5", "glm-5.1", "glm-5.2" }), ("qwen-token-plan-cn", ["deepseek-v4-pro", "glm-5", "glm-5.1", "glm-5.2"]),
+            foreach (var (provider, ids) in new[] { ("qwen-token-plan", new[] { "deepseek-v4-pro", "glm-5.1", "glm-5.2", "glm-5.4" }), ("qwen-token-plan-cn", ["deepseek-v4-pro", "glm-5.1", "glm-5.2", "glm-5.4"]),
                 ("qwen-token-plan-individual", ["deepseek-v4-flash-0731", "deepseek-v4-pro", "deepseek-v4-pro-0813", "glm-5.2", "glm-5.3"]),
                 ("qwen-token-plan-individual-cn", ["deepseek-v4-flash-0731", "deepseek-v4-pro", "deepseek-v4-pro-0813", "glm-5.2", "glm-5.3"]) })
                 foreach (var id in ids)
                 {
                     var map = Row160(provider, id)["thinkingLevelMap"]!.AsObject(); var what = provider + "/" + id;
                     Check(map.ContainsKey("minimal") && map["minimal"] is null && map.ContainsKey("medium") && map["medium"] is null && map.ContainsKey("xhigh") && map["xhigh"] is null, what + " unavailable levels");
-                    Check(id is "glm-5.3" or "deepseek-v4-flash-0731" or "deepseek-v4-pro-0813" ? map["low"]?.GetValue<string>() == "low" : map.ContainsKey("low") && map["low"] is null, what + " low");
+                    Check(id is "glm-5.3" or "glm-5.4" or "deepseek-v4-flash-0731" or "deepseek-v4-pro-0813" ? map["low"]?.GetValue<string>() == "low" : map.ContainsKey("low") && map["low"] is null, what + " low");
                     Check(map["high"]?.GetValue<string>() == "high" && map["max"]?.GetValue<string>() == "max", what + " high and max");
                 }
             foreach (var (provider, _, _, _, _) in QwenPlans)
@@ -517,7 +517,7 @@ internal static partial class Program
             foreach (var (provider, _, gateway, planVariable, sharedVariable) in QwenPlans)
             {
                 var individual = provider.Contains("individual", StringComparison.Ordinal);
-                var effortModels = individual ? new[] { "deepseek-v4-flash-0731", "deepseek-v4-pro", "deepseek-v4-pro-0813", "glm-5.2", "glm-5.3" } : ["deepseek-v4-pro", "glm-5", "glm-5.1", "glm-5.2"];
+                var effortModels = individual ? new[] { "deepseek-v4-flash-0731", "deepseek-v4-pro", "deepseek-v4-pro-0813", "glm-5.2", "glm-5.3" } : ["deepseek-v4-pro", "glm-5.1", "glm-5.2", "glm-5.4"];
                 foreach (var id in individual ? QwenIndividualTextModels : QwenTeamThinkingModels)
                 {
                     var endpoint = new LiveEndpoint(seen => Respond(seen, id));

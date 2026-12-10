@@ -53,6 +53,7 @@ internal static partial class Program
         cases.AddRange(Sync150OwnerDefaultsCases());
         cases.AddRange(Sync152McpCases());
         cases.AddRange(Sync160McpCases());
+        cases.AddRange(Sync190McpCases());
         // Linked existing contract cases (tests/PiSharp.Extensions.ContractTests/McpConfigurationTests.cs).
         cases.AddRange(McpConfigurationTests.Cases().Select(item => ("linked." + item.Name, item.Run)));
         var results = new List<object>(); var failures = 0;
@@ -293,7 +294,7 @@ internal static partial class Program
         var omitted = McpServersSection.Render(Enumerable.Range(0, 200).Select(index => Listing($"server-with-a-long-name-{index}", "desc")))!;
         Check(omitted.Length <= McpServersSection.MaxSectionChars);
         var lines = omitted.Split('\n'); var last = lines[^1];
-        Check(last.StartsWith("- " + (char)0x2026 + " ", StringComparison.Ordinal) && last.EndsWith(" more servers; find their tools with searchTools()", StringComparison.Ordinal));
+        Check(last.StartsWith("- " + (char)0x2026 + " ", StringComparison.Ordinal) && last.EndsWith(" more servers; find their tools with api()", StringComparison.Ordinal));
         var count = int.Parse(last.Split(' ')[2], System.Globalization.CultureInfo.InvariantCulture);
         Equal(200, lines.Length - 2 + count);
         // Prompt start: unchanged sections add nothing; a change is appended as a patch; removal is a null value.

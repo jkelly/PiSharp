@@ -233,6 +233,8 @@ public sealed class ProviderDirectory(IModelCatalog catalog, IAccountStore accou
         ["github-copilot"] = "Models included in your GitHub Copilot plan. Sign in with GitHub; the Copilot token is re-issued through the " +
             "GitHub token.",
         ["google"] = "Gemini models through the Gemini API. Connect with an API key from Google AI Studio.",
+        ["google-ai-ultra"] = "Google AI Ultra plan authentication is blocked in PiSharp: only Google-approved harnesses are permitted, and " +
+            "PiSharp is not approved by Google. Use a Gemini API key with Google or Google Vertex AI instead.",
         ["google-vertex"] = "Gemini models on Google Cloud. Use an API key, application default credentials or a service account.",
         ["amazon-bedrock"] = "Models on Amazon Bedrock, including Claude. Use a bearer token, an AWS profile or the default credential chain.",
         ["azure"] = "OpenAI models deployed on Azure. Needs a key and the resource name or base URL of your deployment.",

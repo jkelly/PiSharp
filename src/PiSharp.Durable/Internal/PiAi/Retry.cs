@@ -26,7 +26,11 @@ internal static class PiAiRetry
         // Sign in with ChatGPT: the subscription's shared usage limit, and a ChatGPT Business limit set by the workspace admin.
         "subscription_sharing_usage_limit_exceeded", "subscription_sharing_workplace_individual_usage_limit_exceeded",
         // Zhipu/Z.ai error code 1308: the plan's usage limit is reached, sent as HTTP 429 (#11537).
-        "\"code\"\\s*:\\s*\"?1308(?![0-9])"));
+        "\"code\"\\s*:\\s*\"?1308(?![0-9])",
+        // Google AI Ultra plan monthly allowance and models excluded from the plan.
+        "reached (?:your monthly|today's) [^\\r\\n\\u2028\\u2029]*?(?:allowance|limit)",
+        "Monthly Google AI Ultra allowance reached",
+        "is not available on the Google AI Ultra plan"));
 
     private static readonly Regex RetryableProviderError = Pattern(string.Join("|",
         // Generic provider load, HTTP status, and server-side transient failures.

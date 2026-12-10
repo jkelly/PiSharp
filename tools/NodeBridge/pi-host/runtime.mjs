@@ -411,7 +411,9 @@ export class ExtensionRuntime {
     return {
       ...plain,
       hasStreamSimple: typeof config.streamSimple === 'function', hasRefreshModels: typeof config.refreshModels === 'function',
-      oauth: config.oauth ? { name: config.oauth.name, isSubscription: config.oauth.isSubscription, usesCallbackServer: config.oauth.usesCallbackServer,
+      oauth: config.oauth ? { name: config.oauth.name, isSubscription: config.oauth.isSubscription,
+        loginLabel: config.oauth.loginLabel, signedInLabel: config.oauth.signedInLabel,
+        usesCallbackServer: config.oauth.usesCallbackServer,
         hasModifyModels: typeof config.oauth.modifyModels === 'function' } : undefined,
       images: config.images ? Object.fromEntries(Object.keys(config.images).map(api => [api, { hasGenerate: true }])) : undefined,
       classifiers: config.classifiers ? Object.fromEntries(Object.keys(config.classifiers).map(api => [api, { hasClassify: true }])) : undefined,

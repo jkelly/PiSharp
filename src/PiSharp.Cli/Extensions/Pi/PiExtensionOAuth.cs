@@ -13,11 +13,12 @@ using PiSharp.Contracts;
 namespace PiSharp.Cli.Extensions.Pi;
 
 /// <summary>The OAuth method of a provider an extension registered with <c>oauth</c>: login, refresh and the API key run in Node.</summary>
-internal sealed class PiExtensionOAuth(PiExtensionHost host, string provider, string name, bool isSubscription) : IProviderOAuth
+internal sealed class PiExtensionOAuth(PiExtensionHost host, string provider, string name, bool isSubscription, string? signedInLabel = null) : IProviderOAuth
 {
     public string Name => name;
     public bool IsSubscription => isSubscription;
     public string? LoginLabel => null;
+    public string? SignedInLabel => signedInLabel;
 
     public async Task<OAuthCredentialSnapshot> LoginAsync(IProviderAuthInteraction interaction, ProviderLoginOptions? options, CancellationToken cancellationToken)
     {
@@ -174,14 +175,15 @@ internal sealed partial class PiExtensionHost
         {
             if (registration["name"]?.GetValue<string>() is not { } provider || registration["config"]?["oauth"] is not JsonObject oauth) continue;
             var oauthName = oauth["name"]?.GetValue<string>() ?? provider;
-            var flow = _oauthFlows.AddOrUpdate(provider, _ => new(this, provider, oauthName, oauth["isSubscription"]?.GetValue<bool>() == true),
-                (_, _) => new(this, provider, oauthName, oauth["isSubscription"]?.GetValue<bool>() == true));
+            var signedInLabel = oauth["signedInLabel"]?.GetValue<string>();
+            var flow = _oauthFlows.AddOrUpdate(provider, _ => new(this, provider, oauthName, oauth["isSubscription"]?.GetValue<bool>() == true, signedInLabel),
+                (_, _) => new(this, provider, oauthName, oauth["isSubscription"]?.GetValue<bool>() == true, signedInLabel));
             var builtin = ProviderAuthCatalog.Builtin(provider);
             var displayName = registration["config"]?["name"]?.GetValue<string>() ?? builtin?.Name ?? oauthName;
             var hasKey = registration["config"]?["apiKey"] is not null;
             entries.Add(new(provider, displayName, builtin?.ApiKeyName is { Length: > 0 } inherited ? inherited : hasKey ? displayName + " API key" : "",
                 builtin?.EnvironmentVariables ?? [], builtin?.ApiKeyLogin ?? ApiKeyLoginKind.Secret,
-                new(oauthName, flow.IsSubscription, null, _ => flow)));
+                new(oauthName, flow.IsSubscription, null, _ => flow, signedInLabel)));
         }
         return entries.ToImmutable();
     }

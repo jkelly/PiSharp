@@ -297,15 +297,12 @@ internal static partial class Program
                 Tool("state", """{"anyOf":null,"oneOf":[{"type":"object","properties":{"ok":{"const":true},"value":{"const":null}},"required":["ok"]},{"type":"object","properties":{}}]}"""),
                 Tool("mixed", """{"anyOf":[{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]},{"type":"null"}]}"""),
             ];
-            var changes = CodemodeToolDefinition.PrepareLoadout(new(tools, tools, tools), CodemodeMode.On, false, null, tool => tool.OutputSchema);
-            Equal("process tool\n\nCodemode: `tools.process(args)` resolves to `{ action: \"start\", process } | { action: \"list\", processes, truncated? }`.",
-                changes.Descriptions["process"], "process");
-            Equal("entries tool\n\nCodemode: `tools.entries(args)` resolves to a value; `await describeTool(\"entries\")` shows its type.",
-                changes.Descriptions["entries"], "entries");
-            Equal("count tool\n\nCodemode: `tools.count(args)` resolves to `number`.", changes.Descriptions["count"], "count");
-            Equal("state tool\n\nCodemode: `tools.state(args)` resolves to `{ ok: true, value?: null } | {  }`.", changes.Descriptions["state"], "state");
-            // A union with a non-object variant keeps its type when that fits on one line (an integer field's tag comment makes entries span lines).
-            Equal("mixed tool\n\nCodemode: `tools.mixed(args)` resolves to `{ id: string; } | null`.", changes.Descriptions["mixed"], "mixed");
+            var line = CodemodeDiscovery.OfferedToolsLine(tools.Select(tool => (tool.Name, tool.OutputSchema?.Value)))!;
+            Check(line.Contains("`tools.process()` to `{ action: \"start\", process } | { action: \"list\", processes, truncated? }`", StringComparison.Ordinal), "process: " + line);
+            Check(line.Contains("`tools.entries()` to a value; `await api(\"entries\")` shows its type", StringComparison.Ordinal), "entries: " + line);
+            Equal("`number`", CodemodeDeclarations.DescribeToolOutput("count", tools[2].OutputSchema?.Value), "count");
+            Equal("`{ ok: true; value?: null; } | { [key: string]: unknown; }`", CodemodeDeclarations.DescribeToolOutput("state", tools[3].OutputSchema?.Value), "state");
+            Equal("`{ id: string; } | null`", CodemodeDeclarations.DescribeToolOutput("mixed", tools[4].OutputSchema?.Value), "mixed");
         }),
     ];
 }

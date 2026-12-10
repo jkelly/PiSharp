@@ -188,7 +188,7 @@ public static class CodemodeExecutor
             return ToScriptValue(tool, outcome);
         }) { Description = samples[tool.Name] }).ToImmutableArray();
 
-        var globals = DiscoveryGlobals(callable, samples).ToList();
+        var globals = DiscoveryGlobals(callable).ToList();
         if (models && host?.Models is { } runtime)
             globals.AddRange(ModelGlobals(runtime, toolCallId, host.SessionId, calls, gate, Publish,
                 usage => { lock (gate) modelUsage = CombineUsage(modelUsage, usage); },
@@ -422,15 +422,7 @@ public static class CodemodeExecutor
         }
     }
 
-    // --- searchTools(), describeTool(), describeNamespace() -------------------------------------------------------------
-
-    /// <summary>Whether <paramref name="query"/> names the namespace: its name or one of its aliases, as written or as the same
-    /// script identifier (<c>dev-radius</c> and <c>dev_radius</c> are both <c>dev_radius</c>).</summary>
-    private static bool IsNamespaceName(PiSharp.Contracts.ToolNamespace ns, string query)
-    {
-        var queryId = CodemodeIdentifier.ToIdentifier(query);
-        return new[] { ns.Name }.Concat(ns.Aliases).Any(name => name == query || CodemodeIdentifier.ToIdentifier(name) == queryId);
-    }
+    // --- api(), searchTools(), describeTool(), describeNamespace() ------------------------------------------------------
 
     private static JsonElement[] Spread(JsonData? arguments) =>
         arguments?.Value is { ValueKind: JsonValueKind.Array } array ? [.. array.EnumerateArray()] : [];
@@ -438,53 +430,38 @@ public static class CodemodeExecutor
     private static bool Missing(JsonElement value) => value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null;
     private static JsonData Json(object value) => JsonData.Parse(JsonSerializer.Serialize(value, Relaxed));
 
-    private static IEnumerable<CodemodeTool> DiscoveryGlobals(ImmutableArray<CodemodeNestedTool> tools, IReadOnlyDictionary<string, string> samples)
+    private static IEnumerable<CodemodeTool> DiscoveryGlobals(ImmutableArray<CodemodeNestedTool> tools)
     {
-        var ranker = new Bm25Ranker();
-        object Entry(string name) => new { name = CodemodeIdentifier.ToIdentifier(name), description = samples.GetValueOrDefault(name) ?? "" };
-        yield return new("searchTools", (arguments, _) =>
+        var gate = new object();
+        CodemodeDiscoveryCatalog? catalog = null;
+        CodemodeDiscoveryCatalog BuildCatalog()
         {
-            var args = Spread(arguments); var query = At(args, 0); var options = At(args, 1);
-            if (query.ValueKind != JsonValueKind.String) throw new InvalidOperationException("searchTools() expects a query string");
-            var limitValue = options.ValueKind == JsonValueKind.Object && options.TryGetProperty("limit", out var supplied) && !Missing(supplied) ? supplied : default;
-            var limit = ToolSearch.DefaultLimit;
-            if (limitValue.ValueKind != JsonValueKind.Undefined)
+            if (catalog is not null) return catalog;
+            lock (gate)
             {
-                if (limitValue.ValueKind != JsonValueKind.Number || limitValue.GetDouble() is var number && (Math.Floor(number) != number || number <= 0))
-                    throw new InvalidOperationException("searchTools() limit must be a positive integer");
-                limit = limitValue.GetDouble() >= int.MaxValue ? int.MaxValue : (int)limitValue.GetDouble();
+                if (catalog is not null) return catalog;
+                var namespaces = new Dictionary<string, CodemodeDiscoveryNamespace>(StringComparer.Ordinal);
+                var catalogTools = new List<CodemodeDiscoveryTool>(tools.Length);
+                foreach (var tool in tools)
+                {
+                    var guidelines = tool.PromptGuidelines.IsDefault ? [] : tool.PromptGuidelines;
+                    var declaration = CodemodeToolDefinition.ToDeclaration(tool, guidelines);
+                    if (tool.Namespace is { } ns && !namespaces.ContainsKey(ns.Name))
+                        namespaces[ns.Name] = new(ns.Name, ns.Description, ns.Instructions) { Aliases = ns.Aliases };
+                    catalogTools.Add(new(declaration.Name, declaration.Description, declaration.InputSchema?.Value, declaration.OutputSchema?.Value)
+                    {
+                        Namespace = tool.Namespace?.Name
+                    });
+                }
+                return catalog = new(catalogTools, [.. namespaces.Values]);
             }
-            var nsValue = options.ValueKind == JsonValueKind.Object && options.TryGetProperty("namespace", out var given) ? given : default;
-            if (!Missing(nsValue) && nsValue.ValueKind != JsonValueKind.String) throw new InvalidOperationException("searchTools() namespace must be a string");
-            var ns = nsValue.ValueKind == JsonValueKind.String ? nsValue.GetString()! : "";
-            var documents = tools.Where(tool => ns.Length == 0 || tool.Namespace is { } toolNamespace && IsNamespaceName(toolNamespace, ns))
-                .Select(tool => ToolSearch.CreateDocument(tool.Name, tool.Description, tool.Parameters.Value, tool.Namespace)).ToList();
-            return ValueTask.FromResult<JsonData?>(Json(ranker.Rank(query.GetString()!, documents, limit).Select(match => Entry(match.Name)).ToArray()));
-        }) { Spread = true };
-        yield return new("describeTool", (arguments, _) =>
+        }
+        foreach (var globalName in CodemodeDiscovery.DiscoveryGlobals)
         {
-            var name = At(Spread(arguments), 0);
-            if (name.ValueKind != JsonValueKind.String) throw new InvalidOperationException("describeTool() expects a tool name");
-            var tool = tools.FirstOrDefault(candidate => candidate.Name == name.GetString() || CodemodeIdentifier.ToIdentifier(candidate.Name) == name.GetString());
-            return ValueTask.FromResult(tool is null ? null : JsonData.Parse(Js.Stringify(samples[tool.Name])));
-        }) { Spread = true };
-        yield return new("describeNamespace", (arguments, _) =>
-        {
-            var name = At(Spread(arguments), 0);
-            if (name.ValueKind != JsonValueKind.String) throw new InvalidOperationException("describeNamespace() expects a namespace name");
-            PiSharp.Contracts.ToolNamespace? found = null; var names = new List<string>();
-            foreach (var tool in tools)
-            {
-                if (tool.Namespace is not { } ns || !IsNamespaceName(ns, name.GetString()!)) continue;
-                found ??= ns; names.Add(CodemodeIdentifier.ToIdentifier(tool.Name));
-            }
-            if (found is null) return ValueTask.FromResult<JsonData?>(null);
-            var result = new JsonObject { ["name"] = found.Name };
-            if (!string.IsNullOrEmpty(found.Description)) result["description"] = found.Description;
-            if (!string.IsNullOrEmpty(found.Instructions)) result["instructions"] = found.Instructions;
-            result["tools"] = new JsonArray([.. names.Select(item => (JsonNode)item)]);
-            return ValueTask.FromResult<JsonData?>(JsonData.Parse(result.ToJsonString(Relaxed)));
-        }) { Spread = true };
+            var captured = globalName;
+            yield return new(captured, (arguments, _) => ValueTask.FromResult(CodemodeDiscovery.Discover(BuildCatalog(), captured, Spread(arguments))))
+            { Spread = true };
+        }
     }
 
     // --- models.* -----------------------------------------------------------------------------------------------------

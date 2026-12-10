@@ -121,6 +121,7 @@ internal static class ModelProviderComposer
             ["reasoning"] = JsonTree.Boolean(definition, "reasoning") ?? false };
         void Copy(string name) { if (Get(definition, name) is { } value) model[name] = value.DeepClone(); }
         Copy("thinkingLevelMap");
+        Copy("rank"); Copy("label");
         model["input"] = Get(definition, "input")?.DeepClone() ?? new JsonArray("text");
         Copy("inputLimits");
         model["cost"] = Get(definition, "cost")?.DeepClone() ?? new JsonObject { ["input"] = 0, ["output"] = 0, ["cacheRead"] = 0, ["cacheWrite"] = 0 };

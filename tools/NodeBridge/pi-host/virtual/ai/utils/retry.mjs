@@ -1,4 +1,4 @@
-// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/ai/src/utils/retry.ts.
+// Pi 1a6ac0bd5f435e21e35f1f9314ac24765664820d (MIT): packages/ai/src/utils/retry.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 function buildProviderErrorPattern(patterns) {
     return new RegExp(patterns.join("|"), "i");
@@ -14,7 +14,10 @@ const NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN = buildProviderErrorPattern([
     "billing",
     "subscription_sharing_usage_limit_exceeded",
     "subscription_sharing_workplace_individual_usage_limit_exceeded",
-    '"code"\\s*:\\s*"?1308(?![0-9])'
+    '"code"\\s*:\\s*"?1308(?![0-9])',
+    "reached (?:your monthly|today's) .*?(?:allowance|limit)",
+    "Monthly Google AI Ultra allowance reached",
+    "is not available on the Google AI Ultra plan"
 ]);
 const RETRYABLE_PROVIDER_ERROR_PATTERN = buildProviderErrorPattern([
     "overloaded",

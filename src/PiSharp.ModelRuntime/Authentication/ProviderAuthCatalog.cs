@@ -14,9 +14,10 @@ internal enum ApiKeyLoginKind { Secret, CloudflareWorkersAI, CloudflareAIGateway
 
 /// <summary>The inputs an OAuth flow is constructed from.</summary>
 internal sealed record OAuthFlowContext(HttpMessageInvoker Http, Func<string, string?> Environment, TimeProvider? Time, string? CallbackHost,
-    int AnthropicCallbackPort, Func<string, bool>? IsCopilotCatalogModel);
+    int AnthropicCallbackPort, Func<string, bool>? IsCopilotCatalogModel, GoogleAiUltraClient? GoogleAiUltraClient = null);
 
-internal sealed record ProviderOAuthDescriptor(string Name, bool IsSubscription, string? LoginLabel, Func<OAuthFlowContext, IProviderOAuth> Create);
+internal sealed record ProviderOAuthDescriptor(string Name, bool IsSubscription, string? LoginLabel, Func<OAuthFlowContext, IProviderOAuth> Create,
+    string? SignedInLabel = null, string? UnavailableReason = null);
 
 /// <summary>One provider's auth: the api-key method (name, environment variables, login prompts) and an optional OAuth method.</summary>
 internal sealed record ProviderAuthEntry(string Id, string Name, string ApiKeyName, ImmutableArray<string> EnvironmentVariables,
@@ -86,6 +87,9 @@ internal static class ProviderAuthCatalog
         Key("xiaomi-token-plan-sgp", "Xiaomi Token Plan SGP", "Xiaomi Token Plan SGP API key", "XIAOMI_TOKEN_PLAN_SGP_API_KEY"),
         Key("zai", "Z.AI", "Z.AI API key", "ZAI_API_KEY"),
         Key("zai-coding-cn", "Z.AI Coding CN", "Z.AI Coding CN API key", "ZAI_CODING_CN_API_KEY"),
+        new("google-ai-ultra", "Google AI Ultra plan", "", [], ApiKeyLoginKind.Secret,
+            new("Google AI Ultra plan", true, "Sign in with Google (AI Ultra — not approved by Google)",
+                _ => new GoogleAiUltraOAuth(), "Google AI Ultra plan connected", GoogleAiUltraOAuth.UnavailableReason)),
     ];
 
     /// <summary>The providers extensions registered with an <c>oauth</c> config in the current run (model-runtime.ts registerProvider:
@@ -119,6 +123,8 @@ internal static class ProviderAuthCatalog
     {
         public string Name => Provider.Name;
         public string? LoginLabel => AuthType == "oauth" ? Provider.OAuth?.LoginLabel : null;
+        public string? SignedInLabel => AuthType == "oauth" ? Provider.OAuth?.SignedInLabel : null;
+        public string? UnavailableReason => AuthType == "oauth" ? Provider.OAuth?.UnavailableReason : null;
     }
 
     public static IEnumerable<LoginOption> LoginOptions(string? authType = null)

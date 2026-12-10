@@ -49,26 +49,52 @@ internal static class PromptTests
     private static void SamePairs(IEnumerable<KeyValuePair<string, string>> expected, IEnumerable<KeyValuePair<string, string>> actual, string what) =>
         Check(expected.SequenceEqual(actual), $"{what}: expected {PairsText(expected)}, actual {PairsText(actual)}");
 
-    /// <summary>Plans against the current context, appends the plan, and checks that replay then yields <paramref name="desired"/> in order
-    /// (upstream <c>apply</c>). Returns each entry as <c>{sections, omit?}</c>.</summary>
+    /// <summary>The sections the model has now, in the order it has them: the conversation's system messages replayed.</summary>
+    private static async Task<string[]> ShownOrder(IConversation conversation) =>
+        [.. HarnessPrompt.ReplaySections((await conversation.ContextAsync(Context)).Messages).Select(pair => pair.Key)];
+
+    /// <summary>Whether planning against <paramref name="view"/> writes a baseline: a head marker with no <c>pi.system</c> entry after it.</summary>
+    private static bool Rebaselines(ContextView view) =>
+        view.Head is { } head && !view.Entries.Any(entry => entry.Kind == "pi.system" && entry.Id.Value > head.Id.Value);
+
+    /// <summary>Plans against <paramref name="conversation"/>'s context and appends the entry, if any.</summary>
+    private static async Task<(ContextView View, TypedEntryDraft? Draft)> PlanAndAppend(
+        IConversation conversation, KeyValuePair<string, string>[] desired, IReadOnlyList<JsonObjectValue> tools)
+    {
+        var view = await conversation.ContextAsync(Context);
+        var draft = HarnessPrompt.PlanSystemEntry(view, desired, tools, 7);
+        if (draft is not null)
+            await conversation.CommitAsync(tx => tx.AppendEntryAsync(Entries.SystemEntry, conversation.Id, draft), Context);
+        return (view, draft);
+    }
+
+    /// <summary>
+    /// Plans against the current context, appends the plan, and checks that replay then yields <paramref name="desired"/>'s values:
+    /// after a head cut in <paramref name="desired"/>'s order, otherwise with the sections shown before keeping their places and the new ones
+    /// after them (upstream <c>apply</c>). Returns the planned entry as a list (none or one).
+    /// </summary>
     private static async Task<JsonArrayValue> Apply(IConversation conversation, params KeyValuePair<string, string>[] desired)
     {
-        var drafts = HarnessPrompt.PlanSystemEntries(await conversation.ContextAsync(Context), desired, Array.Empty<JsonObjectValue>(), 7);
-        await conversation.CommitAsync(async tx =>
-        {
-            foreach (var draft in drafts) await tx.AppendEntryAsync(Entries.SystemEntry, conversation.Id, draft);
-        }, Context);
+        var (view, draft) = await PlanAndAppend(conversation, desired, Array.Empty<JsonObjectValue>());
         var replayed = HarnessPrompt.ReplaySections((await conversation.ContextAsync(Context)).Messages);
-        SamePairs(desired, replayed, "replayed sections");
-        return JsonValue.Array(drafts.Select(draft =>
+        Equal(desired.Length, replayed.Count, "replayed section count");
+        foreach (var pair in desired) Equal(pair.Value, replayed.First(item => item.Key == pair.Key).Value, $"replayed section {pair.Key}");
+        var replayedKeys = replayed.Select(item => item.Key).ToArray();
+        if (Rebaselines(view))
+            Seq(desired.Select(item => item.Key), replayedKeys, "replayed sections order");
+        else
         {
-            var message = (JsonObjectValue)draft.Model![0];
-            ChatTests.MatchJson("""{"role":"system","content":"","timestamp":7}""", message, "planned message");
-            var sections = message["sections"];
-            if (draft.Edits is not { } edits) return (JsonValue)Obj(("sections", sections));
-            foreach (var edit in edits) Equal(ContextEditAction.Omit, edit.Action, "edit action");
-            return Obj(("sections", sections), ("omit", JsonValue.Array(edits.Select(edit => (JsonValue)edit.Target.ToJson()))));
-        }));
+            var desiredSet = desired.Select(item => item.Key).ToHashSet(StringComparer.Ordinal);
+            var kept = HarnessPrompt.ReplaySections(view.Messages).Select(item => item.Key).Where(desiredSet.Contains).ToArray();
+            Seq(kept, replayedKeys.Take(kept.Length), "kept sections keep their places");
+        }
+        if (draft is null) return JsonValue.Array();
+        var message = (JsonObjectValue)draft.Model![0];
+        ChatTests.MatchJson("""{"role":"system","content":"","timestamp":7}""", message, "planned message");
+        var sections = message["sections"];
+        if (draft.Edits is not { } edits) return JsonValue.Array(Obj(("sections", sections)));
+        foreach (var edit in edits) Equal(ContextEditAction.Omit, edit.Action, "edit action");
+        return JsonValue.Array(Obj(("sections", sections), ("omit", JsonValue.Array(edits.Select(edit => (JsonValue)edit.Target.ToJson())))));
     }
 
     private static async Task<(IHarness Harness, IConversation Root)> Root(Func<IStorage> fresh)
@@ -95,29 +121,48 @@ internal static class PromptTests
     private static JsonObjectValue Declaration(string name, string? description = null) =>
         Obj(("name", name), ("description", description ?? name), ("parameters", O("""{"type":"object","properties":{},"additionalProperties":false}""")));
 
-    /// <summary>Plans tools only, appends the plan, checks that replay offers <paramref name="tools"/> in order, and returns each message's
-    /// changes as <c>{removed?, added?, sections?}</c> (upstream <c>applyTools</c>).</summary>
+    /// <summary>The tools the model is offered now, by name, in the order it has them.</summary>
+    private static async Task<string[]> OfferedOrder(IConversation conversation) =>
+        [.. PiAiTranscript.GetCurrentTools((await conversation.ContextAsync(Context)).Messages).Select(tool => ((JsonStringValue)tool["name"]).Value)];
+
+    /// <summary>Plans tools only, appends the plan, checks that replay offers <paramref name="tools"/>' declarations, and returns the planned
+    /// entry's changes as a list (none or one) (upstream <c>applyTools</c>).</summary>
     private static async Task<JsonArrayValue> ApplyTools(IConversation conversation, IReadOnlyList<JsonObjectValue> tools,
         params KeyValuePair<string, string>[] sections)
     {
-        var drafts = HarnessPrompt.PlanSystemEntries(await conversation.ContextAsync(Context), sections, tools, 7);
-        await conversation.CommitAsync(async tx =>
-        {
-            foreach (var draft in drafts) await tx.AppendEntryAsync(Entries.SystemEntry, conversation.Id, draft);
-        }, Context);
+        var (view, draft) = await PlanAndAppend(conversation, sections, tools);
         var offered = PiAiTranscript.GetCurrentTools((await conversation.ContextAsync(Context)).Messages);
-        SameJson(JsonValue.Array(tools.Select(tool => (JsonValue)PiAiTranscript.ToToolDeclaration(tool))).ToJson(), JsonValue.Array(offered), "offered tools");
-        return JsonValue.Array(drafts.Select(draft =>
+        var expectedByName = tools.Select(tool => (JsonObjectValue)PiAiTranscript.ToToolDeclaration(tool))
+            .ToDictionary(tool => ((JsonStringValue)tool["name"]).Value, StringComparer.Ordinal);
+        Equal(expectedByName.Count, offered.Count, "offered tools count");
+        foreach (var actual in offered)
         {
-            var message = (JsonObjectValue)draft.Model![0];
-            var changes = new List<(string, JsonValue)>();
-            if (message.TryGetValue("toolsRemoved", out var removed))
-                changes.Add(("removed", JsonValue.Array(((JsonArrayValue)removed).Select(tool => ((JsonObjectValue)tool)["name"]))));
-            if (message.TryGetValue("toolsAdded", out var added))
-                changes.Add(("added", JsonValue.Array(((JsonArrayValue)added).Select(tool => ((JsonObjectValue)tool)["name"]))));
-            if (message.TryGetValue("sections", out var planned)) changes.Add(("sections", planned));
-            return (JsonValue)Obj([.. changes]);
-        }));
+            var name = ((JsonStringValue)actual["name"]).Value;
+            Check(expectedByName.TryGetValue(name, out var expected), $"unexpected offered tool {name}");
+            SameJson(expected!.ToJson(), actual, $"offered declaration {name}");
+        }
+        var offeredNames = offered.Select(tool => ((JsonStringValue)tool["name"]).Value).ToArray();
+        if (Rebaselines(view))
+            Seq(tools.Select(tool => ((JsonStringValue)tool["name"]).Value), offeredNames, "offered order after baseline");
+        else
+        {
+            var nextByName = tools.ToDictionary(tool => ((JsonStringValue)tool["name"]).Value, StringComparer.Ordinal);
+            var unchanged = PiAiTranscript.GetCurrentTools(view.Messages)
+                .Where(tool => nextByName.TryGetValue(((JsonStringValue)tool["name"]).Value, out var next) &&
+                    PiAiTranscript.DeclarationsEqual(next, tool))
+                .Select(tool => ((JsonStringValue)tool["name"]).Value)
+                .ToArray();
+            Seq(unchanged, offeredNames.Take(unchanged.Length), "unchanged tools keep their places");
+        }
+        if (draft is null) return JsonValue.Array();
+        var message = (JsonObjectValue)draft.Model![0];
+        var changes = new List<(string, JsonValue)>();
+        if (message.TryGetValue("toolsRemoved", out var removed))
+            changes.Add(("removed", JsonValue.Array(((JsonArrayValue)removed).Select(tool => ((JsonObjectValue)tool)["name"]))));
+        if (message.TryGetValue("toolsAdded", out var added))
+            changes.Add(("added", JsonValue.Array(((JsonArrayValue)added).Select(tool => ((JsonObjectValue)tool)["name"]))));
+        if (message.TryGetValue("sections", out var planned)) changes.Add(("sections", planned));
+        return JsonValue.Array(Obj([.. changes]));
     }
 
     internal static IEnumerable<(string, Func<Task>)> StorageFreeCases(string prefix)
@@ -179,18 +224,23 @@ internal static class PromptTests
             await harness.CloseAsync(Context);
         });
 
-        yield return Case(prefix + "rewrites-order-only-changes-and-re-additions-as-two-entries", async () =>
+        yield return Case(prefix + "sends-nothing-for-order-only-changes-and-patches-new-and-returning-sections-as-one-key-each-keeping-the-shown-order", async () =>
         {
             var (harness, conversation) = await Root(fresh);
             await Apply(conversation, Pair("a", "1"), Pair("b", "2"));
-            SameJson("""[{"sections":{"a":null,"b":null}},{"sections":{"b":"2","a":"1"}}]""", await Apply(conversation, Pair("b", "2"), Pair("a", "1")), "reorder");
+            SameJson("[]", await Apply(conversation, Pair("b", "2"), Pair("a", "1")), "reorder");
+            Seq(["a", "b"], await ShownOrder(conversation), "shown order preserved");
+            SameJson("""[{"sections":{"x":"9"}}]""", await Apply(conversation, Pair("a", "1"), Pair("x", "9"), Pair("b", "2")), "inserted appends");
+            Seq(["a", "b", "x"], await ShownOrder(conversation), "inserted order");
             await harness.CloseAsync(Context);
             var (other, readded) = await Root(fresh);
             await Apply(readded, Pair("a", "1"), Pair("b", "2"), Pair("c", "3"));
             SameJson("""[{"sections":{"b":null}}]""", await Apply(readded, Pair("a", "1"), Pair("c", "3")), "removal");
-            // Patching would append `b` after `c`.
-            SameJson("""[{"sections":{"a":null,"c":null}},{"sections":{"a":"1","b":"2","c":"3"}}]""",
-                await Apply(readded, Pair("a", "1"), Pair("b", "2"), Pair("c", "3")), "re-addition");
+            SameJson("""[{"sections":{"b":"2"}}]""", await Apply(readded, Pair("a", "1"), Pair("b", "2"), Pair("c", "3")), "re-addition");
+            Seq(["a", "c", "b"], await ShownOrder(readded), "re-added appends after c");
+            await Marker(readded, EntryHead.Self);
+            SameJson("""[{"sections":{"a":"1","b":"2","c":"3"}}]""", await Apply(readded, Pair("a", "1"), Pair("b", "2"), Pair("c", "3")), "baseline restores order");
+            Seq(["a", "b", "c"], await ShownOrder(readded), "baseline order");
             await other.CloseAsync(Context);
         });
 
@@ -229,7 +279,7 @@ internal static class PromptTests
             await harness.CloseAsync(Context);
         });
 
-        yield return Case(prefix + "adds-removes-replaces-changed-declarations-and-rewrites-the-order-when-needed", async () =>
+        yield return Case(prefix + "adds-removes-and-replaces-changed-declarations-keeping-the-offered-order", async () =>
         {
             var (harness, conversation) = await Root(fresh);
             var (a, b, c) = (Declaration("a"), Declaration("b"), Declaration("c"));
@@ -237,28 +287,31 @@ internal static class PromptTests
             SameJson("[]", await ApplyTools(conversation, [a, b]), "unchanged");
             SameJson("""[{"added":["c"]}]""", await ApplyTools(conversation, [a, b, c]), "append");
             SameJson("""[{"removed":["b"]}]""", await ApplyTools(conversation, [a, c]), "remove");
-            // A changed declaration at the end is removed and re-added in place.
-            var c2 = Declaration("c", "changed");
-            SameJson("""[{"removed":["c"],"added":["c"]}]""", await ApplyTools(conversation, [a, c2]), "replace last");
-            // A changed declaration in the middle would move to the end, so the whole order is rewritten.
             var a2 = Declaration("a", "changed");
-            SameJson("""[{"removed":["a","c"],"added":["a","c"]}]""", await ApplyTools(conversation, [a2, c2]), "replace first");
-            // Order-only change.
-            SameJson("""[{"removed":["a","c"],"added":["c","a"]}]""", await ApplyTools(conversation, [c2, a2]), "reorder");
-            SameJson("""[{"removed":["c","a"]}]""", await ApplyTools(conversation, []), "remove all");
+            SameJson("""[{"removed":["a"],"added":["a"]}]""", await ApplyTools(conversation, [a2, c]), "replace first");
+            Seq(["c", "a"], await OfferedOrder(conversation), "replaced moves to end");
+            SameJson("[]", await ApplyTools(conversation, [a2, c]), "same order unchanged");
+            SameJson("""[{"added":["b"]}]""", await ApplyTools(conversation, [b, a2, c]), "new appends");
+            Seq(["c", "a", "b"], await OfferedOrder(conversation), "new appended order");
+            SameJson("""[{"removed":["c","a","b"]}]""", await ApplyTools(conversation, []), "remove all");
             await harness.CloseAsync(Context);
         });
 
-        yield return Case(prefix + "puts-tool-changes-on-the-last-section-entry-and-re-declares-every-tool-after-a-head-cut", async () =>
+        yield return Case(prefix + "puts-tool-changes-on-the-section-entry-and-re-declares-every-tool-in-order-after-a-head-cut", async () =>
         {
             var (harness, conversation) = await Root(fresh);
-            var (a, b) = (Declaration("a"), Declaration("b"));
+            var (a, b, c) = (Declaration("a"), Declaration("b"), Declaration("c"));
             SameJson("""[{"added":["a"],"sections":{"x":"1","y":"2"}}]""", await ApplyTools(conversation, [a], Pair("x", "1"), Pair("y", "2")), "first");
-            // Section order changes need two entries; the tool change rides on the second.
-            SameJson("""[{"sections":{"x":null,"y":null}},{"added":["b"],"sections":{"y":"2","x":"1"}}]""",
-                await ApplyTools(conversation, [a, b], Pair("y", "2"), Pair("x", "1")), "reorder");
+            var kept = await conversation.CommitAsync(tx => tx.AppendEntryAsync(conversation.Id,
+                new EntryDraft { Kind = "pi.user", Model = JsonValue.Array(User("keep")) }), Context);
+            SameJson("""[{"added":["b"]}]""", await ApplyTools(conversation, [a, b], Pair("y", "2"), Pair("x", "1")), "section reorder ignored");
+            SameJson("""[{"added":["c"],"sections":{"x":"10"}}]""", await ApplyTools(conversation, [a, b, c], Pair("y", "2"), Pair("x", "10")), "shared entry");
+            SameJson("[]", await ApplyTools(conversation, [c, b, a], Pair("y", "2"), Pair("x", "10")), "tool reorder ignored");
+            await Marker(conversation, kept.Id);
+            SameJson("""[{"added":["c","b","a"],"sections":{"y":"2","x":"10"}}]""", await ApplyTools(conversation, [c, b, a], Pair("y", "2"), Pair("x", "10")), "after kept cut");
+            Seq(["c", "b", "a"], await OfferedOrder(conversation), "order after kept cut");
             await Marker(conversation, EntryHead.Self);
-            SameJson("""[{"added":["a","b"],"sections":{"y":"2","x":"1"}}]""", await ApplyTools(conversation, [a, b], Pair("y", "2"), Pair("x", "1")), "after cut");
+            SameJson("""[{"added":["c","b","a"],"sections":{"y":"2","x":"10"}}]""", await ApplyTools(conversation, [c, b, a], Pair("y", "2"), Pair("x", "10")), "after cut");
             await harness.CloseAsync(Context);
         });
     }

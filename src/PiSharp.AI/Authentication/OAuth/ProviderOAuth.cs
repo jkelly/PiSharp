@@ -61,6 +61,7 @@ public interface IProviderOAuth : IAdmittedOAuthRefresh
     string Name { get; }
     bool IsSubscription { get; }
     string? LoginLabel { get; }
+    string? SignedInLabel => null;
     Task<OAuthCredentialSnapshot> LoginAsync(IProviderAuthInteraction interaction, ProviderLoginOptions? options, CancellationToken cancellationToken);
     ProviderModelAuth ToAuth(OAuthCredentialSnapshot credential);
 }

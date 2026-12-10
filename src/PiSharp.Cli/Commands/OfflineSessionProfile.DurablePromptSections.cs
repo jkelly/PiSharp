@@ -97,8 +97,57 @@ internal sealed partial class OfflineSessionProfile
         var selected = snapshot with { SelectedTools = request.SelectedTools,
             Input = snapshot.Input with { SelectedTools = request.SelectedTools, HiddenTools = request.HiddenTools } };
         selected = WithExtensionToolPrompts(selected, expected);
-        if (Volatile.Read(ref mcpServersPromptSource) is { } servers)
-            selected = OriginalSystemPromptBuilder.WithSection(selected, McpServersSection.Name, servers.Render(expected?.Generation));
+        var promptSource = Volatile.Read(ref mcpServersPromptSource);
+        SessionRuntimeRegistry? registry = null;
+        try { registry = expected?.Session.CaptureToolCatalogRegistry() ?? _startupRegistry; }
+        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException) { registry = _startupRegistry; }
+
+        string? codemodeSection = null;
+        HashSet<string>? codemodeListedNamespaces = null;
+        if (registry is not null)
+        {
+            var active = request.SelectedTools.ToHashSet(StringComparer.Ordinal);
+            var allTools = registry.RegisteredTools;
+            if (allTools.Any(tool => tool.Adapter.Name == PiSharp.Codemode.CodemodeToolDefinition.Name))
+            {
+                var directListed = allTools
+                    .Where(tool => tool.Exposure == PiSharp.Contracts.ToolExposure.Direct && active.Contains(tool.Adapter.Name))
+                    .Select(tool => tool.Adapter.Name)
+                    .ToHashSet(StringComparer.Ordinal);
+                if (promptSource is not null) promptSource.LastListedDirectTools = directListed;
+                if (active.Contains(PiSharp.Codemode.CodemodeToolDefinition.Name))
+                {
+                    var nested = allTools.Select(tool =>
+                    {
+                        var name = tool.Declaration.Value.GetProperty("name").GetString()!;
+                        var description = tool.Declaration.Value.TryGetProperty("description", out var desc) &&
+                            desc.ValueKind == System.Text.Json.JsonValueKind.String ? desc.GetString()! : "";
+                        var parameters = tool.Declaration.Value.TryGetProperty("parameters", out var p)
+                            ? PiSharp.Contracts.JsonData.FromElement(p) : PiSharp.Contracts.JsonData.EmptyObject;
+                        return new PiSharp.Codemode.CodemodeNestedTool(name, description, parameters)
+                        {
+                            Namespace = tool.Namespace,
+                            PromptGuidelines = tool.PromptGuidelines.IsDefault ? [] : tool.PromptGuidelines,
+                            OutputSchema = tool.OutputSchema ?? McpCodemode.OutputSchema(name, tool.Namespace)
+                        };
+                    }).ToList();
+                    var exposures = allTools.ToDictionary(t => t.Declaration.Value.GetProperty("name").GetString()!, t => t.Exposure, StringComparer.Ordinal);
+                    var mode = promptSource?.CodemodeMode ?? PiSharp.Codemode.CodemodeMode.On;
+                    var budget = promptSource?.CodemodeInlineBudget ?? PiSharp.Codemode.CodemodeToolDefinition.DefaultInlineBudget;
+                    codemodeSection = PiSharp.Codemode.CodemodeToolDefinition.CreateCodemodeSection(nested, active, mode, budget, name => exposures[name]);
+                    if (codemodeSection is not null)
+                    {
+                        codemodeListedNamespaces = allTools
+                            .Where(tool => tool.Exposure is PiSharp.Contracts.ToolExposure.Codemode or PiSharp.Contracts.ToolExposure.Deferred && tool.Namespace is not null)
+                            .Select(tool => tool.Namespace!.Name)
+                            .ToHashSet(StringComparer.Ordinal);
+                    }
+                }
+            }
+        }
+        selected = OriginalSystemPromptBuilder.WithSection(selected, PiSharp.Codemode.CodemodeToolDefinition.Name, codemodeSection);
+        if (promptSource is not null)
+            selected = OriginalSystemPromptBuilder.WithSection(selected, McpServersSection.Name, promptSource.Render(expected?.Generation, codemodeListedNamespaces));
         return new(slot is null ? snapshot : slot, OriginalSystemPromptBuilder.Sections(selected), () =>
         {
             if (!ReferenceEquals(Sessions, owner) || !ReferenceEquals(owner?.Current, expected))

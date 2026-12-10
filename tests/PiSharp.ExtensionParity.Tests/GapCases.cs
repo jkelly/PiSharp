@@ -277,17 +277,23 @@ internal static partial class Program
                 async execute() { return { content: [{ type: "text", text: "3" }] }; } });
             }
             """);
+        sandbox.Respond = (_, index) => index == 0
+            ? AnthropicToolCall("codemode", new { code = "return { docs: await api(\"counter\", \"untyped_counter\"), typed: await tools.counter({}), untyped: await tools.untyped_counter({}) };" })
+            : AnthropicText("done");
         var (code, _, stderr) = await sandbox.Run([.. new[] { "-p" }, .. Model, "--tools", "read,codemode,counter,untyped_counter", "-e", extension, "hi"]);
         Equal(0, code, "exit; " + stderr);
         var tools = sandbox.Requests[0].Json.GetProperty("tools").EnumerateArray().ToDictionary(
             tool => tool.GetProperty("name").GetString()!, tool => tool.GetProperty("description").GetString()!, StringComparer.Ordinal);
         Check(!tools.ContainsKey("counter") && !tools.ContainsKey("untyped_counter"), "script tools must not become direct model declarations");
-        var declaration = tools["codemode"];
-        Check(declaration.Contains("counter(args: { [key: string]: unknown; }): Promise<{ count: number; }>", StringComparison.Ordinal),
+        Check(tools.ContainsKey("codemode"), "codemode must be declared");
+        var declaration = ToolResultText(sandbox.Requests[1]);
+        Check(declaration.Contains("tools.counter(args: {}): Promise<{ count: number }>;", StringComparison.Ordinal),
             "typed codemode declaration: " + declaration);
         // A tool without an output schema retains the text-result default (ToDeclaration's TextOutputSchema).
-        Check(declaration.Contains("untyped_counter(args: { [key: string]: unknown; }): Promise<string>", StringComparison.Ordinal),
+        Check(declaration.Contains("tools.untyped_counter(args: {}): Promise<string>;", StringComparison.Ordinal),
             "absent output schema must not inherit another tool's result type: " + declaration);
+        Check(declaration.Contains("\"typed\":{\"count\":3}", StringComparison.Ordinal) && declaration.Contains("\"untyped\":\"3\"", StringComparison.Ordinal),
+            "structuredContent vs text result: " + declaration);
     }
 
     // tools/bash.ts BashOperations: a built-in tool definition made by the factory with custom operations runs them.

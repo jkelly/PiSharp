@@ -24,7 +24,7 @@ internal sealed record LlamaServices(Func<CancellationToken, Task<LlamaAuth?>> R
 
 internal sealed partial class InteractiveMode
 {
-    private static bool LlamaModelIsLoaded(LlamaModelInfo model) => model.Status is "loaded" or "sleeping";
+    private static bool LlamaModelIsLoaded(LlamaModelInfo model) => LlamaModelKindHelper.IsLoaded(model);
 
     private static bool IsLlamaConnectionError(Exception error) => error is LlamaConnectionException ||
         $"{error.GetType().Name} {error.Message}".ToLowerInvariant() is var message &&
@@ -333,10 +333,12 @@ internal sealed partial class InteractiveMode
             return "";
         }
 
-        private static string ModelDescription(LlamaModelInfo model)
+        private static string ModelDescription(LlamaCatalogEntry entry)
         {
+            var model = entry.Model;
             var details = new List<string>();
-            var loaded = model.Status is "loaded" or "sleeping";
+            if (LlamaModelKindHelper.Label(entry.Kind) is { } label) details.Add(label);
+            var loaded = LlamaModelKindHelper.IsLoaded(model);
             if (loaded) details.Add("loaded");
             else if (model.Status != "unloaded") details.Add(model.Status);
             var context = loaded ? ContextLabel(model) : "";
@@ -347,11 +349,11 @@ internal sealed partial class InteractiveMode
         internal Task<LlamaManagerAction> ShowModelsAsync(string serverUrl, IReadOnlyList<LlamaModelInfo> models)
         {
             var result = new TaskCompletionSource<LlamaManagerAction>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var sorted = models.OrderBy(model => model.Status == "loaded" ? 0 : 1)
-                .ThenBy(model => model.Id, StringComparer.Create(System.Globalization.CultureInfo.InvariantCulture, false)).ToList();
+            var sorted = LlamaModelKindHelper.Classify(models)
+                .OrderBy(entry => entry, Comparer<LlamaCatalogEntry>.Create(LlamaModelKindHelper.CompareEntries)).ToList();
             var byId = new Dictionary<string, LlamaModelInfo>(StringComparer.Ordinal);
-            foreach (var model in sorted) byId[model.Id] = model;
-            var items = sorted.Select(model => new SelectItem(model.Id, model.Id, ModelDescription(model))).ToList();
+            foreach (var entry in sorted) byId[entry.Model.Id] = entry.Model;
+            var items = sorted.Select(entry => new SelectItem(entry.Model.Id, entry.Model.Id, ModelDescription(entry))).ToList();
             items.Add(new(DownloadValue, "Download model…", "Hugging Face owner/repository[:quant]"));
             Loop.Post(() =>
             {

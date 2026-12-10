@@ -45,6 +45,12 @@ public sealed class ReleasedModelCatalog
         "sha512-iKryMlUYniwWbU7YU0uS7W0+cGd9c6oJ6PzRLOn8j4+1njG4c+BQq1cNawctx/npDqGeOx8ME7Gkgl6K6arPuw==",
         "d9c5aa7766128bc032ebd68e055760530bdf5b3ef56af445c01cc6ab0ba3fce3", 1_795_797_610_684);
 
+    /// <summary>The catalog shipped with Pi 1.8.0.</summary>
+    public static ReleasedModelCatalog Pi180 { get; } = new("1.8.0", "867444aa64f64a5dd69efe74a620530fa5fd37ea",
+        "5f8b002ff0e38fd7b6d4637c4bc0660ba5d0b833502013263827fd9f408ebcbc",
+        "sha512-piJgd8RcoF4AmGB2wHXdefCa7ERua9bgnTZTTJNaEfgiTt8Q3mAcvVWSavEk43/S9WG58lK8O36RTJty6EFUDw==",
+        "f7e273b86b954b29a61deafa6411d88e130d4462b3c10604265d4d0e563eb56b", 1_796_300_214_054);
+
     /// <summary>The release <see cref="CurrentModelCatalog"/> serves.</summary>
     public static ReleasedModelCatalog Current => CurrentModelCatalog.Release;
 

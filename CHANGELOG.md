@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.9.0] - 2026-12-10
+
+Syncs PiSharp to upstream Pi and Pi Durable 1.9.0.
+
+- Updates embedded model catalogs (`PiSharp.AI/Catalogs/Releases/1.9.0/`) to `@earendil-works/pi-ai@1.9.0`, adds the Google Interactions SSE transport & error classifier (`PiSharp.AI.Protocols.GoogleInteractions`), permanent retry policy entries, and updates the pinned extension runtime fixture (`tools/NodeBridge/runtime-fixture-190`). Google AI Ultra plan (`google-ai-ultra`) authentication is blocked and marked as not approved by Google (only Google-approved harnesses are permitted, and PiSharp is not approved by Google).
+- Adds model `rank` and `label` fuzzy-search penalty sorting across `ModelResolver`, `ModelListing`, `ModelSelector`, and `ScopedModelsSelector`, `LLAMA_BASE_URL`/`LLAMA_API_KEY` environment fallback and `LlamaModelKindHelper` preset/cache/draft classification, malformed `keybindings.json` load error reporting, package autoload delta update skipping, unified `api()` discovery in `codemode` with `DefaultInlineBudget = 0`, `ReferenceError` / dotted-call / loose member resolution hints in `codemode-prelude.js`, non-declarable MCP tool demotion, `ServerSummary` heading line skipping, and `400 Bad request` callback handling.
+- Updates Pi Durable (`PiSharp.Durable*`, `PiSharp.Durable.Tools`, `PiSharp.Chord`, `PiSharp.Env`) to upstream `pi-durable@1.9.0`: `LiveDoc` v4 (`StartRetry` migration `from = at`), minimal slot-preserving `PlanSystemEntry` & `PiAiTranscript.GetToolStateChanges`, `pi.*` caller input entries, built-in task identity refusal in `PrepareHookTasks`, `bool` secondary indexes in `PiSharp.Chord`, and `IdentityAgent` / `ControlPath` / strict host-key flags in `PiSharp.Env.Ssh`.
+
 ## [1.8.0] - 2026-12-09
 
 Syncs PiSharp to upstream Pi and Pi Durable 1.8.0.

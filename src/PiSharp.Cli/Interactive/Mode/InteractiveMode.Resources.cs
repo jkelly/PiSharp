@@ -72,9 +72,9 @@ internal sealed partial class InteractiveMode
         return description is { Length: > 0 } ? $"[{tag}] {description}" : $"[{tag}]";
     }
 
-    private static List<AutocompleteItem>? CreateFuzzyAutocompleteItems<T>(IReadOnlyList<T> items, string prefix, Func<T, string> getSearchText, Func<T, AutocompleteItem> toItem)
+    private static List<AutocompleteItem>? CreateFuzzyAutocompleteItems<T>(IReadOnlyList<T> items, string prefix, Func<T, string> getSearchText, Func<T, AutocompleteItem> toItem, Func<T, double>? getPenalty = null)
     {
-        var filtered = Fuzzy.Filter(items, prefix, getSearchText);
+        var filtered = Fuzzy.Filter(items, prefix, getSearchText, getPenalty);
         return filtered.Count == 0 ? null : [.. filtered.Select(toItem)];
     }
 
@@ -91,9 +91,12 @@ internal sealed partial class InteractiveMode
                     {
                         var models = state.ScopedModels.Count > 0 ? state.ScopedModels.Select(scoped => scoped.Model).ToList() : state.AvailableModels;
                         if (models.Count == 0) return Task.FromResult<List<AutocompleteItem>?>(null);
-                        var items = models.Select(model => new ModelSearchItem(S(model["id"]) ?? "", S(model["provider"]) ?? "", S(model["name"]))).ToList();
+                        var items = models.Select(model => new ModelSearchItem(S(model["id"]) ?? "", S(model["provider"]) ?? "", S(model["name"]),
+                            S(model["label"]), model["rank"] is JsonValue rankValue && rankValue.TryGetValue<double>(out var rank) ? rank : null)).ToList();
                         return Task.FromResult(CreateFuzzyAutocompleteItems(items, prefix, ModelSearch.GetModelSearchText,
-                            item => new AutocompleteItem($"{item.Provider}/{item.Id}", item.Id, item.Provider)));
+                            item => new AutocompleteItem($"{item.Provider}/{item.Id}", item.Id,
+                                string.IsNullOrEmpty(item.Label) ? item.Provider : $"{item.Provider} · {item.Label}"),
+                            item => ModelSearch.GetModelSearchPenalty(item.Rank)));
                     }
                 };
             else if (command.Name == "thinking")

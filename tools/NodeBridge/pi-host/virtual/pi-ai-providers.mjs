@@ -15,4 +15,5 @@ export const getBuiltinModel = hostFunction("getBuiltinModel");
 export const getBuiltinModelDataGeneratedAt = hostFunction("getBuiltinModelDataGeneratedAt");
 export const getBuiltinModels = hostFunction("getBuiltinModels");
 export const getBuiltinProviders = hostFunction("getBuiltinProviders");
+export const googleAiUltraProvider = hostFunction("googleAiUltraProvider");
 export const radiusProvider = hostFunction("radiusProvider");

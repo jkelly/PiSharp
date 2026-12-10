@@ -61,7 +61,7 @@ internal static partial class FuzzyFilter
         return swappedMatch.Matches ? new(true, swappedMatch.Score + 5) : primary;
     }
 
-    internal static List<T> Filter<T>(IReadOnlyList<T> items, string query, Func<T, string> text)
+    internal static List<T> Filter<T>(IReadOnlyList<T> items, string query, Func<T, string> text, Func<T, double>? getPenalty = null)
     {
         if (query.Trim().Length == 0) return [.. items];
         var tokens = Tokens().Split(query.Trim()).Where(token => token.Length > 0).ToArray();
@@ -76,7 +76,7 @@ internal static partial class FuzzyFilter
                 if (!match.Matches) { all = false; break; }
                 total += match.Score;
             }
-            if (all) results.Add((items[index], total, index));
+            if (all) results.Add((items[index], getPenalty is null ? total : total + getPenalty(items[index]), index));
         }
         return [.. results.OrderBy(result => result.Score).ThenBy(result => result.Index).Select(result => result.Item)];
     }
@@ -154,7 +154,8 @@ internal static class ModelListing
             await output.WriteAsync((NoModelsAvailableMessage(docsPath) + "\n").AsMemory(), cancellationToken).ConfigureAwait(false);
             return;
         }
-        var filtered = string.IsNullOrEmpty(searchPattern) ? [.. models] : FuzzyFilter.Filter(models, searchPattern, model => model.Provider + " " + model.Id);
+        var filtered = string.IsNullOrEmpty(searchPattern) ? [.. models]
+            : FuzzyFilter.Filter(models, searchPattern, model => model.Label is { Length: > 0 } label ? $"{model.Provider} {model.Id} {label}" : $"{model.Provider} {model.Id}");
         if (filtered.Count == 0)
         {
             await output.WriteAsync(("No models matching \"" + searchPattern + "\"\n").AsMemory(), cancellationToken).ConfigureAwait(false);
@@ -164,6 +165,8 @@ internal static class ModelListing
         {
             var provider = ModelResolver.LocaleCompare(a.Model.Provider, b.Model.Provider);
             if (provider != 0) return provider;
+            var rank = (a.Model.Rank ?? 0).CompareTo(b.Model.Rank ?? 0);
+            if (rank != 0) return rank;
             var id = ModelResolver.LocaleCompare(a.Model.Id, b.Model.Id);
             return id != 0 ? id : a.Index.CompareTo(b.Index);
         })).Select(entry => entry.model).ToList();

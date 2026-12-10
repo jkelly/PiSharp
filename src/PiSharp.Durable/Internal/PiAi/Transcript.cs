@@ -55,5 +55,24 @@ internal static class PiAiTranscript
     public static bool DeclarationsEqual(JsonObjectValue left, JsonObjectValue right) =>
         string.Equals(ToToolDeclaration(left).ToJson(), ToToolDeclaration(right).ToJson(), StringComparison.Ordinal);
 
+    /// <summary>Upstream <c>ToolStateChanges</c>.</summary>
+    public sealed record ToolStateChanges(List<JsonObjectValue> Removed, List<JsonObjectValue> Added);
+
+    /// <summary>Compare two complete tool states (upstream <c>getToolStateChanges</c>). A changed definition is a removal followed
+    /// by an addition.</summary>
+    public static ToolStateChanges GetToolStateChanges(IReadOnlyList<JsonObjectValue> previous, IReadOnlyList<JsonObjectValue> current)
+    {
+        var previousTools = new Dictionary<string, JsonObjectValue>(StringComparer.Ordinal);
+        foreach (var tool in previous) previousTools[Name(tool)] = tool;
+        var currentTools = new Dictionary<string, JsonObjectValue>(StringComparer.Ordinal);
+        foreach (var tool in current) currentTools[Name(tool)] = tool;
+        var added = current.Where(tool => !previousTools.TryGetValue(Name(tool), out var existing) || !DeclarationsEqual(existing, tool))
+            .Select(ToToolDeclaration).ToList();
+        var removed = previous.Where(tool => !currentTools.TryGetValue(Name(tool), out var existing) || !DeclarationsEqual(tool, existing))
+            .Select(tool => JsonValue.Object([KeyValuePair.Create("name", tool.TryGetValue("name", out var name) ? name : JsonValue.Null)]))
+            .ToList();
+        return new(removed, added);
+    }
+
     private static string Name(JsonObjectValue tool) => tool.TryGetValue("name", out var name) && name is JsonStringValue text ? text.Value : "undefined";
 }

@@ -186,6 +186,7 @@
 			"getSystemMessageText",
 			"getToolStateChanges",
 			"googleGenerativeAIApi",
+			"googleInteractionsApi",
 			"googleVertexApi",
 			"hasApi",
 			"hasNonAdditiveToolChanges",
@@ -337,6 +338,7 @@
 			"getSystemMessageText",
 			"getToolStateChanges",
 			"googleGenerativeAIApi",
+			"googleInteractionsApi",
 			"googleVertexApi",
 			"hasApi",
 			"hasNonAdditiveToolChanges",
@@ -427,6 +429,7 @@
 			"getBuiltinModelDataGeneratedAt",
 			"getBuiltinModels",
 			"getBuiltinProviders",
+			"googleAiUltraProvider",
 			"radiusProvider"
 		],
 		"pi-agent-core.mjs": [

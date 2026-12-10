@@ -57,9 +57,9 @@ internal static class CodemodeDescribeTests
         yield return Case(prefix + "keeps-the-tool-description-the-same-for-every-conversation", () =>
         {
             var text = CodemodeDescribe.Description(false);
-            Contains(text, "`await tools.<name>({ ...args })`", "description");
-            Contains(text, "searchTools(query", "description");
-            Contains(text, "The `codemode` section of the system prompt lists the tools scripts can call", "description");
+            Contains(text, "`await tools.<name>(args)`", "description");
+            Contains(text, "return await api(", "description");
+            Contains(text, "the tools and namespaces in the `codemode` section", "description");
             Lacks(text, "`models`", "description without models");
             Contains(CodemodeDescribe.Description(true), "`models`", "description with models");
         });
@@ -71,12 +71,12 @@ internal static class CodemodeDescribeTests
             var section = CodemodeDescribe.Section([read, issues], [Ext("coding", [read]), Ext("github", [issues], GitHub)], 3000)!;
             Contains(section, "### `read`\nRead a file.", "section");
             Contains(section, "read(args: {", "section");
-            Contains(section, "## mcp__github\nGitHub MCP server", "section");
-            // Instructions only through describeNamespace().
+            Contains(section, "- mcp__github: GitHub MCP server", "section");
+            // Instructions only through api(namespace).
             Lacks(section, "owner/name", "section");
-            Check(section.IndexOf("### `read`", StringComparison.Ordinal) < section.IndexOf("## mcp__github", StringComparison.Ordinal), "tools first");
-            Check(section.IndexOf("## mcp__github", StringComparison.Ordinal) < section.IndexOf("### `list_issues`", StringComparison.Ordinal),
-                "a namespace's tools after its heading");
+            Check(section.IndexOf("### `read`", StringComparison.Ordinal) < section.IndexOf("- mcp__github", StringComparison.Ordinal), "tools first");
+            Check(section.IndexOf("- mcp__github", StringComparison.Ordinal) < section.IndexOf("### `list_issues`", StringComparison.Ordinal),
+                "a namespace's tools follow its line when budget allows");
             Contains(section, "Promise<string>", "section");
         });
 
@@ -86,8 +86,8 @@ internal static class CodemodeDescribeTests
             var read = Tool("read", "Read a file.");
             var section = CodemodeDescribe.Section([read, .. github], [Ext("coding", [read]), Ext("github", github, GitHub)], 400)!;
             Contains(section, "### `read`", "section");
-            Contains(section, "Some tools are not listed: find them with `searchTools()`.", "section");
-            Contains(section, "## mcp__github\nGitHub MCP server", "section");
+            Contains(section, "- mcp__github: GitHub MCP server", "section");
+            Contains(section, "Namespaces of tools scripts can call", "section");
             Lacks(section, "tool29", "section");
             Lacks(section, "not listed)", "section");
         });
@@ -112,9 +112,10 @@ internal static class CodemodeDescribeTests
             await (await root.SubmitAsync(SubmissionDraft.Input("go"), Context)).WaitAsync(Context);
             var system = (JsonObjectValue)(await AllEntries(root)).First(entry => entry.Kind == "pi.system").Model![0];
             var codemode = S(((JsonObjectValue)system["sections"])["codemode"]);
-            Contains(codemode, "### `read`", "section");
-            Contains(codemode, "## mcp__github\nGitHub MCP server", "section");
-            Contains(codemode, "### `list_issues`", "section");
+            Contains(codemode, "- mcp__github: GitHub MCP server", "section");
+            // Direct tools with default text output are omitted from the codemode section in mode=on.
+            Lacks(codemode, "read", "section");
+            Lacks(codemode, "list_issues", "default inline budget 0 omits namespaced inline declarations");
             // Deferred tools are found with searchTools(), not listed.
             Lacks(codemode, "get_issue", "section");
             // The code mode tool itself is not callable from scripts.

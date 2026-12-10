@@ -67,7 +67,7 @@ internal static partial class ModelResolver
         ("amazon-bedrock", "us.anthropic.claude-opus-5-5"), ("ant-ling", "Ling-3.1-flash"), ("anthropic", "claude-opus-5-5"),
         ("openai", "gpt-6.2-sol"), ("azure", "gpt-6.2-sol"), ("openai-codex", "gpt-6.2-sol"), ("radius", "balanced"),
         ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b"), ("deepseek", "deepseek-v4-pro"), ("google", "gemini-4-argon"),
-        ("google-vertex", "gemini-4-argon"), ("github-copilot", "gpt-6.1-sol"), ("openrouter", "moonshotai/kimi-k2.7-code"),
+        ("google-vertex", "gemini-4-argon"), ("google-ai-ultra", "gemini-4-hydrogen"), ("github-copilot", "gpt-6.1-sol"), ("openrouter", "moonshotai/kimi-k2.7-code"),
         ("vercel-ai-gateway", "zai/glm-5.3"), ("xai", "grok-4.7"), ("groq", "openai/gpt-oss-120b"), ("cerebras", "gpt-oss-120b"),
         ("zai", "glm-5.3"), ("zai-coding-cn", "glm-5.3"), ("mistral", "mistral-medium-latest"), ("minimax", "MiniMax-M3"),
         ("minimax-cn", "MiniMax-M3"), ("moonshotai", "kimi-k2.7-code"), ("moonshotai-cn", "kimi-k2.7-code"), ("huggingface", "moonshotai/Kimi-K2.7-Code"),
@@ -234,12 +234,16 @@ internal static partial class ModelResolver
         return new(ModelReferenceStatus.Ambiguous, Candidates: [.. tied], UsableCount: usableMatches.Count > 0 ? tied.Count : 0);
     }
 
-    /// <summary>Source bestFuzzyMatch: aliases (<c>claude-sonnet-4-5</c>) over dated versions (<c>claude-sonnet-4-5-20250929</c>), then
-    /// the highest-sorting id.</summary>
+    /// <summary>Source bestFuzzyMatch: lowest rank, then aliases (<c>claude-sonnet-4-5</c>) over dated versions
+    /// (<c>claude-sonnet-4-5-20250929</c>), then the highest-sorting id.</summary>
     private static RegistryModel? BestFuzzyMatch(IReadOnlyList<RegistryModel> matches)
     {
-        var aliases = matches.Where(model => IsAlias(model.Id)).ToList();
-        IReadOnlyList<RegistryModel> pool = aliases.Count > 0 ? aliases : matches;
+        if (matches.Count == 0) return null;
+        // A provider's rank goes first: "qwen3.8" must not pick llama.cpp's draft model over the preset using it.
+        var lowestRank = matches.Min(model => model.Rank ?? 0);
+        var ranked = matches.Where(model => (model.Rank ?? 0) == lowestRank).ToList();
+        var aliases = ranked.Where(model => IsAlias(model.Id)).ToList();
+        IReadOnlyList<RegistryModel> pool = aliases.Count > 0 ? aliases : ranked;
         // Array.prototype.sort is stable: equal ids keep catalog order.
         return pool.Select((model, index) => (model, index)).OrderBy(entry => entry.model.Id, Comparer<string>.Create((a, b) => LocaleCompare(b, a)))
             .ThenBy(entry => entry.index).Select(entry => entry.model).FirstOrDefault();

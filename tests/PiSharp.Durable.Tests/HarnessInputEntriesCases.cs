@@ -128,15 +128,22 @@ internal static class InputEntriesTests
             await harness.CloseAsync(Context);
         });
 
-        yield return Case(prefix + "rejects-an-input-entry-whose-kind-is-not-a-non-empty-string-or-starts-with-pi-writing-nothing", async () =>
+        yield return Case(prefix + "rejects-an-input-entry-whose-kind-is-not-a-non-empty-string-and-accepts-pi-prefixed-kinds", async () =>
         {
             var setup = Setup();
+            setup.Faux.SetResponses(Answer("custom"), Answer("user"));
             var (harness, root) = await OpenChat(new MemoryStorage(), setup);
             var before = (await AllEntries(root)).Count;
-            foreach (var kind in new string?[] { null, "", "pi.user", "pi.compaction" })
+            foreach (var kind in new string?[] { null, "" })
                 await RejectsAsync(() => Input(root, "x", new InputEntry(kind!)), "An input entry's kind must be", $"kind {kind ?? "null"}");
             Equal(before, (await AllEntries(root)).Count, "entries");
             SameJson("{}", await harness.SnapshotAsync(Live.LiveDoc, root.Id, Context), "live");
+            // pi.v1.9.0: reserved pi.* kinds are allowed on callers' input entries.
+            await (await Input(root, "c", new InputEntry("pi.custom"))).WaitAsync(Context);
+            await (await Input(root, "u", new InputEntry("pi.user"))).WaitAsync(Context);
+            var entries = await AllEntries(root);
+            Equal("pi.custom", entries[^4].Kind, "custom pi.* entry");
+            Equal("pi.user", entries[^2].Kind, "pi.user entry");
             // Writes keep their kinds: reset() writes pi.reset.
             await root.ResetAsync(null, Context);
             Equal("pi.reset", (await AllEntries(root))[^1].Kind, "reset");

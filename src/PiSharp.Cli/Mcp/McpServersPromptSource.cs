@@ -15,6 +15,15 @@ public sealed class McpServersPromptSource
     private const int RetainedGenerations = 8;
     private readonly object gate = new();
     private readonly SortedDictionary<long, State> generations = [];
+    private IReadOnlySet<string>? lastListedDirectTools;
+
+    internal PiSharp.Codemode.CodemodeMode CodemodeMode { get; init; } = PiSharp.Codemode.CodemodeMode.On;
+    internal int? CodemodeInlineBudget { get; init; }
+    internal IReadOnlySet<string>? LastListedDirectTools
+    {
+        get => Volatile.Read(ref lastListedDirectTools);
+        set => Volatile.Write(ref lastListedDirectTools, value);
+    }
 
     private sealed record State(ImmutableArray<McpServerEntry> Servers, ImmutableDictionary<string, string> Instructions);
 
@@ -63,8 +72,9 @@ public sealed class McpServersPromptSource
     }
 
     /// <summary>The untagged section content for <paramref name="generation"/> (the latest when null), or null when no
-    /// enabled server has codemode or deferred tools, or nothing was published for it.</summary>
-    public string? Render(long? generation = null)
+    /// enabled server has codemode or deferred tools (excluding namespaces already listed in the <c>codemode</c> section),
+    /// or nothing was published for it.</summary>
+    public string? Render(long? generation = null, IReadOnlySet<string>? excludeNamespaces = null)
     {
         State? state;
         lock (gate)
@@ -72,7 +82,11 @@ public sealed class McpServersPromptSource
             if (generation is { } exact) generations.TryGetValue(exact, out state);
             else state = generations.Count == 0 ? null : generations.Last().Value;
         }
-        return state is null ? null : McpServersSection.Render(state.Servers.Select(server =>
+        if (state is null) return null;
+        var entries = excludeNamespaces is null || excludeNamespaces.Count == 0
+            ? state.Servers
+            : state.Servers.Where(server => !excludeNamespaces.Contains(McpCatalogPlanner.Namespace(server.Name)));
+        return McpServersSection.Render(entries.Select(server =>
             new McpServerListing(server, state.Instructions.GetValueOrDefault(server.Name))));
     }
 }

@@ -34,7 +34,7 @@ internal sealed partial class InteractiveMode
     private sealed class LoginCatalog(InteractiveMode mode) : ILoginProviderCatalog
     {
         public IReadOnlyList<LoginProviderInfo> GetProviders() => ProviderAuthCatalog.Entries().Select(provider => new LoginProviderInfo(provider.Id, provider.Name,
-            provider.OAuth is { } oauth ? new AuthMethodInfo(oauth.Name, true, oauth.IsSubscription, oauth.LoginLabel) : null,
+            provider.OAuth is { } oauth ? new AuthMethodInfo(oauth.Name, true, oauth.IsSubscription, oauth.LoginLabel, oauth.UnavailableReason) : null,
             new AuthMethodInfo(provider.ApiKeyName, provider.ApiKeyLogin != ApiKeyLoginKind.Secret || provider.EnvironmentVariables.Length > 0))).ToList();
 
         public ProviderAuthStatus GetProviderAuthStatus(string providerId)
@@ -243,7 +243,9 @@ internal sealed partial class InteractiveMode
 
     private async Task CompleteProviderAuthenticationAsync(string providerId, string providerName, string authType)
     {
-        var actionLabel = authType == "oauth" ? $"Logged in to {providerName}" : $"Saved API key for {providerName}";
+        var actionLabel = authType == "oauth"
+            ? (ProviderAuthCatalog.Find(providerId)?.OAuth?.SignedInLabel ?? $"Logged in to {providerName}")
+            : $"Saved API key for {providerName}";
         await RefreshStoredCredentialTypesAsync();
         try { await context.OnCredentialsChanged(providerId); } catch { }
         await RefreshAvailableModelsAsync();

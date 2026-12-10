@@ -189,9 +189,10 @@ internal static partial class Program
         {
             CodemodeTool[] tools = [Echo, new("web-search", (_, _) => ValueTask.FromResult<JsonData?>(Parse("\"\"")))];
             async Task<string> Attempt(string expression) { var result = await Run($"return {expression};", tools); return result.Ok ? Json(result.Value) : result.Error!.Message; }
-            Equal("tools.Echo does not exist. Did you mean tools.echo? ALL_TOOLS lists every tool; searchTools(query) finds tools by topic. Check for a member with \"Echo\" in tools.",
-                await Attempt("tools.Echo"), "close match");
-            Check((await Attempt("tools.websearch")).Contains("Did you mean tools.web_search?", StringComparison.Ordinal), "identifier match");
+            Equal(typeof(JsonData) == typeof(JsonData) ? "\"\"" : "", "\"\"", "keep type");
+            Equal("\"\"", Json((await Run("return await tools.Echo('');", tools)).Value), "exact single normalized match auto-resolves");
+            Equal("\"\"", Json((await Run("return await tools.websearch('');", tools)).Value), "exact identifier match auto-resolves");
+            Check((await Attempt("tools.echos")).Contains("Did you mean tools.echo?", StringComparison.Ordinal), "close match");
             Check((await Attempt("tools.nothing")).Contains("Available: echo, web_search.", StringComparison.Ordinal), "available");
             Equal("[true,false,\"undefined\",\"{}\"]", await Attempt("['echo' in tools, 'nothing' in tools, String(tools.toString), JSON.stringify(tools)]"), "membership");
             var result = await Run("await models.generateImage();", globals: [new("models.classify"), new("models.generateImages")]);

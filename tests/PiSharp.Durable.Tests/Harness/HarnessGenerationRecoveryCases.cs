@@ -217,7 +217,7 @@ internal static class GenerationRecoveryTests
             opened.Harness.Resume();
             await Task.Delay(20);
             Equal(1, setup.Faux.State.CallCount, "calls before its time");
-            MatchExactly("""{"run":{"taskId":""" + taskId + ""","inputs":[""" + id + """],"turns":0,"first":"<number>"},"generation":{"attempt":1,"retry":{"at":61000,"error":"503 Service Unavailable"}}}""",
+            MatchExactly("""{"run":{"taskId":""" + taskId + ""","inputs":[""" + id + """],"turns":0,"first":"<number>"},"generation":{"attempt":1,"retry":{"from":1000,"at":61000,"error":"503 Service Unavailable"}}}""",
                 await LiveOf(opened), "live");
             Volatile.Write(ref now, 61_000);
             opened.Harness.Resume();

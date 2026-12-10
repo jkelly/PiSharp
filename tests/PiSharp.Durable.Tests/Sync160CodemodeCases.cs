@@ -38,7 +38,7 @@ internal static class Sync160CodemodeTests
         yield return Case(prefix + "lists-a-namespace-without-tools-and-nothing-without-tools-and-namespaces", () =>
         {
             var section = CodemodeDescribe.Section([], [Ext("github", [], GitHub)], 3000)!;
-            Contains(section, "## mcp__github\nGitHub MCP server", "section");
+            Contains(section, "- mcp__github: GitHub MCP server", "section");
             Equal<string?>(null, CodemodeDescribe.Section([], [Ext("coding", [])], 3000), "no tools and no namespaces");
         });
 
@@ -70,19 +70,19 @@ internal static class Sync160CodemodeTests
             var second = Tool("get_issue", "Get an issue.");
             var other = new ToolNamespace("mcp__github", "Another description");
             var section = CodemodeDescribe.Section([first, second], [Ext("github-a", [first], GitHub), Ext("github-b", [second], other)], 3000)!;
-            Equal(1, section.Split("## mcp__github").Length - 1, "headings");
-            Contains(section, "## mcp__github\nGitHub MCP server", "the first declaration's description");
+            Equal(1, section.Split("- mcp__github").Length - 1, "headings");
+            Contains(section, "- mcp__github: GitHub MCP server", "the first declaration's description");
             Lacks(section, "Another description", "section");
-            // Both extensions' tools are under the one heading.
-            Check(section.IndexOf("## mcp__github", StringComparison.Ordinal) < section.IndexOf("### `list_issues`", StringComparison.Ordinal), "first tool");
-            Check(section.IndexOf("## mcp__github", StringComparison.Ordinal) < section.IndexOf("### `get_issue`", StringComparison.Ordinal), "second tool");
+            // Both extensions' tools follow the single namespace line when budget allows.
+            Check(section.IndexOf("- mcp__github", StringComparison.Ordinal) < section.IndexOf("### `list_issues`", StringComparison.Ordinal), "first tool");
+            Check(section.IndexOf("- mcp__github", StringComparison.Ordinal) < section.IndexOf("### `get_issue`", StringComparison.Ordinal), "second tool");
         });
 
         yield return Case(prefix + "namespaces-are-sorted-by-name", () =>
         {
             var section = CodemodeDescribe.Section([],
                 [Ext("z", [], new ToolNamespace("zeta", "Last.")), Ext("a", [], new ToolNamespace("alpha", "First."))], 3000)!;
-            Equal("Tools scripts can call (`await tools.<name>(args)`):\n\n## alpha\nFirst.\n\n## zeta\nLast.", section, "section");
+            Equal("Namespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- alpha: First.\n- zeta: Last.", section, "section");
         });
     }
 }

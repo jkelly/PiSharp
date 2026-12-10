@@ -34,7 +34,7 @@ internal sealed partial class InteractiveSessionFrontend
                         QueueLoginRenderLocked("You can also use an AWS profile, IAM keys, or role-based credentials.");
                 }
                 await host.LoginAsync(option, new ProviderLoginInteraction(this, host), cancellation.Token).ConfigureAwait(false);
-                outcome = (option.AuthType == "oauth" ? "Logged in to " : "Saved API key for ") + option.Name + ". Credentials saved to " + host.AuthPath;
+                outcome = (option.AuthType == "oauth" ? (option.SignedInLabel ?? "Logged in to " + option.Name) : "Saved API key for " + option.Name) + ". Credentials saved to " + host.AuthPath;
             }
         }
         catch (Exception error) when (error is OperationCanceledException || error.Message == "Login cancelled") { outcome = "Login cancelled"; }
@@ -109,6 +109,8 @@ internal sealed partial class InteractiveSessionFrontend
     /// <summary>formatAuthSelectorProviderStatus over the stored credential type, else a set environment variable.</summary>
     private static string Status(ProviderAuthCatalog.LoginOption option, IReadOnlyDictionary<string, string> stored, ProviderLoginHost host)
     {
+        if (option.UnavailableReason is { Length: > 0 } unavailable)
+            return " • " + unavailable;
         if (stored.TryGetValue(option.Provider.Id, out var type))
             return type == option.AuthType ? " ✓ configured" : " • " + TypeLabel(type, option.Provider.OAuth?.IsSubscription) + " configured";
         var variables = option.Provider.EnvironmentVariables.Where(name => host.ReadEnvironment(name) is { Length: > 0 }).Take(1).ToList();

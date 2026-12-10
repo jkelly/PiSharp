@@ -51,7 +51,8 @@ internal static partial class Program
         var registry = ModelRegistry.Create(new() { Environment = Env(), CreateCatalogClient = () => new HttpClient(refusing), FileExists = _ => false, Home = Path.GetTempPath() });
         Equal(null, registry.GetError(), "no models.json error");
         var ids = registry.GetProviderIds();
-        Check(BuiltinProviders.All.Select(provider => provider.Id).SequenceEqual(ids, StringComparer.Ordinal), "providers in pi-ai order: " + string.Join(",", ids));
+        Check(ids.Contains("google-ai-ultra", StringComparer.Ordinal), "google-ai-ultra is composed: " + string.Join(",", ids));
+        Check(BuiltinProviders.All.Select(provider => provider.Id).SequenceEqual(ids.Where(id => id != "google-ai-ultra"), StringComparer.Ordinal), "providers in pi-ai order: " + string.Join(",", ids));
         foreach (var provider in BuiltinProviders.All)
         {
             var catalog = ReviewedModelCatalog.Apply(provider.Id, BuiltinModelCatalog.Has(provider.Id) ? BuiltinModelCatalog.Get(provider.Id) : null)

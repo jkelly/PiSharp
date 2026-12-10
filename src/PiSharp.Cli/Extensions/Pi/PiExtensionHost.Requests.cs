@@ -526,6 +526,8 @@ internal sealed partial class PiExtensionHost
                     ToolExposure.ModelOnly => "model-only", ToolExposure.Codemode => "codemode", ToolExposure.Deferred => "deferred", ToolExposure.Hidden => "hidden", _ => "direct"
                 }
             };
+            if (registered.OutputSchema is { } outputSchema)
+                info["outputSchema"] = PiSharp.Contracts.JsonUtf16.MutableNode(outputSchema.ToString());
             if (!registered.PromptGuidelines.IsDefaultOrEmpty) info["promptGuidelines"] = new JsonArray([.. registered.PromptGuidelines.Select(text => (JsonNode)text)]);
             if (registered.Namespace is { } space) info["namespace"] = NamespaceNode(space);
             if (registered.Annotations is { Count: > 0 } hints)

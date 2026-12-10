@@ -1,0 +1,55 @@
+{
+  "provider-catalog": {
+    "Models": ["sync170.catalog.exact-current-package-resources", "catalog-f09.default-map-exact-upstream", "sync190.google-ai-ultra-oauth-and-catalog"]
+  },
+  "chat-providers": {
+    "ProviderApis": ["bedrock.adaptive-opus-gpt-oss-gpt-and-govcloud-request-fields", "live.long-transcript-2000-messages-with-loadout-records-every-family"],
+    "ProviderSync": ["sync190.google-interactions-error-classifier", "sync190.google-interactions-transport-streaming-and-retry", "errors.in-stream-error-texts-google-and-vertex"],
+    "Compatibility": ["Completions 1.7 opaque reasoning and gateway finish metadata"]
+  },
+  "stream-and-retry": {
+    "ProviderSync": ["sync190.google-ai-ultra-permanent-retry-policy", "sync150.retry-gateway-service-unavailable-node-fetch-and-codex-disconnect", "retry.google-unusable-delays-backoff-and-no-retry-statuses"],
+    "MistralConversations": ["mistral buffered framing matches fragmented reads and keeps frame limits", "http-error-response-hook-before-body-and-source-truncation"]
+  },
+  "model-runtime": {
+    "Models": ["sync190.google-ai-ultra-oauth-and-catalog", "sync190.model-rank-and-label-resolver-and-listing", "schemas.models-170-compatibility-and-pricing"]
+  },
+  "extension-runtime": {
+    "NodeRuntime": ["sameModels", "sameTui"],
+    "ExtensionParity": ["provider.classifier-and-image-providers-registered-by-an-extension", "sync150.bridge-stream-proxy-parses-tool-call-arguments-incrementally"]
+  },
+  "interactive-cli": {
+    "InteractiveParity": ["sync190.ui.fuzzy-filter-penalty-and-model-search-label", "sync190.ui.model-and-scoped-selectors-render-label-and-rank", "sync190.ui.app-keybindings-error-and-reload", "sync190.llama.model-kind-classification-and-compare", "sync190.ui.google-ai-ultra-marked-not-approved-by-google"]
+  },
+  "cli-sessions": {
+    "CliParity": ["sync190.llama-env-fallback-and-model-kind-rank-label", "sync190.package-update-skips-autoload-delta-override", "sync190.google-ai-ultra-auth-blocked-not-approved"],
+    "SessionParity": ["boundary.resume-restores-virtual-branch-selection"]
+  },
+  "codemode": {
+    "Codemode": ["sync190.discovery-api-namespaces-tools-and-search", "sync190.prelude-reference-error-hint-and-loose-member-resolution"],
+    "ExtensionParity": ["provider.classifier-and-image-providers-registered-by-an-extension", "native.classifier-and-image-provider-reaches-node-extensions"]
+  },
+  "mcp": {
+    "McpSync": ["mcp190.input-schema-declarability-and-demotion", "mcp190.server-summary-skips-heading-lines", "mcp190.dotted-and-api-codemode-reach", "mcp190.result-schema-title-and-callback-bad-request"],
+    "McpParity": ["sync180.mcp-config-protocol-and-schema", "sync180.mcp-stateless-discover-headers-and-retry"]
+  },
+  "terminal-ui": {
+    "Tui": ["sync170.program-resume.encodes-and-validates", "sync170.input.large-paste-with-split-terminator", "sync170.image.hyperlink-length-bound"],
+    "InteractiveParity": ["sync190.ui.fuzzy-filter-penalty-and-model-search-label"]
+  },
+  "durable": {
+    "Durable": ["sync190.durable.live-doc-v4-migrates-retry-from-equals-at", "sync190.durable.submissions-accept-pi-prefix-input-kinds", "sync190.durable.prepare-hook-tasks-allows-custom-pi-named-task", "sync190.durable.retry-rejects-google-ai-ultra-permanent-messages", "sync190.durable.tool-state-changes-and-system-entry-order-preserving"]
+  },
+  "chord-consumers": {
+    "Chord": ["store.table-evolve.allows-bool-secondary-index-and-refuses-bool-key", "contracts.declare.query-args-are-json-only", "host.runtime.follow-failed-member-recovers-with-whole-value", "sync.files.head-recovers-after-crash-and-from-legacy-directory"],
+    "Chord.Durable.Integration": ["real-host.store-publication.adopts-two-durable-views-in-one-batch"]
+  },
+  "native-environment": {
+    "Env.Terminal": ["native-terminal-background-job-ends-on-exit", "native-terminal-background-job-ends-on-close"],
+    "Env.Process": ["blocked-stdin-write-remains-cancellable"],
+    "Env.Adapter": ["real daemon actual Durable write/read/edit/bash tool differential trace"]
+  },
+  "source-and-attribution": {
+    "SourceLock": ["the exact prior source lock and historical evidence remain preserved", "the candidate lock covers every surviving changed path and package manifest", "the complete inventory reproduces from local upstream Git objects"]
+  }
+}
