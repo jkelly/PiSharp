@@ -26,13 +26,15 @@ public sealed class McpServerConfiguration
     public string? Description { get; }
     /// <summary>`auth.provider` of an HTTP server: send that provider's login token instead of using OAuth.</summary>
     public string? AuthProvider { get; }
+    /// <summary>`protocol` selection (`"auto"` or `"2026-07-28"`).</summary>
+    public string? Protocol { get; }
 
     internal McpServerConfiguration(JsonData raw, McpTransportKind transport, McpExposure exposure,
         bool enabled, double timeoutSeconds, ImmutableArray<KeyValuePair<string, McpExposure>> toolExposure,
-        string? description = null, string? authProvider = null)
+        string? description = null, string? authProvider = null, string? protocol = null)
     {
         Raw = raw; Transport = transport; Exposure = exposure; Enabled = enabled; TimeoutSeconds = timeoutSeconds; ToolExposure = toolExposure;
-        Description = description; AuthProvider = authProvider;
+        Description = description; AuthProvider = authProvider; Protocol = protocol;
     }
 }
 

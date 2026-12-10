@@ -7,14 +7,14 @@
 //
 //   node port-upstream.mjs <path-to-upstream-pi>/packages
 //
-// The upstream checkout must be Pi commit fb0fe823539f6d04850f6e34748c01f01f212e1f (v1.7.0, MIT).
+// The upstream checkout must be Pi commit 867444aa64f64a5dd69efe74a620530fa5fd37ea (v1.8.0, MIT).
 import fs from "node:fs";
 import path from "node:path";
 import { stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 
-const COMMIT = "fb0fe823539f6d04850f6e34748c01f01f212e1f";
+const COMMIT = "867444aa64f64a5dd69efe74a620530fa5fd37ea";
 const UP = path.resolve(process.argv[2] ?? process.env.PI_UPSTREAM_PACKAGES ?? "");
 if (!process.argv[2] && !process.env.PI_UPSTREAM_PACKAGES) {
 	console.error("usage: node port-upstream.mjs <upstream pi packages dir>");
@@ -169,6 +169,7 @@ const apiImpl = [
 	"openai-completions",
 	"openai-responses",
 	"pi-messages",
+	"openrouter-chat-images",
 	"openrouter-images",
 ];
 
@@ -212,10 +213,10 @@ const patchConfig = {
 		],
 	],
 	"coding-agent/src/config.ts": [
-		["let pkg: PackageJson = {};", 'let pkg: PackageJson = { name: "@earendil-works/pi-coding-agent", version: "1.7.0" };'],
+		["let pkg: PackageJson = {};", 'let pkg: PackageJson = { name: "@earendil-works/pi-coding-agent", version: "1.8.0" };'],
 		[
 			'try {\n\tconst packageJsonPath = getPackageJsonPath();\n\tpkg = JSON.parse(stripBom(readFileSync(packageJsonPath, "utf-8"))) as PackageJson;\n\tstartupPackageJsonPath = packageJsonPath;\n} catch (e: unknown) {\n\tconst err = e as NodeJS.ErrnoException;\n\tif (err.code !== "ENOENT") throw e;\n}',
-			"// PiSharp: the Node bridge ships no Pi package.json; it identifies as the ported Pi 1.7.0.\nstartupPackageJsonPath = undefined;",
+			"// PiSharp: the Node bridge ships no Pi package.json; it identifies as the ported Pi 1.8.0.\nstartupPackageJsonPath = undefined;",
 		],
 	],
 	"coding-agent/src/modes/interactive/theme/theme.ts": [

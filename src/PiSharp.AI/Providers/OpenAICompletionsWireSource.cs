@@ -538,8 +538,7 @@ public sealed class OpenAICompletionsWireSource : IChatTransport
                 if (_options.SupportsFinishReason) failure = OpenAICompletionsWireFailure.UnexpectedEof;
             }
             if (failure is null && (_reason == StopReason.Stop || (!_hasFinishReason && !_options.SupportsFinishReason)) &&
-                _nativeFinishReason is { } native && native.ToLowerInvariant() is not
-                    ("stop" or "end_turn" or "stop_sequence" or "eos" or "complete" or "completed" or "pause_turn" or "compaction" or "end_of_stream") &&
+                _nativeFinishReason is { } native && native.Equals("malformed_response", StringComparison.OrdinalIgnoreCase) &&
                 !_reducer.Snapshot().Content.Any(block => block is ToolCallContent || block is TextContent t && !string.IsNullOrWhiteSpace(t.Text)))
             {
                 _reason = StopReason.Error;
@@ -726,10 +725,13 @@ public sealed class OpenAICompletionsWireSource : IChatTransport
                 detail.TryGetProperty("index", out var index) && index.ValueKind != JsonValueKind.Number) return false;
             if (!detail.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String) return false;
             bool Text(string field) => detail.TryGetProperty(field, out var value) && value.ValueKind == JsonValueKind.String;
+            bool SignatureOnlyText() =>
+                (!detail.TryGetProperty("text", out var textVal) || textVal.ValueKind is JsonValueKind.Null) &&
+                detail.TryGetProperty("signature", out var sig) && sig.ValueKind == JsonValueKind.String && sig.GetString()!.Length > 0;
             return type.GetString() switch
             {
                 "reasoning.summary" => Text("summary"), "reasoning.encrypted" => Text("data"),
-                "reasoning.text" => Text("text") && (!detail.TryGetProperty("signature", out var signature) || signature.ValueKind is JsonValueKind.String or JsonValueKind.Null),
+                "reasoning.text" => (Text("text") || SignatureOnlyText()) && (!detail.TryGetProperty("signature", out var signature) || signature.ValueKind is JsonValueKind.String or JsonValueKind.Null),
                 _ => false
             };
         }
@@ -738,15 +740,23 @@ public sealed class OpenAICompletionsWireSource : IChatTransport
         {
             var next = JsonNode.Parse(detail.GetRawText(), documentOptions: PiSharp.Contracts.JsonData.DocumentOptions)!.AsObject();
             var type = next["type"]!.GetValue<string>();
+            if (type == "reasoning.text" && (!next.TryGetPropertyValue("text", out var textNode) || textNode is null)) next["text"] = "";
             var last = _reasoningDetails.Count > 0 ? _reasoningDetails[^1]!.AsObject() : null;
-            if (last is not null && last["type"]!.GetValue<string>() == type && (type is "reasoning.summary" or "reasoning.text"))
+            var sameIndex = last is not null &&
+                (!next.TryGetPropertyValue("index", out var nextIdx) || nextIdx is null ||
+                 !last.TryGetPropertyValue("index", out var lastIdx) || lastIdx is null ||
+                 nextIdx.GetValue<double>() == lastIdx.GetValue<double>());
+            if (sameIndex && last is not null && last["type"]!.GetValue<string>() == type && (type is "reasoning.summary" or "reasoning.text"))
             {
                 var field = type == "reasoning.summary" ? "summary" : "text";
                 last[field] = last[field]!.GetValue<string>() + next[field]!.GetValue<string>();
-                foreach (var common in type == "reasoning.text" ? new[] { "signature", "id", "format", "index" } : new[] { "id", "format", "index" })
+                if (type == "reasoning.text" && (last["signature"] is not JsonValue lv || lv.GetValue<string?>() is not { Length: > 0 }) &&
+                    next.TryGetPropertyValue("signature", out var sigNode) && sigNode is JsonValue sv && sv.GetValue<string?>() is { Length: > 0 } nextSig)
+                    last["signature"] = nextSig;
+                foreach (var common in new[] { "id", "format", "index" })
                 {
                     var current = last[common];
-                    var empty = current is null || (common is "format" or "signature") && current.GetValue<string>().Length == 0;
+                    var empty = current is null || common == "format" && current.GetValue<string>().Length == 0;
                     if (!empty) continue;
                     if (next.ContainsKey(common)) last[common] = next[common]?.DeepClone();
                     else last.Remove(common); // Source assignment of undefined is omitted by JSON.stringify.

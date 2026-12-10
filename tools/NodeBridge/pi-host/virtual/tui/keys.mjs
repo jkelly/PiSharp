@@ -1,4 +1,4 @@
-// Pi fb0fe823539f6d04850f6e34748c01f01f212e1f (MIT): packages/tui/src/keys.ts.
+// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/tui/src/keys.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 let _kittyProtocolActive = false;
 export function setKittyProtocolActive(active) {
@@ -1084,6 +1084,9 @@ export function parseKey(data) {
 }
 const KITTY_CSI_U_REGEX = /^\x1b\[(\d+)(?::(\d*))?(?::(\d+))?(?:;(\d+))?(?::(\d+))?u$/;
 const KITTY_PRINTABLE_ALLOWED_MODIFIERS = MODIFIERS.shift | LOCK_MASK;
+function isControlCodepoint(codepoint) {
+    return codepoint < 32 || codepoint === 0x7f || codepoint >= 0x80 && codepoint <= 0x9f;
+}
 export function decodeKittyPrintable(data) {
     const match = data.match(KITTY_CSI_U_REGEX);
     if (!match) return undefined;
@@ -1099,7 +1102,7 @@ export function decodeKittyPrintable(data) {
         effectiveCodepoint = shiftedKey;
     }
     effectiveCodepoint = normalizeKittyFunctionalCodepoint(effectiveCodepoint);
-    if (!Number.isFinite(effectiveCodepoint) || effectiveCodepoint < 32) return undefined;
+    if (!Number.isFinite(effectiveCodepoint) || isControlCodepoint(effectiveCodepoint)) return undefined;
     if (effectiveCodepoint >= KITTY_FUNCTIONAL_PUA_START && effectiveCodepoint <= KITTY_FUNCTIONAL_PUA_END) {
         return undefined;
     }
@@ -1114,7 +1117,7 @@ function decodeModifyOtherKeysPrintable(data) {
     if (!parsed) return undefined;
     const modifier = parsed.modifier & ~LOCK_MASK;
     if ((modifier & ~MODIFIERS.shift) !== 0) return undefined;
-    if (!Number.isFinite(parsed.codepoint) || parsed.codepoint < 32) return undefined;
+    if (!Number.isFinite(parsed.codepoint) || isControlCodepoint(parsed.codepoint)) return undefined;
     try {
         return String.fromCodePoint(parsed.codepoint);
     } catch  {

@@ -254,7 +254,7 @@ public sealed class PowerShellTool : IToolArgumentSchemaAdapter
         {
             if (!Text(key) || key.Length == 0 || key.Contains('=') || !names.Add(key) || !Text(value)) return false;
             characters += (long)key.Length + value.Length + 2;
-            if (characters > (OperatingSystem.IsWindows() ? 32767 : 128 * 1024)) return false;
+            if (characters > 128 * 1024) return false;
         }
         return true;
     }

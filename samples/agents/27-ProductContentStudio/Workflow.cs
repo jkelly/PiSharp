@@ -57,7 +57,7 @@ public static class Workflow
             throw new InvalidOperationException("Choose a supported image provider and model.");
         var brief = c.Input.Text("visualBrief");
         if (string.IsNullOrWhiteSpace(brief)) throw new ArgumentException("visualBrief is required.");
-        var model = new ImageModel(c.Model, c.Model, OpenRouterImages.ApiId, "openrouter",
+        var model = new ImageModel(c.Model, c.Model, OpenRouterChatImages.ApiId, "openrouter",
             string.IsNullOrWhiteSpace(c.BaseUrl) ? "https://openrouter.ai/api/v1" : c.BaseUrl,
             ["text"], new ModelCost(0, 0, 0, 0), ["image"]);
         using var http = handler is null ? null : new HttpMessageInvoker(handler, disposeHandler: false);

@@ -1,11 +1,14 @@
 #!/usr/bin/env pwsh
 # Decision 0019 (PiSharp Desktop, P9): publishes the WPF app (src/PiSharp.Desktop) and its per-user host (src/PiSharp.Desktop.Host) into
-# one self-contained folder, because the app starts PiSharp.Desktop.Host.exe from its own folder (docs/desktop-host-api.md, section 1), and
-# zips it as artifacts/desktop/PiSharp.Desktop-<rid>-<version>.zip. Windows only. Nothing is signed, installed or uploaded.
+# one self-contained folder, because the app starts PiSharp.Desktop.Host.exe from its own folder (docs/desktop-host-api.md, section 1),
+# zips it as artifacts/desktop/PiSharp.Desktop-<rid>-<version>.zip, and (when Inno Setup 6 ISCC.exe is installed) builds the Windows
+# installer artifacts/desktop/PiSharp.Desktop-<rid>-<version>-setup.exe. Windows only. Nothing is signed, installed or uploaded.
 #
-#   ./tools/desktop/publish-desktop.ps1                    # Release, win-x64, version from Directory.Build.props
-#   ./tools/desktop/publish-desktop.ps1 -Version 1.7.0.2   # stamps that version
-#   ./tools/desktop/publish-desktop.ps1 -NoZip             # folder only (artifacts/desktop/PiSharp.Desktop-<rid>-<version>/)
+#   ./tools/desktop/publish-desktop.ps1                      # Release, win-x64, version from Directory.Build.props
+#   ./tools/desktop/publish-desktop.ps1 -Version 1.8.0       # stamps that version
+#   ./tools/desktop/publish-desktop.ps1 -NoZip               # skip portable zip
+#   ./tools/desktop/publish-desktop.ps1 -NoInstaller         # skip Inno Setup installer
+#   ./tools/desktop/publish-desktop.ps1 -RequireInstaller    # fail if Inno Setup 6 (ISCC.exe) is missing
 #
 # A RID-specific restore adds a runtime section to every packages.lock.json in the build graph. The script puts the lock files back as
 # they were afterwards, so a local publish leaves the tree clean.
@@ -16,7 +19,10 @@ param(
     [string]$Configuration = 'Release',
     [string]$OutputDirectory = 'artifacts/desktop',
     [string]$PackageSource = '',
-    [switch]$NoZip
+    [switch]$NoZip,
+    [switch]$NoInstaller,
+    [switch]$RequireInstaller,
+    [string]$IsccPath = ''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -74,9 +80,10 @@ finally {
 # differ, the higher file version wins (an assembly loads when its version is at least the one referenced), else the app's copy stays.
 Copy-Item -Path (Join-Path $staging 'app/*') -Destination $folder -Recurse -Force
 $hostRoot = (Resolve-Path (Join-Path $staging 'host')).Path
+$hostPrefix = $hostRoot.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
 $conflicts = [Collections.Generic.List[string]]::new()
 foreach ($file in Get-ChildItem -LiteralPath $hostRoot -Recurse -File) {
-    $relative = [IO.Path]::GetRelativePath($hostRoot, $file.FullName)
+    $relative = $file.FullName.Substring($hostPrefix.Length)
     $target = Join-Path $folder $relative
     if (-not (Test-Path -LiteralPath $target)) {
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
@@ -141,5 +148,25 @@ if (-not $NoZip) {
     $bytes = (Get-Item -LiteralPath $zip).Length
     $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
     Write-Host "Wrote $zip ($bytes bytes, sha256 $sha)"
+}
+if (-not $NoInstaller) {
+    $hasIscc = ($IsccPath -ne '') -or ($env:ISCC_PATH -and (Test-Path -LiteralPath $env:ISCC_PATH)) -or
+        [bool](Get-Command 'iscc.exe' -ErrorAction SilentlyContinue) -or
+        (Test-Path -LiteralPath (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe')) -or
+        (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe')) -or
+        (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'))
+    if ($hasIscc -or $RequireInstaller) {
+        $installerArgs = @{
+            Folder = $folder
+            Version = $Version
+            Rid = $Rid
+            OutputDirectory = $OutputDirectory
+        }
+        if ($IsccPath -ne '') { $installerArgs.IsccPath = $IsccPath }
+        & (Join-Path $PSScriptRoot 'build-installer.ps1') @installerArgs
+    }
+    else {
+        Write-Warning 'Inno Setup 6 (ISCC.exe) not found; skipping Windows installer build. Install Inno Setup 6 or pass -RequireInstaller to enforce it.'
+    }
 }
 Write-Host "Published folder: $folder"

@@ -20,8 +20,8 @@ internal static partial class Program
     {
         yield return Case("storage.sqlite.migrations.initial-schema-is-upstream-text-verbatim", () =>
         {
-            Equal(2, SqliteMigrations.Migrations.Length, "migrations");
-            Equal(2, SqliteMigrations.CurrentSchemaVersion, "current version");
+            Equal(3, SqliteMigrations.Migrations.Length, "migrations");
+            Equal(3, SqliteMigrations.CurrentSchemaVersion, "current version");
             Equal("47381c65d2fd1c16a62d2fe903e2c27685ab3254324c656c5630dae48dc8d757",
                 SchemaHash([SqliteMigrations.SchemaTable("durable_schema"), .. SqliteMigrations.Migrations[0].Statements]), "SHA-256 of the version 1 statements");
             Equal("88dfda2ea28e89c53290a21ec93aee7125f876e3cc059dc352986fb29e27f797",
@@ -93,7 +93,7 @@ internal static partial class Program
             const string waiting = "{\"id\":5,\"conversationId\":1,\"kind\":\"test.task\",\"version\":1,\"input\":null,\"background\":false," +
                 "\"abortRequested\":false,\"state\":{\"status\":\"waiting\",\"checkpoint\":{\"phase\":\"run\"},\"on\":[],\"policy\":\"allSettled\"}}";
             await database.RunAsync(
-                "INSERT INTO tasks (id, conversation_id, kind, status, abort_requested, background, record) VALUES (5, 1, 'test.task', 'waiting', 0, 0, ?)",
+                "INSERT INTO tasks (id, conversation_id, kind, status, abort_requested, background, record) VALUES (5, 1, '\"test.task\"', 'waiting', 0, 0, ?)",
                 waiting);
             await ThrowsAsync<SqliteException>(() => database.RunAsync(
                 "INSERT INTO tasks (id, conversation_id, kind, status, abort_requested, background, record) VALUES (6, 1, 'test.task', 'sleeping', 0, 0, '{}')"),
@@ -105,7 +105,7 @@ internal static partial class Program
             var migrated = await SqliteConnectionDatabase.OpenAsync(path);
             try
             {
-                Equal("{\"version\":2}", (await migrated.GetAsync("SELECT version FROM durable_schema WHERE singleton = 1"))?.ToString(), "version");
+                Equal("{\"version\":3}", (await migrated.GetAsync("SELECT version FROM durable_schema WHERE singleton = 1"))?.ToString(), "version");
                 var task = (await migrated.GetAsync("SELECT status, record FROM tasks WHERE id = 5"))!;
                 Equal("waiting", task.GetString("status"), "kept status");
                 Equal(waiting, task.GetString("record"), "kept record");

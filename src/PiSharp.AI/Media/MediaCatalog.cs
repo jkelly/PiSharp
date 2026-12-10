@@ -128,12 +128,12 @@ public static class MediaCatalog
         _ => null,
     };
 
-    /// <summary>A catalog image model (an OpenRouter shard entry) as a media model. OpenRouter's entries name the chat-completions
-    /// route (<c>openrouter-images</c>), which takes no image options; media requests use its Image API instead.</summary>
+    /// <summary>A catalog image model (an OpenRouter shard entry) as a media model. OpenRouter's entries name its chat
+    /// or images route, which media requests map onto the provider's Image API.</summary>
     public static MediaModel FromImageModel(ImageModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var api = model.Api == OpenRouterImages.ApiId ? OpenRouterImageApi.ApiId : model.Api;
+        var api = model.Api == OpenRouterChatImages.ApiId || model.Api == OpenRouterImages.ApiId ? OpenRouterImageApi.ApiId : model.Api;
         return new MediaModel(MediaKind.Image, model.Provider, model.Id, api)
         {
             Name = model.Name, BaseUrl = model.BaseUrl.Length == 0 ? null : model.BaseUrl, Headers = model.Headers, AcceptsImages = model.AcceptsImages,

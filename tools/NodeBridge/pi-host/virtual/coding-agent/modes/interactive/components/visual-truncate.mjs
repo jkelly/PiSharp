@@ -1,4 +1,4 @@
-// Pi fb0fe823539f6d04850f6e34748c01f01f212e1f (MIT): packages/coding-agent/src/modes/interactive/components/visual-truncate.ts.
+// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/coding-agent/src/modes/interactive/components/visual-truncate.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 import { Text, truncateToWidth } from "../../../../pi-tui.mjs";
 export function truncateToVisualLines(text, maxVisualLines, width, paddingX = 0, keep = "end") {

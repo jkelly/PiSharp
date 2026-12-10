@@ -78,15 +78,15 @@ internal static partial class Program
             gateway.Header("x-api-key") is null, "gateway live route (stored key and env)");
         var workers = await Send("cloudflare-workers-ai", "@cf/zai-org/glm-5.3", new() { ["CLOUDFLARE_API_KEY"] = "env-key", ["CLOUDFLARE_ACCOUNT_ID"] = "env-acct" });
         Check(workers.Url == "https://api.cloudflare.com/client/v4/accounts/env-acct/ai/v1/chat/completions" && workers.Header("authorization") == "Bearer env-key", "workers live route");
-        var vertex = await Send("google-vertex", "gemini-2.5-flash", new() { ["GOOGLE_CLOUD_API_KEY"] = "vertex-key" });
-        Check(vertex.Url == "https://aiplatform.googleapis.com/v1beta1/publishers/google/models/gemini-2.5-flash:streamGenerateContent?alt=sse" &&
+        var vertex = await Send("google-vertex", "gemini-3.5-flash", new() { ["GOOGLE_CLOUD_API_KEY"] = "vertex-key" });
+        Check(vertex.Url == "https://aiplatform.googleapis.com/v1beta1/publishers/google/models/gemini-3.5-flash:streamGenerateContent?alt=sse" &&
             vertex.Header("x-goog-api-key") == "vertex-key" && vertex.Header("authorization") is null, "vertex api key live route: " + vertex.Url);
         var openai = await Send("openai", "gpt-4.1");
         Check(openai.Url == "https://api.openai.com/v1/responses" && openai.Header("authorization") == "Bearer chatgpt-access", "stored ChatGPT OAuth on the openai route");
         // Unconfigured routed providers refuse the session with the source guidance.
         var missing = await Throws<LiveSessionException>(() => Task.FromResult(LiveSessionSelection.Parse("openai-codex", "gpt-5.6-sol", "512").Connect(Runtime(new(), Path.Combine(directory, "none.json")))));
         Check(missing.Code == "MissingLiveApiKey" && missing.Message == "Run /login to sign in to OpenAI Codex before launching the live session.", "codex without login");
-        var noVertex = await Throws<LiveSessionException>(() => Task.FromResult(LiveSessionSelection.Parse("google-vertex", "gemini-2.5-flash", "512").Connect(Runtime(new(), Path.Combine(directory, "none.json")))));
+        var noVertex = await Throws<LiveSessionException>(() => Task.FromResult(LiveSessionSelection.Parse("google-vertex", "gemini-3.5-flash", "512").Connect(Runtime(new(), Path.Combine(directory, "none.json")))));
         Equal("MissingLiveApiKey", noVertex.Code, "vertex without credentials");
         // The A1 APIs pass live-route selection.
         foreach (var (provider, api) in new[] { ("amazon-bedrock", "bedrock-converse-stream"), ("openai-codex", "openai-codex-responses"), ("github-copilot", "anthropic-messages"),

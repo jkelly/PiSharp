@@ -290,32 +290,42 @@ test('by-ID recheck failures or changed tag refuse promotion after upload', asyn
   });
 });
 
-test('the PiSharp Desktop zip is attached after the packages when the release is created', async () => fixture(async options => {
+test('the PiSharp Desktop zip and Windows installer are attached after the packages when the release is created', async () => fixture(async options => {
   const fake = fakeGh(options);
   const result = await publishGitHubRelease({ ...options, requireDesktop: true }, fake);
-  assert.equal(result.assets, 3);
-  assert.deepEqual(fake.writes()[0].slice(-3), [join(options.cwd, 'packages', 'PiSharp.AI.1.5.0.1.nupkg'),
-    join(options.cwd, 'packages', 'PiSharp.Cli.1.5.0.1.nupkg'), join(options.cwd, 'desktop', 'PiSharp.Desktop-win-x64-1.5.0.1.zip')]);
-}, { desktop: { 'PiSharp.Desktop-win-x64-1.5.0.1.zip': 'desktop zip fixture' } }));
+  assert.equal(result.assets, 4);
+  assert.deepEqual(fake.writes()[0].slice(-4), [
+    join(options.cwd, 'packages', 'PiSharp.AI.1.5.0.1.nupkg'),
+    join(options.cwd, 'packages', 'PiSharp.Cli.1.5.0.1.nupkg'),
+    join(options.cwd, 'desktop', 'PiSharp.Desktop-win-x64-1.5.0.1-setup.exe'),
+    join(options.cwd, 'desktop', 'PiSharp.Desktop-win-x64-1.5.0.1.zip'),
+  ]);
+}, { desktop: { 'PiSharp.Desktop-win-x64-1.5.0.1.zip': 'desktop zip fixture', 'PiSharp.Desktop-win-x64-1.5.0.1-setup.exe': 'desktop installer fixture' } }));
 
-test('the PiSharp Desktop zip is uploaded to a matching draft', async () => fixture(async options => {
+test('the PiSharp Desktop zip and Windows installer are uploaded to a matching draft', async () => fixture(async options => {
   const fake = fakeGh(options, { release: { id: 23, tag_name: options.tag, draft: true } });
   await publishGitHubRelease({ ...options, requireDesktop: true }, fake);
-  assert.equal(fake.writes()[0].at(-1), join(options.cwd, 'desktop', 'PiSharp.Desktop-win-x64-1.5.0.1.zip'));
-}, { desktop: { 'PiSharp.Desktop-win-x64-1.5.0.1.zip': 'desktop zip fixture' } }));
+  assert.deepEqual(fake.writes()[0].slice(-2), [
+    join(options.cwd, 'desktop', 'PiSharp.Desktop-win-x64-1.5.0.1-setup.exe'),
+    join(options.cwd, 'desktop', 'PiSharp.Desktop-win-x64-1.5.0.1.zip'),
+  ]);
+}, { desktop: { 'PiSharp.Desktop-win-x64-1.5.0.1.zip': 'desktop zip fixture', 'PiSharp.Desktop-win-x64-1.5.0.1-setup.exe': 'desktop installer fixture' } }));
 
-test('a required desktop zip that is missing stops publication before any GitHub call', async () => fixture(async options => {
+test('required desktop assets that are missing stop publication before any GitHub call', async () => fixture(async options => {
   const fake = fakeGh(options);
-  await assert.rejects(publishGitHubRelease({ ...options, requireDesktop: true }, fake), /PiSharp Desktop zip is required/);
+  await assert.rejects(publishGitHubRelease({ ...options, requireDesktop: true }, fake), /PiSharp Desktop assets are required/);
   assert.equal(fake.commands.length, 0);
 }));
 
-test('desktop zips for another version, stray files and empty zips are refused', async () => {
+test('desktop assets for another version, missing zip or installer, stray files and empty files are refused', async () => {
   for (const [desktop, message] of [
-    [{ 'PiSharp.Desktop-win-x64-1.5.0.zip': 'zip' }, /Unexpected file in the desktop directory/],
-    [{ 'PiSharp.Desktop-win-x64-1.5.0.1.zip': 'zip', 'notes.txt': 'stray' }, /Unexpected file in the desktop directory: notes\.txt/],
-    [{ 'PiSharp.Desktop-win-x64-1.5.0.1.zip': '' }, /nonempty regular files/],
-    [{ 'PiSharp.Desktop-win-arm64-1.5.0.1.zip': 'zip' }, /win-x64-1\.5\.0\.1\.zip is required/],
+    [{ 'PiSharp.Desktop-win-x64-1.5.0.zip': 'zip', 'PiSharp.Desktop-win-x64-1.5.0-setup.exe': 'exe' }, /Unexpected file in the desktop directory/],
+    [{ 'PiSharp.Desktop-win-x64-1.5.0.1.zip': 'zip', 'PiSharp.Desktop-win-x64-1.5.0.1-setup.exe': 'exe', 'notes.txt': 'stray' }, /Unexpected file in the desktop directory: notes\.txt/],
+    [{ 'PiSharp.Desktop-win-x64-1.5.0.1.zip': '', 'PiSharp.Desktop-win-x64-1.5.0.1-setup.exe': 'exe' }, /nonempty regular files/],
+    [{ 'PiSharp.Desktop-win-x64-1.5.0.1.zip': 'zip', 'PiSharp.Desktop-win-x64-1.5.0.1-setup.exe': '' }, /nonempty regular files/],
+    [{ 'PiSharp.Desktop-win-arm64-1.5.0.1.zip': 'zip', 'PiSharp.Desktop-win-arm64-1.5.0.1-setup.exe': 'exe' }, /win-x64-1\.5\.0\.1\.zip is required/],
+    [{ 'PiSharp.Desktop-win-x64-1.5.0.1.zip': 'zip' }, /win-x64-1\.5\.0\.1-setup\.exe is required/],
+    [{ 'PiSharp.Desktop-win-x64-1.5.0.1-setup.exe': 'exe' }, /win-x64-1\.5\.0\.1\.zip is required/],
   ]) await fixture(async options => {
     const fake = fakeGh(options);
     await assert.rejects(publishGitHubRelease({ ...options, requireDesktop: true }, fake), message);

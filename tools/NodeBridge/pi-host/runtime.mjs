@@ -292,6 +292,7 @@ export class ExtensionRuntime {
       sendMessage(msg, options) { assertActive(); runtime.requireBound(); bridge.notify('pi.sendMessage', { message: msg, options }); },
       sendUserMessage(content, options) { assertActive(); runtime.requireBound(); bridge.notify('pi.sendUserMessage', { content, options }); },
       appendEntry(customType, data) { assertActive(); runtime.requireBound(); bridge.notify('pi.appendEntry', { customType, data }); },
+      appendUsage(record) { assertActive(); runtime.requireBound(); bridge.notify('pi.appendUsage', { record }); },
       setSessionName(name) { assertActive(); runtime.requireBound(); bridge.notify('pi.setSessionName', { name }); },
       getSessionName() { assertActive(); runtime.requireBound(); return bridge.sync('pi.read', { op: 'getSessionName' }) ?? undefined; },
       setLabel(entryId, label) { assertActive(); runtime.requireBound(); bridge.notify('pi.setLabel', { entryId, label }); },

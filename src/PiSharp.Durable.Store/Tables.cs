@@ -13,6 +13,7 @@ using PiSharp.Contracts;
 using PiSharp.Durable.Internal;
 using static PiSharp.Chord.Contracts.Schemas;
 using DurableJson = PiSharp.Durable.Chord.JsonValue;
+using DurableJsonString = PiSharp.Durable.Chord.JsonStringValue;
 
 namespace PiSharp.Durable.Store;
 
@@ -34,18 +35,30 @@ internal static class StoreTables
     internal static readonly TableDefinition EntryHeads = Define("entry_heads", [("id", Int()), ("conversation_id", Int())],
         ("by_conversation", ["conversation_id"]));
 
-    internal static readonly TableDefinition Tasks = Define("tasks",
+    /// <summary>Version 1 of <c>tasks</c>, which kept <c>kind</c> as its JSON string literal.</summary>
+    internal static readonly TableDefinition TasksV1 = Define("tasks",
         [("id", Int()), ("conversation_id", Int()), ("kind", Str()), ("status", Str()), ("abort_requested", Int()), ("background", Int()),
             ("record", Record())],
         ("by_status", ["status"]), ("by_conversation", ["conversation_id"]), ("by_kind", ["kind"]), ("by_abort_requested", ["abort_requested"]),
         ("by_background", ["background"]));
 
-    internal static readonly TableDefinition Submissions = Define("submissions",
+    /// <summary>Version 2: <c>kind</c> as plain text.</summary>
+    internal static readonly TableDefinition Tasks = Tables.EvolveTable(TasksV1, t => t.Rows(row =>
+        new JsonObject { ["kind"] = ((DurableJsonString)DurableJson.Parse(row["kind"]!.GetValue<string>())).Value }));
+
+    /// <summary>Version 1 of <c>submissions</c>, which kept <c>request_id</c> as its JSON string literal.</summary>
+    internal static readonly TableDefinition SubmissionsV1 = Define("submissions",
         [("id", Int()), ("conversation_id", Int()), ("request_id", Str()), ("status", Str()), ("record", Record())],
         ("by_request", ["conversation_id", "request_id"]), ("by_conversation", ["conversation_id"]), ("by_status", ["status"]));
 
-    /// <summary>Durable's JSON encoding of an indexed string: lossless whatever the string (lone surrogates, NUL).</summary>
-    internal static string EncodeIndexed(string value) => DurableJson.String(value).ToJson();
+    /// <summary>Version 2: <c>request_id</c> as plain text (<c>""</c> for none, as in version 1).</summary>
+    internal static readonly TableDefinition Submissions = Tables.EvolveTable(SubmissionsV1, t => t.Rows(row =>
+    {
+        var requestId = row["request_id"]!.GetValue<string>();
+        return requestId.Length == 0
+            ? new JsonObject()
+            : new JsonObject { ["request_id"] = ((DurableJsonString)DurableJson.Parse(requestId)).Value };
+    }));
 
     /// <summary>The row of a conversation record.</summary>
     internal static Dictionary<string, JsonNode?> ConversationRow(ConversationRecord value) => new(StringComparer.Ordinal)
@@ -70,7 +83,7 @@ internal static class StoreTables
     {
         ["id"] = value.Id.Value,
         ["conversation_id"] = value.ConversationId.Value,
-        ["kind"] = EncodeIndexed(value.Kind),
+        ["kind"] = value.Kind,
         ["status"] = WireName.Of(value.State.Status),
         ["abort_requested"] = value.AbortRequested ? 1 : 0,
         ["background"] = value.Background ? 1 : 0,
@@ -82,7 +95,7 @@ internal static class StoreTables
     {
         ["id"] = value.Id.Value,
         ["conversation_id"] = value.ConversationId.Value,
-        ["request_id"] = value.RequestId is null ? "" : EncodeIndexed(value.RequestId),
+        ["request_id"] = value.RequestId ?? "",
         ["status"] = WireName.Of(value.Status),
         ["record"] = Cell(value.ToJson()),
     };

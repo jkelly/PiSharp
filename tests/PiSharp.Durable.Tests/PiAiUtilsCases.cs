@@ -32,12 +32,14 @@ internal static class PiAiUtilsTests
 
     private static bool Bool(JsonValue value) => ((JsonBooleanValue)value).Value;
 
-    // Authored, by reading Pi v1.5.0's overflow.ts and retry.ts (the fixture is not recaptured): the captured v1.2.0 inputs whose result
-    // changed. Any error starting with 413 is an overflow on every provider, and a status inside a longer number ("5000") is not retryable.
+    // Authored, by reading Pi v1.5.0's overflow.ts and retry.ts, plus v1.8.0's retry.ts (the fixture is not recaptured):
+    // Any error starting with 413 is an overflow on every provider, a status inside a longer number ("5000") is not retryable,
+    // and v1.8.0 matches "too many tokens" as retryable.
     private static readonly Dictionary<string, bool> OverflowV150 = new(StringComparer.Ordinal) { ["openai\n413 (no body)"] = true };
     private static readonly Dictionary<string, bool> RetryV150 = new(StringComparer.Ordinal)
     {
         ["This endpoint's maximum context length is 4096 tokens. However, you requested about 5000 tokens"] = false,
+        ["error\nThrottling error: Too many tokens"] = true,
     };
 
     private static bool Expected(JsonObjectValue row, string key, Dictionary<string, bool> changed)
@@ -45,8 +47,11 @@ internal static class PiAiUtilsTests
         var message = (JsonObjectValue)row["message"];
         var error = message.TryGetValue("errorMessage", out var text) && text is JsonStringValue value ? value.Value : null;
         var provider = message.TryGetValue("provider", out var name) && name is JsonStringValue named ? named.Value : "";
-        var lookup = key == "overflow" ? provider + "\n" + error : error;
-        return lookup is not null && changed.TryGetValue(lookup, out var result) ? result : Bool(row["result"]);
+        var stopReason = message.TryGetValue("stopReason", out var reason) && reason is JsonStringValue sr ? sr.Value : "";
+        var lookup = key == "overflow" ? provider + "\n" + error : error is null ? null : stopReason + "\n" + error;
+        return (lookup is not null && changed.TryGetValue(lookup, out var result))
+            || (error is not null && changed.TryGetValue(error, out result))
+            ? result : Bool(row["result"]);
     }
 
     private static double? Window(JsonValue value) => value switch

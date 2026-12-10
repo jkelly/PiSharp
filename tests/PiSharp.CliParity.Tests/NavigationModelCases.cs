@@ -12,7 +12,7 @@ internal static partial class Program
         ("navigation.tree-keeps-the-model-and-thinking-level", async () =>
         {
             using var sandbox = new Sandbox("tree-keeps-model");
-            Equal(0, (await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "--thinking", "low", "first")).Code, "first run");
+            Equal(0, (await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "--thinking", "low", "first")).Code, "first run");
             var file = sandbox.SessionFiles().Single();
             Equal(0, (await sandbox.Run("-p", "-c", "--provider", "anthropic", "--model", "claude-haiku-4-5", "--thinking", "high", "second")).Code, "second run");
             var firstAnswer = File.ReadLines(file).Select(line => JsonNode.Parse(line)!)

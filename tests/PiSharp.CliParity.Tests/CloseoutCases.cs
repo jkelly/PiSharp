@@ -22,7 +22,7 @@ internal static partial class Program
         sandbox.Write(Path.Combine(package, "prompts", "pack-hello.md"), "---\ndescription: From the package\n---\nPrompt body from the -e package");
         sandbox.Write(Path.Combine(package, "skills", "pack-skill", "SKILL.md"), "---\nname: pack-skill\ndescription: A skill the -e package ships\n---\nSkill body");
         sandbox.Write(Path.Combine(package, "themes", "pack-theme.json"), JsonSerializer.Serialize(new { name = "pack-theme", vars = new { }, colors = new { } }));
-        var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "-e", package, "/pack-hello");
+        var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "-e", package, "/pack-hello");
         Equal(0, code, "exit; " + stderr);
         var body = sandbox.Requests.Single().Body!;
         Check(body.Contains("Prompt body from the -e package", StringComparison.Ordinal), "the package's prompt template expanded: " + body);

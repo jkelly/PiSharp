@@ -24,6 +24,7 @@ public sealed class DocDefinition
         Func<JsonValue?, JsonObjectValue> initial, DocumentMigration? migrate, DocumentCheckpointPredicate checkpointWhen)
     {
         ArgumentNullException.ThrowIfNull(kind);
+        Ids.CheckIdentity(DurableIdentityKind.DocumentKind, kind);
         ArgumentNullException.ThrowIfNull(initial);
         // Upstream v1.5.0 requires checkpointWhen in the definition's type; a C# caller can still pass null.
         ArgumentNullException.ThrowIfNull(checkpointWhen);
@@ -178,7 +179,9 @@ public static class Documents
             _ => DocumentScope.Task(new TaskId(OwnerId(ownerId, definition))),
         };
         if (definition.Family && key is null) throw new ArgumentException($"Document {definition.Kind} requires a family key");
-        var address = new DocumentAddress(definition.Kind, scope, definition.Family ? key : null);
+        var normalizedKey = definition.Family ? Ids.ToWellFormed(key!) : null;
+        if (normalizedKey is not null) Ids.CheckIdentity(DurableIdentityKind.DocumentKey, normalizedKey);
+        var address = new DocumentAddress(definition.Kind, scope, normalizedKey);
         return new(address, AddressId(address));
     }
 

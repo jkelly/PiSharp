@@ -133,7 +133,7 @@ internal static partial class Program
                 1 => AnthropicToolCall("bash", new { command = $"sleep 30 & echo $! > '{pidFile}'; wait", timeout = 1 }, "toolu_b2"),
                 _ => AnthropicText("done")
             };
-            var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "run");
+            var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "run");
             Equal(0, code, "exit; " + stderr);
             Check(sandbox.Requests[0].Json.GetProperty("tools").EnumerateArray().Any(tool => tool.GetProperty("name").GetString() == "bash"), "bash offered");
             var first = ToolResultText(sandbox.Requests[1]);
@@ -152,7 +152,7 @@ internal static partial class Program
             using var output = new SignalingStream("\"command\":\"bash\"", gate.Release);
             using var stdout = new StringWriter(); using var stderr = new StringWriter();
             var host = sandbox.Host(stdout, stderr, null, rpcInput: gate, rpcOutput: output) with { StdoutIsTty = false };
-            Equal(0, await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-5"], host, CancellationToken.None), "exit; " + stderr);
+            Equal(0, await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-haiku-4-5"], host, CancellationToken.None), "exit; " + stderr);
             var response = System.Text.Encoding.UTF8.GetString(output.ToArray()).Split('\n').First(line => line.Contains("\"command\":\"bash\"", StringComparison.Ordinal));
             Check(response.Contains("\"success\":true", StringComparison.Ordinal) && response.Contains("user-5", StringComparison.Ordinal) &&
                 response.Contains("err-line", StringComparison.Ordinal) && response.Contains("\"exitCode\":0", StringComparison.Ordinal), "bash response: " + response);

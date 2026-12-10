@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "sync": "1.8.0",
+  "source": {
+    "tag": "v1.8.0",
+    "commit": "867444aa64f64a5dd69efe74a620530fa5fd37ea",
+    "tree": "2e6c7425587fe76294f51d18db4baa7a5270fd24"
+  },
+  "appliedAt": "2026-12-10T00:43:50.805Z",
+  "eligible": true,
+  "status": "tested-with-limitations",
+  "problems": [],
+  "scope": "File disposition in the frozen v1.7.0..v1.8.0 inventory. Runtime and upstream test files map to native behavior groups. Suite evidence applies to those groups, not one-to-one test equivalence or upstream test execution.",
+  "decision": "docs/decisions/0023-pi-1.8.0-sync.md",
+  "ledger": {
+    "path": "AI_DOCS/sync-1.8.0-source-validation.json",
+    "sha256": "02c7ead56284184f385ec96864156d52dc8ecbc1ef0fb489508bc1003f98848e"
+  },
+  "coverage": {
+    "path": "AI_DOCS/sync-1.8.0-coverage.json",
+    "sha256": "d11d5569a8289578ac032dd6d56dc9c565a73f89ba554627ddcb3b2e213f76d8"
+  },
+  "applicabilityInput": {
+    "path": "compatibility/sync-1.8.0-applicability.json",
+    "sha256": "9bb86f1a29bb442896453b29226db6db577ddd17bf920102567afe35269b51a5"
+  },
+  "suiteCount": 29,
+  "coverageGroups": 16,
+  "fileDispositions": {
+    "files": 2314,
+    "byStatus": {
+      "no-op": 1977,
+      "tested-with-limitations": 337
+    }
+  },
+  "limitations": [
+    "This scope validates the native behavior groups in the 1.8.0 coverage record. The source freeze and native tests do not establish complete upstream behavioral equivalence.",
+    "Suite-specific skips are recorded by case ID. Live provider accounts, physical Windows console delivery, upstream Chord v2 peer interoperability and full legacy qualification are outside this source acceptance.",
+    "Package qualification and publication have separate gates. These source receipts do not record a published or fully qualified package."
+  ],
+  "packageValidation": {
+    "status": "pending",
+    "scope": "This ledger records source validation only."
+  }
+}

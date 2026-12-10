@@ -6,8 +6,8 @@ using System.Text.RegularExpressions;
 
 namespace PiSharp.Tools.Processes;
 
-/// <summary>Source ShellConfig.commandTransport: the command as the last argument, or written to standard input.</summary>
-public enum ShellCommandTransport { Argv, Stdin }
+/// <summary>Source ShellConfig.commandTransport: the command as the last argument, written to stdin, or passed in an env var.</summary>
+public enum ShellCommandTransport { Argv, Stdin, Env }
 
 /// <summary>Source ShellConfig: the shell, its leading arguments and how the command reaches it.</summary>
 public sealed record ShellConfiguration(string Shell, ImmutableArray<string> Arguments,
@@ -15,7 +15,7 @@ public sealed record ShellConfiguration(string Shell, ImmutableArray<string> Arg
 {
     /// <summary>The full argv after the shell for one command (source spawn arguments).</summary>
     public ImmutableArray<string> CommandArguments(string command) =>
-        CommandTransport == ShellCommandTransport.Stdin ? Arguments : Arguments.Add(PrepareCommand(command));
+        CommandTransport == ShellCommandTransport.Argv ? Arguments.Add(PrepareCommand(command)) : Arguments;
 
     private const string WindowsPowerShellExitSuffix = "\n;\nif ($?) { exit 0 }\nif (($LASTEXITCODE -eq 0) -and (\"$($Error[0].FullyQualifiedErrorId)\" -like \"NativeCommandError*\")) { exit 0 }\nexit 1";
 
@@ -112,9 +112,30 @@ public static class ShellDiscovery
         return root + (absolute ? "\\" : "") + (joined.Length > 0 || absolute ? joined : ".");
     }
 
-    /// <summary>Source getBashShellConfig: <c>-s</c> over standard input for legacy WSL bash, otherwise <c>-c</c>.</summary>
-    public static ShellConfiguration ForBash(string shell, ShellHost? host = null) => IsLegacyWslBashPath(shell, host)
-        ? new(shell, ["-s"], ShellCommandTransport.Stdin) : new(shell, ["-c"]);
+    /// <summary>Environment variable that carries the command when <c>commandTransport</c> is <see cref="ShellCommandTransport.Env"/>.</summary>
+    public const string CommandEnvironmentVariable = "PI_BASH_COMMAND";
+
+    private const string WindowsEnvCommandRunner =
+        ": \"${PI_BASH_COMMAND?pi: the command was not passed in PI_BASH_COMMAND}\"; eval -- \"unset PI_BASH_COMMAND; $PI_BASH_COMMAND\"";
+
+    /// <summary>Whether <paramref name="path"/> names a Windows bash binary (Git Bash, MSYS2, Cygwin), excluding WindowsApps WSL shims.</summary>
+    public static bool IsWindowsBashPath(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        var segments = Win32Normalize(path).ToLowerInvariant().Split('\\');
+        if (segments.Length == 0) return false;
+        var name = segments[^1];
+        return name is "bash.exe" or "bash" && !segments[..^1].Contains("windowsapps", StringComparer.Ordinal);
+    }
+
+    /// <summary>Source getBashShellConfig: <c>-s</c> over standard input for legacy WSL bash, env transport for Windows bash, otherwise <c>-c</c>.</summary>
+    public static ShellConfiguration ForBash(string shell, ShellHost? host = null)
+    {
+        if (IsLegacyWslBashPath(shell, host)) return new(shell, ["-s"], ShellCommandTransport.Stdin);
+        host ??= ShellHost.Current;
+        if (host.IsWindows && IsWindowsBashPath(shell)) return new(shell, ["-c", WindowsEnvCommandRunner], ShellCommandTransport.Env);
+        return new(shell, ["-c"]);
+    }
 
     /// <summary>
     /// Source getShellConfig: 1. the configured shellPath, 2. on Windows Git Bash under ProgramFiles and

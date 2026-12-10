@@ -85,8 +85,9 @@ internal static class Sync150Tests
             var config = ShellDiscovery.Resolve(shell, host);
             var what = $"SystemRoot={systemRoot ?? "unset"} shell={shell}";
             Equal(shell, config.Shell, what);
-            Check(config.Arguments.SequenceEqual(stdin ? ["-s"] : ["-c"]) &&
-                config.CommandTransport == (stdin ? ShellCommandTransport.Stdin : ShellCommandTransport.Argv), what);
+            Check(stdin
+                ? config.Arguments.SequenceEqual(["-s"]) && config.CommandTransport == ShellCommandTransport.Stdin
+                : config.Arguments.Length == 2 && config.Arguments[0] == "-c" && config.CommandTransport == ShellCommandTransport.Env, what);
         }
     }
 

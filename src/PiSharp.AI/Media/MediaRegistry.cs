@@ -42,7 +42,8 @@ public sealed class MediaRegistry
     private readonly ConcurrentDictionary<string, IImagesApi> images = new(StringComparer.Ordinal)
     {
         [OpenAIImages.ApiId] = OpenAIImages.Instance, [GoogleImages.ApiId] = GoogleImages.Instance,
-        [PiImages.ApiId] = PiImages.Instance, [OpenRouterImages.ApiId] = OpenRouterImages.Instance, [OpenRouterImageApi.ApiId] = OpenRouterImageApi.Instance,
+        [PiImages.ApiId] = PiImages.Instance, [OpenRouterChatImages.ApiId] = OpenRouterChatImages.Instance,
+        [OpenRouterImages.ApiId] = OpenRouterImages.Instance, [OpenRouterImageApi.ApiId] = OpenRouterImageApi.Instance,
     };
     private readonly ConcurrentDictionary<string, IVideosApi> videos = new(StringComparer.Ordinal)
     { [GoogleVideos.ApiId] = GoogleVideos.Instance, [OpenRouterVideos.ApiId] = OpenRouterVideos.Instance };

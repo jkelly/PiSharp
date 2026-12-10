@@ -9,7 +9,7 @@ using static Expect;
 /// command.</summary>
 internal static class BuiltinExtensionCases
 {
-    private static readonly string[] Regular = ["--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular"];
+    private static readonly string[] Regular = ["--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular"];
 
     public static IEnumerable<(string Id, Func<Task> Run)> All()
     {
@@ -72,7 +72,7 @@ internal static class BuiltinExtensionCases
             pi.Write(Path.Combine(pi.AgentDir, "settings.json"), """{"extensions":["-builtin:llama.cpp","-builtin:mcp"]}""");
             pi.Start(Regular);
             await pi.WaitFor("escape interrupt");
-            await pi.WaitUntil(text => text.Contains("claude-sonnet-4-5", StringComparison.Ordinal), "footer");
+            await pi.WaitUntil(text => text.Contains("claude-sonnet-4-6", StringComparison.Ordinal), "footer");
             // The editor's autocomplete starts once the session's commands are read: type again until the list shows.
             async Task Complete(string typed, string expected)
             {

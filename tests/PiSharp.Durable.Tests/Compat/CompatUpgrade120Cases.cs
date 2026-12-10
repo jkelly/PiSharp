@@ -109,11 +109,13 @@ internal static partial class CompatTests
 
     /// <summary>What the v1.2.0 SQLite capture stores, as the statements of <see cref="Columns"/> read it, with its schema version and
     /// indexes.</summary>
-    private static List<string> SqliteContents(string path)
+    private static List<string> SqliteContents(string path, bool decodeLegacyIndexed = false)
     {
         using var connection = ReadOnly(path);
         var rows = new List<string>();
-        foreach (var sql in Columns) rows.AddRange(Rows(connection, sql).Select(row => sql + ": " + string.Join(" | ", row)));
+        foreach (var sql in Columns)
+            rows.AddRange(Rows(connection, sql).Select(row => sql + ": " + string.Join(" | ",
+                decodeLegacyIndexed ? DecodeIndexedColumns(sql, [.. row]) : row)));
         rows.AddRange(Rows(connection, "SELECT name, tbl_name FROM sqlite_master WHERE type = 'index' ORDER BY name")
             .Select(row => "index: " + string.Join(" | ", row)));
         return rows;
@@ -131,9 +133,9 @@ internal static partial class CompatTests
         Equal("1", SqliteScalar(path, "SELECT version FROM durable_schema"), "the capture's schema version");
         var tasksTable = SqliteScalar(path, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tasks'");
         Check(!tasksTable.Contains("'sleeping'", StringComparison.Ordinal), "a version 1 tasks table refuses sleeping tasks: " + tasksTable);
-        var before = SqliteContents(path);
+        var before = SqliteContents(path, decodeLegacyIndexed: true);
         await (await OpenBackend("sqlite", Path.GetDirectoryName(path)!)).CloseAsync(Context);
-        Equal("2", SqliteScalar(path, "SELECT version FROM durable_schema"), "the migrated schema version");
+        Equal("3", SqliteScalar(path, "SELECT version FROM durable_schema"), "the migrated schema version");
         var migratedTable = SqliteScalar(path, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tasks'");
         Check(migratedTable.Contains("'sleeping'", StringComparison.Ordinal), "the migrated tasks table admits sleeping tasks: " + migratedTable);
         Equal("0", SqliteScalar(path, "SELECT count(*) FROM sqlite_master WHERE name = 'tasks_v2'"), "no rebuilt table left");
@@ -285,7 +287,7 @@ internal static partial class CompatTests
         {
             case "sqlite":
                 var path = Path.Combine(directory!, "session.sqlite");
-                Equal("2", SqliteScalar(path, "SELECT version FROM durable_schema"), "schema version");
+                Equal("3", SqliteScalar(path, "SELECT version FROM durable_schema"), "schema version");
                 Equal("sleeping", SqliteScalar(path, $"SELECT status FROM tasks WHERE id = {sleeping.Id.Value}"), "status column");
                 break;
             case "mssql":

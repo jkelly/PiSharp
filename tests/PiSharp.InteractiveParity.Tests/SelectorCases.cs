@@ -605,7 +605,7 @@ internal static class SelectorCases
             Equal(1, cancelled, "expired");
             input.HandleInput("!");
             input.HandleInput("\r");
-            Equal("!pi", submitted, "submitted (setValue keeps the cursor at 0)");
+            Equal("pi!", submitted, "submitted (setValue moves the cursor to the end)");
             input.Dispose();
         }));
 

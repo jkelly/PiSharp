@@ -216,11 +216,13 @@ internal static class UtilityCases
         });
         yield return ("util.wsl.detection", Sync(() =>
         {
-            Check(Wsl.IsWSL(name => name == "WSL_DISTRO_NAME" ? "Ubuntu" : null, () => null), "WSL_DISTRO_NAME");
-            Check(Wsl.IsWSL(name => name == "WSLENV" ? "x" : null, () => null), "WSLENV");
-            Check(Wsl.IsWSL(_ => null, () => "Linux version 5.15.90.1-microsoft-standard-WSL2"), "/proc/version");
-            Check(!Wsl.IsWSL(_ => null, () => "Linux version 6.1.0-generic"), "plain Linux");
-            Check(!Wsl.IsWSL(_ => null, () => null), "unreadable /proc/version");
+            Check(Wsl.IsWSL(name => name == "WSL_DISTRO_NAME" ? "Ubuntu" : null, () => null, isLinux: true), "WSL_DISTRO_NAME");
+            Check(Wsl.IsWSL(name => name == "WSL_INTEROP" ? "/run/WSL/1_interop" : null, () => null, isLinux: true), "WSL_INTEROP");
+            Check(Wsl.IsWSL(name => name == "WSLENV" ? "x" : null, () => null, isLinux: true), "WSLENV");
+            Check(Wsl.IsWSL(_ => null, () => "Linux version 5.15.90.1-microsoft-standard-WSL2", isLinux: true), "/proc/version");
+            Check(!Wsl.IsWSL(_ => null, () => "Linux version 6.1.0-generic", isLinux: true), "plain Linux");
+            Check(!Wsl.IsWSL(_ => null, () => null, isLinux: true), "unreadable /proc/version");
+            Check(!Wsl.IsWSL(name => name == "WSL_DISTRO_NAME" ? "Ubuntu" : null, () => null, isLinux: false), "non-linux never WSL");
         }));
     }
 
@@ -1475,7 +1477,7 @@ internal static class UtilityCases
                     ui.Status, label + ": status");
                 var (title, body) = IssueQuery(url);
                 Equal("Bug report from PiSharp 1.1.0.2", title, label + ": title without a description");
-                Contains(body, "## Description\n\n_No description given._\n\n## Environment\n\n- PiSharp: 1.1.0.2\n- Pi baseline: 1.7.0\n- OS: unknown (unknown unknown)\n- Runtime: unknown\n- Model: none\n", label + ": body");
+                Contains(body, "## Description\n\n_No description given._\n\n## Environment\n\n- PiSharp: 1.1.0.2\n- Pi baseline: 1.8.0\n- OS: unknown (unknown unknown)\n- Runtime: unknown\n- Model: none\n", label + ": body");
                 Contains(body, "(report.json, diagnostics.json, session.jsonl) on the reporter's machine. Attach it to this issue: GitHub cannot attach files from a link. It contains the session transcript; review it before attaching.\n", label + ": transcript warning");
                 Check(!body.Contains("{\"type\":\"session\"}", StringComparison.Ordinal), label + ": transcript stays out of the link");
                 Equal(1, session.SerializeCalls, label + ": transcript in the zip");
@@ -1567,6 +1569,18 @@ internal static class UtilityCases
             Equal("https://proxy.example.com:8080/", BugReportRedaction.RedactUrl("https://user:pass@proxy.example.com:8080/"), "credentials");
             Equal("git:https://github.com/org/repo", BugReportRedaction.RedactUrl("git:https://pat@github.com/org/repo"), "git prefix");
             Equal("https://api.example/v1?api-key=%3Credacted%3E&model=x", BugReportRedaction.RedactUrl("https://api.example/v1?api-key=abc&model=x"), "query");
+        }));
+        yield return ("util.terminal-lost-crash-record", Sync(() =>
+        {
+            using var dir = new TempDir();
+            var logPath = CrashLog.CrashLogPath(dir.Path);
+            var recorded = CrashLog.RecordCrash(CrashRecord.TerminalLost, new IOException("Terminal write failed."), Path.Combine(dir.Path, "s.jsonl"), dir.Path, logPath);
+            Check(recorded is not null, "terminal_lost recorded");
+            Equal(CrashRecord.TerminalLost, recorded!.Kind, "crash kind");
+            var crash = CrashLog.TakeUnnotifiedCrash(logPath);
+            Check(crash is not null, "unnotified terminal_lost returned once");
+            Equal(CrashRecord.TerminalLost, crash!.Kind, "taken crash kind");
+            Equal(null, CrashLog.TakeUnnotifiedCrash(logPath), "second take is null");
         }));
     }
 }

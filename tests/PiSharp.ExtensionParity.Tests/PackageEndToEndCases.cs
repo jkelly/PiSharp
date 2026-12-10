@@ -131,7 +131,7 @@ internal static partial class Program
         (code, stdout, _) = await RunPackages(sandbox, processes, "update", "npm:fixture-pkg");
         Equal(0, code, "targeted update"); Equal("npm:fixture-pkg is already up to date\n", stdout, "already current");
 
-        var run = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi");
+        var run = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-6", "hi");
         Equal(0, run.Code, "session; " + run.Err);
         Check(sandbox.Requests[^1].Json.GetProperty("system")[0].GetProperty("text").GetString()!.Contains("Skill 1.1.0 from fixture-pkg", StringComparison.Ordinal), "installed package skill in the run");
 
@@ -140,7 +140,7 @@ internal static partial class Program
         (code, _, stderr) = await RunPackages(sandbox, processes, "install", "-l", "npm:fixture-pkg@1.0.0");
         Equal(0, code, "project install; " + stderr); Equal("1.0.0", Version(projectRoot, "fixture-pkg"), "project copy");
         Equal("""["npm:fixture-pkg@1.0.0"]""", Packages(Path.Combine(sandbox.Cwd, ".pi", "settings.json")), "project settings");
-        run = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi");
+        run = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-6", "hi");
         var system = sandbox.Requests[^1].Json.GetProperty("system")[0].GetProperty("text").GetString()!;
         Check(system.Contains("Skill 1.0.0 from fixture-pkg", StringComparison.Ordinal) && !system.Contains("Skill 1.1.0", StringComparison.Ordinal), "project package wins");
 
@@ -214,7 +214,7 @@ internal static partial class Program
         (code, stdout, _) = await RunPackages(sandbox, processes, "update", source);
         Equal(0, code, "targeted update"); Check(stdout.EndsWith($"{source} is already up to date\n", StringComparison.Ordinal), "targeted update output");
 
-        var run = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "hi");
+        var run = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-6", "hi");
         Equal(0, run.Code, "session; " + run.Err);
         Check(sandbox.Requests[^1].Json.GetProperty("system")[0].GetProperty("text").GetString()!.Contains("Skill from a git package", StringComparison.Ordinal), "git package skill in the run");
 

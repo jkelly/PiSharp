@@ -674,7 +674,7 @@ internal static partial class CompatTests
         using var right = ReadOnly(pisharp);
         foreach (var sql in Columns)
         {
-            var expected = Rows(left, sql).Select(row => row.Select(authored ?? (cell => cell)).ToArray()).ToList();
+            var expected = Rows(left, sql).Select(row => DecodeIndexedColumns(sql, [.. row.Select(authored ?? (cell => cell))])).ToList();
             if (live is not null) expected = live.Rows(sql, expected);
             if (deferred is not null) expected = deferred.Rows(sql, expected);
             var actual = Rows(right, sql);
@@ -682,5 +682,20 @@ internal static partial class CompatTests
                 Equal(index < expected.Count ? NormalizeText(string.Join(" | ", expected[index])) : "<end>",
                     index < actual.Count ? NormalizeText(string.Join(" | ", actual[index])) : "<end>", $"{sql} row {index + 1}");
         }
+    }
+
+    private static string[] DecodeIndexedColumns(string sql, string[] row)
+    {
+        if (sql.StartsWith("SELECT id, conversation_id, kind", StringComparison.Ordinal) ||
+            sql.StartsWith("SELECT id, conversation_id, request_id", StringComparison.Ordinal))
+        {
+            if (row[2].StartsWith('"')) row[2] = ((JsonStringValue)JsonValue.Parse(row[2])).Value;
+        }
+        else if (sql.StartsWith("SELECT id, kind, family", StringComparison.Ordinal))
+        {
+            if (row[1].StartsWith('"')) row[1] = ((JsonStringValue)JsonValue.Parse(row[1])).Value;
+            if (row[3].StartsWith('"')) row[3] = ((JsonStringValue)JsonValue.Parse(row[3])).Value;
+        }
+        return row;
     }
 }

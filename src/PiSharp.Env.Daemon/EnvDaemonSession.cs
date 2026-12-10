@@ -177,7 +177,7 @@ public sealed class EnvDaemonSession : IAsyncDisposable
             ["arch"] = RuntimeInformation.ProcessArchitecture switch { Architecture.X64 => "x86_64", Architecture.Arm64 => "aarch64", Architecture.X86 => "x86", _ => "arm" },
             ["home"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ["tmpdir"] = TemporaryDirectory(),
             ["cwd"] = Path.GetFullPath(options.WorkingDirectory), ["driveCwds"] = drives, ["separator"] = Path.DirectorySeparatorChar.ToString(),
-            ["pid"] = Environment.ProcessId, ["features"] = new JsonArray(new[] { "listFiles" }.Concat(options.Features).Distinct().Select(x => (JsonNode?)JsonValue.Create(x)).ToArray())
+            ["pid"] = Environment.ProcessId, ["features"] = new JsonArray(new[] { "listFiles", "fsyncdir" }.Concat(options.Features).Distinct().Select(x => (JsonNode?)JsonValue.Create(x)).ToArray())
         });
     }
     private static string TemporaryDirectory()

@@ -166,8 +166,11 @@ public sealed class NativeShellOperations : IShellOperations
     public async ValueTask<int?> ExecuteAsync(string command, string workingDirectory, ProcessRawOutputCallback onData,
         CancellationToken cancellationToken)
     {
-        var file = ShellSpawnPreflight.Check(_shell, command, workingDirectory, _environment);
-        var request = new ProcessRequest(file, _shell.CommandArguments(command), workingDirectory, _environment,
+        var environment = _shell.CommandTransport == ShellCommandTransport.Env
+            ? _environment.SetItem(ShellDiscovery.CommandEnvironmentVariable, command)
+            : _environment;
+        var file = ShellSpawnPreflight.Check(_shell, command, workingDirectory, environment);
+        var request = new ProcessRequest(file, _shell.CommandArguments(command), workingDirectory, environment,
             Path.Combine(_scratchDirectory, "pi-bash-discarded-" + Guid.NewGuid().ToString("N") + ".log"))
         { StandardInput = _shell.CommandTransport == ShellCommandTransport.Stdin ? Encoding.UTF8.GetBytes(command) : null };
         var result = await _runner.RunStreamingAsync(request, onData, cancellationToken).ConfigureAwait(false);

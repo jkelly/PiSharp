@@ -5,12 +5,14 @@ name: Desktop
 # feature/desktop. The host suite starts the host as a child process with --faux, a free port, a temporary data folder and a test autostart
 # key, so nothing reaches a provider or the runner's real HKCU Run entry; the app suite runs against an in-process fake host. The panels'
 # "ui." cases (WPF windows and the WebView2 terminal) run in their own step, which may fail without failing the job. The publish step builds
-# the self-contained zip (tools/desktop/publish-desktop.ps1), the smoke step starts it on a temporary data folder, and the zip is uploaded.
+# the self-contained zip and Inno Setup Windows installer (tools/desktop/publish-desktop.ps1), the smoke steps run both the published folder
+# and a silent install/run/uninstall cycle, and both assets are uploaded.
 # Linux and macOS jobs never build these projects; the net10.0-windows ones set EnableWindowsTargeting so the weekly audit's restore of
 # PiSharp.slnx on Linux still works.
 #
-# The tag release calls this workflow (workflow_call) with the release version. The zip is then stamped with that version and must exist,
-# and the release job attaches it to the GitHub release as PiSharp.Desktop-win-x64-<version>.zip.
+# The tag release calls this workflow (workflow_call) with the release version. Both the zip and installer are stamped with that version and
+# must exist, and the release job attaches both PiSharp.Desktop-win-x64-<version>.zip and PiSharp.Desktop-win-x64-<version>-setup.exe to the
+# GitHub release.
 on:
   push:
     branches: [main, feature/desktop]
@@ -31,7 +33,7 @@ on:
         type: string
         required: true
       version:
-        description: Version stamped on the zip (the release version)
+        description: Version stamped on the zip and Windows installer (the release version)
         type: string
         required: true
 
@@ -45,7 +47,7 @@ concurrency:
 
 jobs:
   test:
-    name: Desktop tests and zip (windows-latest)
+    name: Desktop tests, zip, and installer (windows-latest)
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -108,14 +110,27 @@ jobs:
           dotnet run --project tests/PiSharp.Desktop.Panels.Tests/PiSharp.Desktop.Panels.Tests.csproj -c Release --no-build \
             -- --only ui.
 
-      - name: Publish the PiSharp Desktop zip
+      - name: Ensure Inno Setup 6
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $iscc = @(
+            (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
+            (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe')
+          ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Publish the PiSharp Desktop zip and installer
         if: ${{ !cancelled() }}
         shell: pwsh
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          if ($env:VERSION) { ./tools/desktop/publish-desktop.ps1 -PackageSource https://api.nuget.org/v3/index.json -Version $env:VERSION }
-          else { ./tools/desktop/publish-desktop.ps1 -PackageSource https://api.nuget.org/v3/index.json }
+          if ($env:VERSION) { ./tools/desktop/publish-desktop.ps1 -PackageSource https://api.nuget.org/v3/index.json -Version $env:VERSION -RequireInstaller }
+          else { ./tools/desktop/publish-desktop.ps1 -PackageSource https://api.nuget.org/v3/index.json -RequireInstaller }
 
       - name: Smoke-run the published app and host
         if: ${{ !cancelled() }}
@@ -125,12 +140,22 @@ jobs:
           if (-not $folder) { throw 'No published folder under artifacts/desktop.' }
           ./tools/desktop/smoke-desktop.ps1 -Folder $folder.FullName -Seconds 15
 
+      - name: Smoke-test the Windows installer
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem artifacts/desktop -File -Filter 'PiSharp.Desktop-win-x64-*-setup.exe' | Select-Object -First 1
+          if (-not $installer) { throw 'No Windows installer found under artifacts/desktop.' }
+          ./tools/desktop/smoke-installer.ps1 -Installer $installer.FullName -Seconds 15
+
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: pisharp-desktop-win-x64
-          path: artifacts/desktop/*.zip
-          # A release run must produce the zip; branch CI only warns.
+          path: |
+            artifacts/desktop/*.zip
+            artifacts/desktop/*-setup.exe
+          # A release run must produce both the zip and Windows installer; branch CI only warns.
           if-no-files-found: ${{ inputs.version && 'error' || 'warn' }}
 
       - uses: actions/upload-artifact@v7

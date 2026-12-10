@@ -1,4 +1,4 @@
-// Pi fb0fe823539f6d04850f6e34748c01f01f212e1f (MIT): packages/tui/src/autocomplete.ts.
+// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/tui/src/autocomplete.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 import { spawn } from "child_process";
 import { readdirSync, statSync } from "fs";
@@ -167,7 +167,7 @@ async function walkDirectoryWithFd(baseDir, fdPath, query, maxResults, signal, m
         args.push("--full-path");
     }
     if (query) {
-        args.push(buildFdPathQuery(query));
+        args.push("--", buildFdPathQuery(query));
     }
     return await new Promise((resolve)=>{
         if (signal.aborted) {
@@ -212,7 +212,7 @@ async function walkDirectoryWithFd(baseDir, fdPath, query, maxResults, signal, m
             const lines = stdout.trim().split("\n").filter(Boolean);
             const results = [];
             for (const line of lines){
-                const displayLine = toDisplayPath(line);
+                const displayLine = toDisplayPath(line).replace(/^\.\//, "");
                 const hasTrailingSeparator = displayLine.endsWith("/");
                 const normalizedPath = hasTrailingSeparator ? displayLine.slice(0, -1) : displayLine;
                 if (normalizedPath === ".git" || normalizedPath.startsWith(".git/") || normalizedPath.includes("/.git/")) {

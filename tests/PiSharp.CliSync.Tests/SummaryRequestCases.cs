@@ -20,11 +20,11 @@ internal static partial class Program
     private static readonly SummaryRequestCase[] SummaryRequestCases =
     [
         // Budget thinking: the summary cap plus the medium budget (adjustMaxTokensForThinking), interleaved-thinking beta, no caching.
-        new("anthropic", "claude-sonnet-4-5", "ANTHROPIC_API_KEY", "https://api.anthropic.com/v1/messages?beta=true", 8000, "medium",
-            """{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":[{"type":"text","text":"PROMPT"}]}],"max_tokens":16192,"stream":true,"system":[{"type":"text","text":"SYS"}],"thinking":{"type":"enabled","budget_tokens":8192,"display":"summarized"}}""",
+        new("anthropic", "claude-opus-4-5", "ANTHROPIC_API_KEY", "https://api.anthropic.com/v1/messages?beta=true", 8000, "medium",
+            """{"model":"claude-opus-4-5","messages":[{"role":"user","content":[{"type":"text","text":"PROMPT"}]}],"max_tokens":16192,"stream":true,"system":[{"type":"text","text":"SYS"}],"thinking":{"type":"enabled","budget_tokens":8192,"display":"summarized"}}""",
             "interleaved-thinking-2025-05-14"),
-        new("anthropic", "claude-sonnet-4-5", "ANTHROPIC_API_KEY", "https://api.anthropic.com/v1/messages?beta=true", 4096, null,
-            """{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":[{"type":"text","text":"PROMPT"}]}],"max_tokens":4096,"stream":true,"system":[{"type":"text","text":"SYS"}],"thinking":{"type":"disabled"}}""",
+        new("anthropic", "claude-opus-4-5", "ANTHROPIC_API_KEY", "https://api.anthropic.com/v1/messages?beta=true", 4096, null,
+            """{"model":"claude-opus-4-5","messages":[{"role":"user","content":[{"type":"text","text":"PROMPT"}]}],"max_tokens":4096,"stream":true,"system":[{"type":"text","text":"SYS"}],"thinking":{"type":"disabled"}}""",
             null),
         // Adaptive thinking: effort from the session level, the cap unchanged.
         new("anthropic", "claude-opus-4-6", "ANTHROPIC_API_KEY", "https://api.anthropic.com/v1/messages?beta=true", 8000, "high",

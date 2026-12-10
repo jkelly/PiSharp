@@ -74,7 +74,7 @@ internal static partial class Program
         // (buildParams ignores thinkingEnabled for it), an unmanaged model keeps its disabled thinking, and an unmanaged model whose
         // thinkingLevelMap.off is null (claude-fable-5) sends no thinking field at all.
         const string managed = """{"type":"adaptive","display":"summarized","block_binding":{"prefix_mismatch_behavior":"drop_block"}}""";
-        foreach (var (model, thinking, effort) in new[] { (id, managed, "high"), ("claude-sonnet-4-5", """{"type":"disabled"}""", (string?)null),
+        foreach (var (model, thinking, effort) in new[] { (id, managed, "high"), ("claude-opus-4-5", """{"type":"disabled"}""", (string?)null),
             ("claude-fable-5", (string?)null, (string?)null) })
         {
             var endpoint = new LiveEndpoint(_ => ManagedStream(model));

@@ -1,4 +1,4 @@
-// Pi fb0fe823539f6d04850f6e34748c01f01f212e1f (MIT): packages/tui/src/components/markdown.ts.
+// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/tui/src/components/markdown.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 import { Marked, Tokenizer } from "../../vendor/marked.mjs";
 import markedCjkFriendly from "../../vendor/marked-cjk-friendly.mjs";
@@ -397,6 +397,9 @@ export class Markdown {
         this.defaultStylePrefix = sentinelIndex >= 0 ? styled.slice(0, sentinelIndex) : "";
         return this.defaultStylePrefix;
     }
+    applyBlockTextStyle(text, styleContext) {
+        return styleContext ? styleContext.applyText(text) : this.applyDefaultStyle(text);
+    }
     getStylePrefix(styleFn) {
         const sentinel = "\u0000";
         const styled = styleFn(sentinel);
@@ -458,7 +461,7 @@ export class Markdown {
                         rendered = latexToken.raw.trim();
                     }
                     for (const line of rendered.split("\n")){
-                        lines.push(this.applyDefaultStyle(line));
+                        lines.push(this.applyBlockTextStyle(line, styleContext));
                     }
                     if (nextTokenType && nextTokenType !== "space") {
                         lines.push("");
@@ -560,7 +563,7 @@ export class Markdown {
                 break;
             case "html":
                 if ("raw" in token && typeof token.raw === "string") {
-                    lines.push(this.applyDefaultStyle(stripHtmlComments(token.raw).trim()));
+                    lines.push(this.applyBlockTextStyle(stripHtmlComments(token.raw).trim(), styleContext));
                 }
                 break;
             case "space":
@@ -688,7 +691,7 @@ export class Markdown {
             const bullet = token.ordered ? this.options.preserveOrderedListMarkers ? this.getOrderedListMarker(item) ?? `${startNumber + i}. ` : `${startNumber + i}. ` : this.options.preserveOrderedListMarkers ? this.getUnorderedListMarker(item) ?? "- " : "- ";
             const taskMarker = item.task ? `[${item.checked ? "x" : " "}] ` : "";
             const marker = bullet + taskMarker;
-            const firstPrefix = indent + this.theme.listBullet(marker);
+            const firstPrefix = indent + this.theme.listBullet(marker) + (styleContext?.stylePrefix ?? "");
             const continuationPrefix = indent + " ".repeat(visibleWidth(marker));
             const itemWidth = Math.max(1, width - visibleWidth(firstPrefix));
             let renderedAnyLine = false;

@@ -14,6 +14,8 @@ public sealed record McpRequestOptions(double TimeoutMilliseconds, McpProgressCa
     public int MaximumResponseBytes { get; init; } = 16 * 1024 * 1024;
     /// <summary>Native captured identity, not an MCP wire parameter or remote permission grant.</summary>
     public McpInvocationIdentity? InvocationIdentity { get; init; }
+    public IReadOnlyDictionary<string, string>? Headers { get; init; }
+    public Func<JsonData, CancellationToken, ValueTask<string>>? OnExtensionResult { get; init; }
 }
 
 /// <summary>
@@ -24,12 +26,15 @@ public sealed record McpRequestOptions(double TimeoutMilliseconds, McpProgressCa
 /// </summary>
 public interface IMcpAdmittedRequestChannel
 {
+    bool SendsHeaders => false;
     ValueTask StartAsync(CancellationToken cancellationToken);
     ValueTask ConfigureRootsAsync(JsonData roots, CancellationToken cancellationToken) =>
         ValueTask.FromException(new NotSupportedException("This admitted channel has no roots/list handler."));
     ValueTask<JsonData> RequestAsync(string method, JsonData? parameters, McpRequestOptions options, CancellationToken cancellationToken);
     ValueTask NotifyAsync(string method, JsonData? parameters, CancellationToken cancellationToken);
     ValueTask SetProtocolVersionAsync(string protocolVersion, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+    ValueTask<McpSubscriptionHandle> ListenAsync(JsonData? parameters, McpRequestOptions options, CancellationToken cancellationToken) =>
+        ValueTask.FromException<McpSubscriptionHandle>(new NotSupportedException("This admitted channel has no subscriptions/listen support."));
     /// <summary>Closes only this lease; joins its physical originals. Repeated calls return the same Task.</summary>
     Task CloseAsync();
 }
@@ -56,6 +61,33 @@ public sealed record McpRuntimeLimits(int MaximumPages = 1000, int MaximumTools 
 public sealed record McpRuntimeOptions(long Generation, string ClientVersion, JsonData? Roots = null)
 {
     public McpRuntimeLimits Limits { get; init; } = new();
+    public string? Protocol { get; init; }
+    public string? LogLevel { get; init; }
+    public double? ConnectTimeoutMilliseconds { get; init; }
+    public Action<Exception>? OnError { get; init; }
+}
+
+public sealed class McpInitializeRejectedException(string message, Exception? rejection, Exception? discoverError)
+    : IOException(message)
+{
+    public Exception? Rejection { get; } = rejection;
+    public Exception? DiscoverError { get; } = discoverError;
+}
+
+public sealed record McpSubscriptionFilter(
+    bool ToolsListChanged = false,
+    bool PromptsListChanged = false,
+    bool ResourcesListChanged = false,
+    ImmutableArray<string>? ResourceSubscriptions = null);
+
+public sealed class McpSubscriptionHandle(
+    McpSubscriptionFilter notifications,
+    Task closed,
+    Action close)
+{
+    public McpSubscriptionFilter Notifications { get; } = notifications;
+    public Task Closed { get; } = closed;
+    public void Close() => close();
 }
 public sealed record McpRuntimeSnapshot(long Generation, long Revision, McpServerToolSnapshot Catalog,
     JsonData? InitializeResult, ImmutableArray<JsonData> OriginalTools);

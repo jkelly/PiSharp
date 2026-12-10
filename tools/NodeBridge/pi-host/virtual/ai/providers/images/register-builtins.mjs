@@ -1,6 +1,7 @@
-// Pi fb0fe823539f6d04850f6e34748c01f01f212e1f (MIT): packages/ai/src/providers/images/register-builtins.ts.
+// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/ai/src/providers/images/register-builtins.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 import { registerImagesApiProvider } from "../../images-api-registry.mjs";
+let openRouterChatImagesProviderModulePromise;
 let openRouterImagesProviderModulePromise;
 function createLazyLoadErrorImages(model, error) {
     return {
@@ -13,10 +14,22 @@ function createLazyLoadErrorImages(model, error) {
         timestamp: Date.now()
     };
 }
+function loadOpenRouterChatImagesProviderModule() {
+    openRouterChatImagesProviderModulePromise ||= import("../../../ai-host/api.mjs").then((module)=>module);
+    return openRouterChatImagesProviderModulePromise;
+}
 function loadOpenRouterImagesProviderModule() {
     openRouterImagesProviderModulePromise ||= import("../../../ai-host/api.mjs").then((module)=>module);
     return openRouterImagesProviderModulePromise;
 }
+export const generateChatImagesOpenRouter = async (model, context, options)=>{
+    try {
+        const module = await loadOpenRouterChatImagesProviderModule();
+        return await module.generateImages(model, context, options);
+    } catch (error) {
+        return createLazyLoadErrorImages(model, error);
+    }
+};
 export const generateImagesOpenRouter = async (model, context, options)=>{
     try {
         const module = await loadOpenRouterImagesProviderModule();
@@ -26,6 +39,10 @@ export const generateImagesOpenRouter = async (model, context, options)=>{
     }
 };
 export function registerBuiltInImagesApiProviders() {
+    registerImagesApiProvider({
+        api: "openrouter-chat-images",
+        generateImages: generateChatImagesOpenRouter
+    });
     registerImagesApiProvider({
         api: "openrouter-images",
         generateImages: generateImagesOpenRouter

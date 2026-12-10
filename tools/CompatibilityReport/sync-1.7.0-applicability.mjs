@@ -122,7 +122,7 @@ const rows = inventory.files.map((file,index) => {
   return {id: 'sync170.file.'+String(index+1).padStart(4,'0'),upstream,change:file.status,...disposition,
     ...(nativeLocation ? {nativeLocation} : {})};
 });
-const target = read('compatibility/target.lock.json').source;
+const target = read('compatibility/target.v1.7.0.lock.json').source;
 if (inventory.to.commit !== 'fb0fe823539f6d04850f6e34748c01f01f212e1f' ||
     inventory.from.commit !== 'faac585884ae2c013a6b1400f3e9e77f10b34bac') {
   throw new Error('The reviewed dispositions apply only to the 1.6.0 → 1.7.0 source range.');

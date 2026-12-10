@@ -1,7 +1,7 @@
-// Pi fb0fe823539f6d04850f6e34748c01f01f212e1f (MIT): packages/tui/src/components/input.ts.
+// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/tui/src/components/input.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 import { getKeybindings } from "../keybindings.mjs";
-import { decodeKittyPrintable } from "../keys.mjs";
+import { decodePrintableKey } from "../keys.mjs";
 import { KillRing } from "../kill-ring.mjs";
 import { CURSOR_MARKER, renderFakeCursor } from "../tui.mjs";
 import { UndoStack } from "../undo-stack.mjs";
@@ -32,8 +32,10 @@ export class Input {
         return this.value;
     }
     setValue(value) {
+        this.lastAction = null;
+        if (value !== this.value) this.pushUndo();
         this.value = value;
-        this.cursor = Math.min(this.cursor, value.length);
+        this.cursor = value.length;
     }
     handleInput(data) {
         if (data.includes("\x1b[200~")) {
@@ -143,9 +145,9 @@ export class Input {
             this.moveWordForwards();
             return;
         }
-        const kittyPrintable = decodeKittyPrintable(data);
-        if (kittyPrintable !== undefined) {
-            this.insertCharacter(kittyPrintable);
+        const printable = decodePrintableKey(data);
+        if (printable !== undefined) {
+            this.insertCharacter(printable);
             return;
         }
         const hasControlChars = [

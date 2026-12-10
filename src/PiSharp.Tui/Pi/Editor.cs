@@ -422,8 +422,8 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
         if (kb.Matches(data, "tui.editor.deleteToLineStart")) { DeleteToStartOfLine(); return; }
         if (kb.Matches(data, "tui.editor.deleteWordBackward")) { DeleteWordBackwards(); return; }
         if (kb.Matches(data, "tui.editor.deleteWordForward")) { DeleteWordForward(); return; }
-        if (kb.Matches(data, "tui.editor.deleteCharBackward") || Keys.Matches(data, "shift+backspace")) { HandleBackspace(); return; }
-        if (kb.Matches(data, "tui.editor.deleteCharForward") || Keys.Matches(data, "shift+delete")) { HandleForwardDelete(); return; }
+        if (kb.Matches(data, "tui.editor.deleteCharBackward")) { HandleBackspace(); return; }
+        if (kb.Matches(data, "tui.editor.deleteCharForward")) { HandleForwardDelete(); return; }
         if (kb.Matches(data, "tui.editor.yank")) { Yank(); return; }
         if (kb.Matches(data, "tui.editor.yankPop")) { YankPop(); return; }
         if (kb.Matches(data, "tui.editor.historyPrevious")) { CancelAutocomplete(); NavigateHistory(-1); return; }

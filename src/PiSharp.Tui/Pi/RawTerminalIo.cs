@@ -19,6 +19,15 @@ internal sealed class WindowsRawTerminalIo : IRawTerminalIo
     private volatile bool reading;
     private volatile Action? activity;
     private readonly object writeGate = new();
+    public event Action<Exception>? TerminalLost;
+
+    private static bool IsDeadWin32TerminalError(int error) => error is 6 or 109 or 232 or 995;
+
+    private void NotifyTerminalLost(string operation)
+    {
+        var error = Marshal.GetLastPInvokeError();
+        if (IsDeadWin32TerminalError(error)) TerminalLost?.Invoke(new IOException($"Terminal {operation} failed (Win32 error {error})."));
+    }
 
     [DllImport("kernel32.dll", SetLastError = true)] private static extern nint GetStdHandle(int handle);
     [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetConsoleMode(nint handle, out uint mode);
@@ -62,8 +71,9 @@ internal sealed class WindowsRawTerminalIo : IRawTerminalIo
         {
             if (WaitForSingleObject(input, wait) != 0) continue;
             if (!keepGoing()) break;
-            if (!GetNumberOfConsoleInputEvents(input, out var events) || events == 0) continue;
-            if (!ReadConsole(input, buffer, (uint)buffer.Length, out var read, 0)) break;
+            if (!GetNumberOfConsoleInputEvents(input, out var events)) { NotifyTerminalLost("poll"); break; }
+            if (events == 0) continue;
+            if (!ReadConsole(input, buffer, (uint)buffer.Length, out var read, 0)) { NotifyTerminalLost("read"); break; }
             if (read == 0) continue;
             activity?.Invoke();
             var text = new string(buffer, 0, (int)read);
@@ -109,7 +119,7 @@ internal sealed class WindowsRawTerminalIo : IRawTerminalIo
             while (offset < data.Length)
             {
                 var chunk = data.Length - offset <= 16384 ? (offset == 0 ? data : data[offset..]) : data.Substring(offset, 16384);
-                if (!WriteConsole(output, chunk, (uint)chunk.Length, out var written, 0) || written == 0) return;
+                if (!WriteConsole(output, chunk, (uint)chunk.Length, out var written, 0) || written == 0) { NotifyTerminalLost("write"); return; }
                 offset += (int)written;
             }
         }
@@ -142,6 +152,14 @@ internal sealed class PosixRawTerminalIo : IRawTerminalIo
     private volatile Action? activity;
     private PosixSignalRegistration? winch, cont;
     private readonly object writeGate = new();
+    public event Action<Exception>? TerminalLost;
+
+    private bool IsDeadPosixTerminalError(int error) => error is 5 or 25 or 32 || error == (isMacOS ? 57 : 107);
+
+    private void NotifyPosixTerminalLost(string operation, int error)
+    {
+        if (IsDeadPosixTerminalError(error)) TerminalLost?.Invoke(new IOException($"Terminal {operation} failed (errno {error})."));
+    }
 
     public PosixRawTerminalIo() : this(OperatingSystem.IsMacOS(), CGEventSourceFlagsState) { }
 
@@ -207,10 +225,10 @@ internal sealed class PosixRawTerminalIo : IRawTerminalIo
             {
                 var ready = Poll(100);
                 if (ready == -2) break;
-                if (ready <= 0) { if (ready < 0 && !Again(Marshal.GetLastPInvokeError())) break; continue; }
+                if (ready <= 0) { if (ready < 0) { var err = Marshal.GetLastPInvokeError(); if (!Again(err)) { NotifyPosixTerminalLost("poll", err); break; } } continue; }
                 if (!reading) break;
                 var count = read(0, bytes, bytes.Length);
-                if (count <= 0) { if (count < 0 && Again(Marshal.GetLastPInvokeError())) continue; break; }
+                if (count <= 0) { if (count < 0) { var err = Marshal.GetLastPInvokeError(); if (Again(err)) continue; NotifyPosixTerminalLost("read", err); } break; }
                 activity?.Invoke();
                 var charCount = decoder.GetChars(bytes, 0, (int)count, chars, 0, false);
                 if (charCount > 0) onText(new string(chars, 0, charCount));
@@ -256,7 +274,7 @@ internal sealed class PosixRawTerminalIo : IRawTerminalIo
             while (bytes.Length > 0)
             {
                 var written = write(1, bytes, bytes.Length);
-                if (written < 0) { if (Again(Marshal.GetLastPInvokeError())) continue; return; }
+                if (written < 0) { var err = Marshal.GetLastPInvokeError(); if (Again(err)) continue; NotifyPosixTerminalLost("write", err); return; }
                 if (written >= bytes.Length) return;
                 bytes = bytes[(int)written..];
             }

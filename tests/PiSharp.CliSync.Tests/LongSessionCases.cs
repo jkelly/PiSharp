@@ -28,7 +28,7 @@ internal static partial class Program
         lines.Append(JsonSerializer.Serialize(new { type = "session", version = 3, id = "long-session", timestamp = "2027-01-15T08:00:00.000Z", cwd = root })).Append('\n');
         string[] active = ["read"], enabled = ["read", "bash", "edit", "write"];
         Message("{\"role\":\"system\",\"content\":\"Long-session base prompt\",\"toolsAdded\":[" + Declaration("read") + "],\"timestamp\":" + time++ + "}");
-        const string Identity = "\"api\":\"anthropic-messages\",\"provider\":\"anthropic\",\"model\":\"claude-sonnet-4-5\"";
+        const string Identity = "\"api\":\"anthropic-messages\",\"provider\":\"anthropic\",\"model\":\"claude-opus-4-5\"";
         const string Usage = "\"usage\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":0,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0}}";
         for (var turn = 0; turn < Turns; turn++)
         {
@@ -54,7 +54,7 @@ internal static partial class Program
         await File.WriteAllTextAsync(path, lines.ToString(), new UTF8Encoding(false));
 
         var endpoint = new LiveEndpoint(seen => seen.Url == MessagesUrl ? AnthropicStream() : throw new InvalidOperationException("Unexpected URL " + seen.Url));
-        string[] args = ["session", "rpc", "--session", path, "--workspace", root, "--live", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "--session-mode", "open"];
+        string[] args = ["session", "rpc", "--session", path, "--workspace", root, "--live", "--provider", "anthropic", "--model", "claude-opus-4-5", "--session-mode", "open"];
         // Canonicalizing fixture metadata must not admit a genuinely different explicit workspace.
         var otherWorkspace = Path.Combine(root, "different-workspace"); Directory.CreateDirectory(otherWorkspace);
         var mismatchArgs = args.ToArray(); mismatchArgs[5] = otherWorkspace;

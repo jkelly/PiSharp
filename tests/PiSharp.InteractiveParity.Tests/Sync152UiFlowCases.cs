@@ -27,7 +27,7 @@ internal static class Sync152UiFlowCases
         target.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(target, args);
     private static T Field<T>(object target, string name) =>
         (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(target)!;
-    private static void Start(InteractiveHarness pi) => pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular");
+    private static void Start(InteractiveHarness pi) => pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular");
 
     private static async Task InvalidChangelog()
     {

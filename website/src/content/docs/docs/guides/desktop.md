@@ -8,7 +8,7 @@ sidebar:
 ---
 
 :::caution[Experimental]
-PiSharp Desktop is experimental ([decision 0019](https://github.com/jkelly/PiSharp/blob/main/docs/decisions/0019-pisharp-desktop.md)). It is not on NuGet: each GitHub release carries its zip as an extra asset, or you can build it from source. Its data format, its API and the app may change in any commit, without notice.
+PiSharp Desktop is experimental ([decision 0019](https://github.com/jkelly/PiSharp/blob/main/docs/decisions/0019-pisharp-desktop.md)). It is not on NuGet: GitHub releases carry its Windows installer (from 1.8.0) and portable zip as extra assets, or you can build it from source. Its data format, its API and the app may change in any commit, without notice.
 :::
 
 PiSharp Desktop is an experimental Windows agent workbench ([decision 0019](https://github.com/jkelly/PiSharp/blob/main/docs/decisions/0019-pisharp-desktop.md)). It has two parts:
@@ -27,9 +27,10 @@ The app is a client of the host. The contract between them is [desktop-host-api.
 
 ## Install
 
-[Download `PiSharp.Desktop-win-x64-{{PISHARP_VERSION}}.zip`](https://github.com/jkelly/PiSharp/releases/download/v{{PISHARP_VERSION}}/PiSharp.Desktop-win-x64-{{PISHARP_VERSION}}.zip) from the [PiSharp {{PISHARP_VERSION}} release](https://github.com/jkelly/PiSharp/releases/tag/v{{PISHARP_VERSION}}). Each release from 1.7.0.2 on carries the zip. You can also build it yourself (see [Publish](#publish)). Unzip it anywhere and run `PiSharp.Desktop.exe`. The zip is self-contained: it doesn't need a .NET runtime. Nothing is signed yet, so SmartScreen may warn the first time.
+- **Windows installer (recommended, from 1.8.0):** download `PiSharp.Desktop-win-x64-<version>-setup.exe` from the [latest GitHub release](https://github.com/jkelly/PiSharp/releases/latest) and run it. It installs per-user into `%LOCALAPPDATA%\Programs\PiSharp Desktop` by default (no administrator prompt required, with an optional all-users choice for `Program Files\PiSharp Desktop`), adds Start Menu and optional Desktop shortcuts, and registers an **Apps & Features** uninstaller that cleans up the `PiSharp Desktop Host` sign-in entry while preserving your data in `%LOCALAPPDATA%\PiSharpDesktop`.
+- **Portable zip:** [download `PiSharp.Desktop-win-x64-{{PISHARP_VERSION}}.zip`](https://github.com/jkelly/PiSharp/releases/download/v{{PISHARP_VERSION}}/PiSharp.Desktop-win-x64-{{PISHARP_VERSION}}.zip) from the [PiSharp {{PISHARP_VERSION}} release](https://github.com/jkelly/PiSharp/releases/tag/v{{PISHARP_VERSION}}) (each release from 1.7.0.2 on carries the zip), unzip it anywhere, and run `PiSharp.Desktop.exe`. To remove a portable copy, turn off **Settings › Host › Start at sign-in** (or delete the `PiSharp Desktop Host` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`), stop the host, and delete the folder.
 
-To remove it, turn off **Settings › Host › Start at sign-in** (or delete the `PiSharp Desktop Host` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`), stop the host, and delete the folder. Your data stays in the data folder until you delete it.
+Both distributions are self-contained and do not require a separate .NET runtime. Nothing is code-signed yet, so SmartScreen may warn the first time. You can also build both yourself (see [Publish](#publish)).
 
 ## Build and run from source
 
@@ -45,17 +46,19 @@ A source build of the app doesn't find the host beside it, so start the host you
 ## Publish
 
 ```powershell
-./tools/desktop/publish-desktop.ps1                      # artifacts/desktop/PiSharp.Desktop-win-x64-<version>.zip
-./tools/desktop/publish-desktop.ps1 -Version 1.7.0.7     # stamps a version
-./tools/desktop/publish-desktop.ps1 -NoZip               # the folder only
+./tools/desktop/publish-desktop.ps1                                        # zip + Inno Setup installer (when ISCC.exe is installed)
+./tools/desktop/publish-desktop.ps1 -Version 1.8.0 -RequireInstaller       # stamps a version and requires Inno Setup 6
+./tools/desktop/publish-desktop.ps1 -NoZip -NoInstaller                    # the folder only
+./tools/desktop/build-installer.ps1 -Folder artifacts/desktop/PiSharp.Desktop-win-x64-<version>
 ./tools/desktop/smoke-desktop.ps1 -Folder artifacts/desktop/PiSharp.Desktop-win-x64-<version>
+./tools/desktop/smoke-installer.ps1 -Installer artifacts/desktop/PiSharp.Desktop-win-x64-<version>-setup.exe
 ```
 
-The script publishes the app and the host self-contained for `win-x64` and merges them into one folder, `artifacts/desktop/PiSharp.Desktop-win-x64-<version>/`. The app starts the host from its own folder, so both must be there. The folder also has `README.txt`, `LICENSE`, `THIRD-PARTY-NOTICES.md` and `licenses/`. The script then zips the folder.
+The script publishes the app and the host self-contained for `win-x64` and merges them into one folder, `artifacts/desktop/PiSharp.Desktop-win-x64-<version>/`. The app starts the host from its own folder, so both must be there. The folder also has `README.txt`, `LICENSE`, `THIRD-PARTY-NOTICES.md` and `licenses/`. The script then zips the folder and, when [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`ISCC.exe`) is available (or when `-RequireInstaller` is passed), compiles `artifacts/desktop/PiSharp.Desktop-win-x64-<version>-setup.exe` using `tools/desktop/installer.iss`.
 
 A runtime-specific restore rewrites every `packages.lock.json` in the build. The script puts them back afterwards, so a local publish leaves the tree clean.
 
-`smoke-desktop.ps1` starts the published host on a temporary data folder (`--faux --port 0 --no-autostart`). It checks `/healthz` and `/v1/desk/status`, then starts the app on the same folder and checks that both stay up. It stops both and deletes the folder afterwards. CI runs both scripts ([`desktop.yml`](https://github.com/jkelly/PiSharp/blob/main/.github/workflows/desktop.yml)) and uploads the zip as the `pisharp-desktop-win-x64` artifact. A tag release runs the same workflow with the release version and attaches the zip to the GitHub release.
+`smoke-desktop.ps1` starts the published host on a temporary data folder (`--faux --port 0 --no-autostart`). It checks `/healthz` and `/v1/desk/status`, then starts the app on the same folder and checks that both stay up. `smoke-installer.ps1` runs a silent per-user install of `PiSharp.Desktop-win-x64-<version>-setup.exe` into a temporary directory, verifies the installed files and Apps & Features registry entry, runs `smoke-desktop.ps1` against the installed copy, and verifies a clean silent uninstall. CI runs these scripts ([`desktop.yml`](https://github.com/jkelly/PiSharp/blob/main/.github/workflows/desktop.yml)) and uploads both the zip and the installer as the `pisharp-desktop-win-x64` artifact. A tag release runs the same workflow with the release version and attaches both assets to the GitHub release.
 
 ## The host
 

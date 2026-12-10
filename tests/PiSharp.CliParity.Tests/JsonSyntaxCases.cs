@@ -43,7 +43,7 @@ internal static partial class Program
             using var output = new MemoryStream();
             using var stdout = new StringWriter(); using var stderr = new StringWriter();
             var host = sandbox.Host(stdout, stderr, null, rpcInput: input, rpcOutput: output) with { StdoutIsTty = false };
-            Equal(0, await PiCommand.RunAsync(["--mode", "rpc", "--offline", "--provider", "anthropic", "--model", "claude-sonnet-4-5"], host, CancellationToken.None),
+            Equal(0, await PiCommand.RunAsync(["--mode", "rpc", "--offline", "--provider", "anthropic", "--model", "claude-haiku-4-5"], host, CancellationToken.None),
                 "rpc exit; " + stderr);
             var errors = Encoding.UTF8.GetString(output.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries)
                 .Select(line => JsonDocument.Parse(line).RootElement).Where(frame => frame.TryGetProperty("command", out var command) && command.GetString() == "parse")

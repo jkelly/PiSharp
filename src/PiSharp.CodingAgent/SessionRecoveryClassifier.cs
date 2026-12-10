@@ -25,7 +25,8 @@ public static class SessionRecoveryClassifier
         @"range of input length should be", @"context[_ ]length[_ ]exceeded", @"too many tokens", @"token limit exceeded",
         // Any HTTP 413: formatProviderError's "<provider> API error (413):" prefix or a raw SDK error starting with 413, not a status in
         // the body. JavaScript's non-Unicode \w is ASCII, lower-cased here with the text.
-        @"^(?:[0-9a-z_ -]+ api error \(413\):|413(?:\s|:|$))"
+        @"^(?:[0-9a-z_ -]+ api error \(413\):|413(?:\s|:|$))",
+        @"decoded body exceeds \d+ bytes"
     }.Select(Compile).ToArray();
     private static readonly Regex Bodyless = Compile(@"^4(?:00|13)\s*(?:status code)?\s*\(no body\)");
     private static readonly Regex[] NonOverflow = new[] { @"^(throttling error|service unavailable):", @"rate limit", @"too many requests" }.Select(Compile).ToArray();

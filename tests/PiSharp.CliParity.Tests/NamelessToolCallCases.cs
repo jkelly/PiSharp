@@ -26,7 +26,7 @@ internal static partial class Program
         {
             using var sandbox = new Sandbox("id-less-bash");
             sandbox.Respond = (_, index) => index == 0 ? AnthropicToolCall("bash", new { command = "echo idless-bash-ran" }, id: "") : AnthropicText("done");
-            var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "run");
+            var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "run");
             Equal(0, code, "exit; " + stderr);
             var result = File.ReadLines(sandbox.SessionFiles().Single()).Select(line => JsonNode.Parse(line)!.AsObject())
                 .Select(entry => entry["message"]).Single(message => message?["role"]?.GetValue<string>() == "toolResult")!.AsObject();
@@ -42,7 +42,7 @@ internal static partial class Program
         sandbox.UseFullAnthropicTranscript();
         foreach (var path in paths) sandbox.Write("project/" + path, "contents of " + path + "\n");
         sandbox.Respond = (_, index) => index == 0 ? AnthropicToolCalls([.. paths.Select(path => ("", "read"))], paths) : AnthropicText("done");
-        var (code, stdout, stderr) = await sandbox.Run(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tools", "read", "go"]);
+        var (code, stdout, stderr) = await sandbox.Run(["-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "--tools", "read", "go"]);
         Equal(0, code, "exit; " + stderr);
         Equal("done\n", stdout, "final text");
         Equal(2, sandbox.Requests.Count, "requests");
@@ -79,7 +79,7 @@ internal static partial class Program
 
     private static HttpResponseMessage AnthropicToolCalls((string Id, string Name)[] calls, string[]? paths = null)
     {
-        var body = Frame("message_start", new { type = "message_start", message = new { id = "msg_t", role = "assistant", model = "claude-sonnet-4-5", content = Array.Empty<object>(), usage = new { input_tokens = 3, output_tokens = 0 } } });
+        var body = Frame("message_start", new { type = "message_start", message = new { id = "msg_t", role = "assistant", model = "claude-haiku-4-5", content = Array.Empty<object>(), usage = new { input_tokens = 3, output_tokens = 0 } } });
         for (var index = 0; index < calls.Length; index++)
             body += Frame("content_block_start", new { type = "content_block_start", index, content_block = new { type = "tool_use", id = calls[index].Id, name = calls[index].Name, input = new { } } })
                 + Frame("content_block_delta", new { type = "content_block_delta", index, delta = new { type = "input_json_delta", partial_json = JsonSerializer.Serialize(new { path = paths?[index] ?? "a.txt" }) } })
@@ -94,7 +94,7 @@ internal static partial class Program
         sandbox.UseFullAnthropicTranscript();
         sandbox.Write("project/a.txt", "secret contents");
         sandbox.Respond = (_, index) => index == 0 ? AnthropicToolCalls(calls) : AnthropicText("done");
-        var (code, stdout, stderr) = await sandbox.Run(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tools", "read", "go"]);
+        var (code, stdout, stderr) = await sandbox.Run(["-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "--tools", "read", "go"]);
         Equal(0, code, "exit; " + stderr);
         Equal("done\n", stdout, "final text");
         Equal(2, sandbox.Requests.Count, "requests");

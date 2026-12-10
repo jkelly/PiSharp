@@ -1,4 +1,4 @@
-// Pi faac585884ae2c013a6b1400f3e9e77f10b34bac (MIT): packages/codemode/src/runtime/prelude-source.ts (PRELUDE_SOURCE, evaluated; the lines below this one are unchanged).
+// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/codemode/src/runtime/prelude-source.ts (PRELUDE_SOURCE, evaluated; the lines below this one are unchanged).
 (function (bridge, toolsJson, globalsJson, storeJson) {
 	"use strict";
 
@@ -440,7 +440,7 @@
 		run(fn) {
 			let promise;
 			try {
-				promise = fn(toolsProxy, console);
+				promise = fn();
 			} catch (error) {
 				done(false, describeError(error));
 				return;

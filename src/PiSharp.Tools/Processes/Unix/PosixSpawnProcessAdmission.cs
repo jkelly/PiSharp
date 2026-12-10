@@ -344,8 +344,11 @@ public sealed class PosixShellOperations(ShellConfiguration shell, ImmutableDict
         ArgumentNullException.ThrowIfNull(onData);
         // As on Windows: the missing working directory, Node's spawn validation (a NUL byte is ERR_INVALID_ARG_VALUE, never a command
         // cut short by posix_spawn's C strings), E2BIG and ENOENT, before anything is spawned.
-        ShellSpawnPreflight.Check(shell, command, workingDirectory, environment);
-        var request = new ProcessRequest(shell.Shell, shell.CommandArguments(command), workingDirectory, environment,
+        var effectiveEnvironment = shell.CommandTransport == ShellCommandTransport.Env
+            ? environment.SetItem(ShellDiscovery.CommandEnvironmentVariable, command)
+            : environment;
+        ShellSpawnPreflight.Check(shell, command, workingDirectory, effectiveEnvironment);
+        var request = new ProcessRequest(shell.Shell, shell.CommandArguments(command), workingDirectory, effectiveEnvironment,
             Path.Combine(scratchDirectory, "pi-bash-discarded-" + Guid.NewGuid().ToString("N") + ".log"))
         { StandardInput = shell.CommandTransport == ShellCommandTransport.Stdin ? Encoding.UTF8.GetBytes(command) : null };
         await using var lease = await admission.LaunchAsync(request, cancellationToken).ConfigureAwait(false);

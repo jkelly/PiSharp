@@ -1,4 +1,4 @@
-// Pi fb0fe823539f6d04850f6e34748c01f01f212e1f (MIT): packages/ai/src/utils/retry.ts.
+// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/ai/src/utils/retry.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 function buildProviderErrorPattern(patterns) {
     return new RegExp(patterns.join("|"), "i");
@@ -25,6 +25,7 @@ const RETRYABLE_PROVIDER_ERROR_PATTERN = buildProviderErrorPattern([
     "admission ceiling",
     "rate.?limit",
     "too many requests",
+    "^throttling error:",
     "rate increased too quickly",
     "(?<![a-z0-9])(?:429|500|502|503|504|520|524|525)(?![a-z0-9])",
     "service.?(?:is.?)?(?:temporarily.?)?unavailable",
@@ -39,6 +40,7 @@ const RETRYABLE_PROVIDER_ERROR_PATTERN = buildProviderErrorPattern([
     "upstream_stream_read_error",
     "stream was interrupted",
     "http/?2 stream failed",
+    "upstream.?sse.?stream.?failed",
     "network.?error",
     "connection.?error",
     "connection.?refused",
@@ -68,6 +70,7 @@ const RETRYABLE_PROVIDER_ERROR_PATTERN = buildProviderErrorPattern([
     "http2 request did not get a response",
     "provider finish_reason: error",
     "provider stopped with: error",
+    "provider stopped with: malformed_response",
     "returned an empty response",
     "stopped before completing the response",
     "stream disconnected before completion",

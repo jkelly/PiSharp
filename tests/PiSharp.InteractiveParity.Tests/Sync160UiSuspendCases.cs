@@ -8,7 +8,7 @@ using static Expect;
 /// <summary>Sync 1.6.0: SIGTSTP from outside takes the Ctrl+Z path.</summary>
 internal static class Sync160UiSuspendCases
 {
-    private static readonly string[] Regular = ["--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular"];
+    private static readonly string[] Regular = ["--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular"];
 
     private static int Count(string text, string needle)
     {

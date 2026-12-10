@@ -325,7 +325,7 @@ public sealed partial class OpenAICodexResponsesTransport
     {
         static string WithoutInput(JsonObject value)
         {
-            var copy = (JsonObject)value.DeepClone(); copy.Remove("input"); copy.Remove("previous_response_id");
+            var copy = (JsonObject)value.DeepClone(); copy.Remove("input"); copy.Remove("previous_response_id"); copy.Remove("max_output_tokens");
             return JsonUtf16.ToJsonString(copy, BodyJson.Encoder);
         }
         if (WithoutInput(body) != WithoutInput(continuation.LastRequestBody)) return null;

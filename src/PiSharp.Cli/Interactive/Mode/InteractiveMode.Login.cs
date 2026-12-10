@@ -250,19 +250,12 @@ internal sealed partial class InteractiveMode
         UpdateAvailableProviderCount();
         footer.Invalidate();
         UpdateEditorBorderColor();
-        ShowStatus($"{actionLabel}. Credentials saved to {context.Login?.AuthPath}");
-        // completeProviderAuthentication for llama.cpp: a session without a model gets llamaCppPostLoginGuidance; the provider's
-        // catalog is then refreshed in the background (15 s), warning when that fails.
+        // completeProviderAuthentication for llama.cpp: wait for the background catalog refresh (15 s) before checking available models.
         if (providerId == PiSharp.Cli.Llama.LlamaCatalog.ProviderId && context.Llama is { } llama)
         {
-            if (state.Model is { } model && SessionEntries.Str(model["provider"]) == "unknown" && SessionEntries.Str(model["id"]) == "unknown" && SessionEntries.Str(model["api"]) == "unknown")
-            {
-                var loadedModelCount = state.AvailableModels.Count(available => SessionEntries.Str(available["provider"]) == providerId);
-                ShowError(loadedModelCount == 0
-                    ? $"{actionLabel}. No llama.cpp models are loaded. Use /llama to load a model, then /model to select it."
-                    : $"{actionLabel}. Use /model to select a loaded llama.cpp model, or /llama to manage models.");
-            }
-            else _ = MaybeWarnAboutAnthropicSubscriptionAuthAsync();
+            var isUnknownModel = state.Model is { } model && SessionEntries.Str(model["provider"]) == "unknown" &&
+                SessionEntries.Str(model["id"]) == "unknown" && SessionEntries.Str(model["api"]) == "unknown";
+            if (!isUnknownModel) ShowStatus($"{actionLabel}. Credentials saved to {context.Login?.AuthPath}");
             Run(async () =>
             {
                 using var timeout = new CancellationTokenSource(PiSharp.Cli.Llama.LlamaClient.RequestTimeout);
@@ -271,9 +264,25 @@ internal sealed partial class InteractiveMode
                 catch (Exception) { ShowWarning($"{actionLabel}, but its model catalog could not be refreshed; using cached models."); }
                 await RefreshAvailableModelsAsync();
                 UpdateAvailableProviderCount();
+                if (isUnknownModel)
+                {
+                    var availableModelCount = state.AvailableModels.Count(available => SessionEntries.Str(available["provider"]) == providerId);
+                    if (availableModelCount == 0)
+                    {
+                        ShowStatus($"{actionLabel}. Credentials saved to {context.Login?.AuthPath}");
+                        ShowError($"{actionLabel}. No llama.cpp models are available. Use /llama to download or load a model, then /model to select it.");
+                    }
+                    else
+                    {
+                        ShowStatus($"{actionLabel}. Use /model to select a llama.cpp model. Credentials saved to {context.Login?.AuthPath}");
+                        _ = MaybeWarnAboutAnthropicSubscriptionAuthAsync();
+                    }
+                }
+                else _ = MaybeWarnAboutAnthropicSubscriptionAuthAsync();
             });
             return;
         }
+        ShowStatus($"{actionLabel}. Credentials saved to {context.Login?.AuthPath}");
         _ = MaybeWarnAboutAnthropicSubscriptionAuthAsync();
     }
 

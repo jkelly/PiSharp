@@ -10,8 +10,7 @@ using PiSharp.Contracts.ModelOperations;
 // getAvailableOfType and auth merging), over the released catalog shards the CLI embeds.
 internal static partial class Program
 {
-    private static FrozenModelCatalog Shard(string provider) => FrozenModelCatalog.ReadProviderJson(provider,
-        File.ReadAllBytes(Path.Combine(RepositoryRoot(), "src", "PiSharp.Cli", "Models", provider + ".json")));
+    private static FrozenModelCatalog Shard(string provider) => CurrentModelCatalog.Get(provider)!;
 
     private static ModelOperationsRegistry BuiltinRegistry(IReadOnlyDictionary<string, string> env) =>
         ModelOperationsRegistry.CreateBuiltin([Shard("openai"), Shard("openrouter")], ModelOperationsAuth.Standard(name => env.GetValueOrDefault(name)));
@@ -83,7 +82,7 @@ internal static partial class Program
                 Equal(null, registry.GetModelOfType(ModelType.Chat, "openrouter", model.Id), $"not chat {model.Id}");
             }
             var images = registry.GetModelsOfType(ModelType.Image, "openrouter");
-            Check(images.Length > 0 && images.All(model => model.Api == "openrouter-images"), "openrouter images");
+            Check(images.Length > 0 && images.All(model => model.Api is "openrouter-chat-images" or "openrouter-images"), "openrouter images");
             var jev = (ClassifierModel)openRouterClassifiers.First(model => !((ClassifierModel)model).AcceptsImages);
             var systemOne = FakeHttp.Always(() => FakeHttp.Json("""{"answers":{"approved":{"type":"noul","noul":0.6}}}"""));
             var routed = await registry.ClassifyAsync(jev, ApprovalContext, new ClassifierOptions { Http = systemOne.Client });

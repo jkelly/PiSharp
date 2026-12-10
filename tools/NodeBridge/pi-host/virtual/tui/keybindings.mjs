@@ -1,4 +1,4 @@
-// Pi fb0fe823539f6d04850f6e34748c01f01f212e1f (MIT): packages/tui/src/keybindings.ts.
+// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/tui/src/keybindings.ts.
 // Ported to plain ESM for the PiSharp Node extension bridge (TypeScript types stripped mechanically; behaviour unchanged).
 import { matchesKey } from "./keys.mjs";
 export const TUI_KEYBINDINGS = {
@@ -85,12 +85,16 @@ export const TUI_KEYBINDINGS = {
         description: "Page down"
     },
     "tui.editor.deleteCharBackward": {
-        defaultKeys: "backspace",
+        defaultKeys: [
+            "backspace",
+            "shift+backspace"
+        ],
         description: "Delete character backward"
     },
     "tui.editor.deleteCharForward": {
         defaultKeys: [
             "delete",
+            "shift+delete",
             "ctrl+d"
         ],
         description: "Delete character forward"

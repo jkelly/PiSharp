@@ -40,7 +40,9 @@ internal static class PiAiRetry
         // error" (Pi v1.2.0, #10842).
         "provider.?returned.?(?:an.?)?error", "\"type\"\\s*:\\s*\"api_error\"", "exceeded request buffer limit while retrying upstream",
         // Gateway failures relaying the upstream response stream, as `response.failed` events or error codes (#10920).
-        "unable to forward upstream", "upstream.?request.?failed", "upstream_stream_read_error", "stream was interrupted", "http/?2 stream failed",
+        "unable to forward upstream", "upstream.?request.?failed", "upstream.?sse.?stream.?failed", "upstream_stream_read_error", "stream was interrupted", "http/?2 stream failed",
+        // Amazon Bedrock throttling prefixed errors
+        "^throttling error:",
         // Network, proxy, and fetch transport failures; node-fetch system errors such as a Google ADC token refresh (#10996).
         "network.?error", "connection.?error", "connection.?refused", "connection.?lost",
         // A gateway's mid-stream drop relayed as an Anthropic-style `api_error` event reading "Connection closed." (#12064).
@@ -57,7 +59,7 @@ internal static class PiAiRetry
         "websocket.?connection.?limit.?reached",
         // Premature stream endings from SDKs and transports, including Codex CLI proxies' mid-stream disconnect (#11057).
         "ended without", "stream ended before message_stop", "stream ended before a terminal response event",
-        "http2 request did not get a response", "provider finish_reason: error", "provider stopped with: error",
+        "http2 request did not get a response", "provider finish_reason: error", "provider stopped with: error", "provider stopped with: malformed_response",
         "returned an empty response", "stopped before completing the response", "ended the response before it was complete",
         "connection to the provider was reset", "reported a failure while generating the response", "stream disconnected before completion", "cut short after the reply had begun", "pending stream has been canceled",
         // Provider-requested retry delay cap failures.

@@ -65,6 +65,7 @@ public sealed class StoreStorage : IStorage
                 declared.Declare(StoreTables.Submissions));
             foreach (var @namespace in StoreDocuments.ScopeNamespaces) chord.Claims.Documents(owner, @namespace, claimant);
             await declared.PrepareAsync(at).ConfigureAwait(false);
+            await StoreMigrations.ApplyAsync(chord, owner, at).ConfigureAwait(false);
             var highest = await chord.ReadAsync(executor => executor.GetAsync($"SELECT max(\"id\") AS id FROM \"{tables.RecordIds.Table}\""), at)
                 .ConfigureAwait(false);
             if (highest?["id"] is { } id) chord.Ids.Raise(StoreValues.Integer(id));
@@ -191,7 +192,7 @@ public sealed class StoreStorage : IStorage
             var start = StorageScan.Start(query.Order, cursor, ScanOrder.Ascending);
             var conditions = new List<Condition> { ScanFrom(start) };
             if (query.ConversationId is { } conversationId) conditions.Add(new("conversation_id", Comparison.Eq, conversationId.Value));
-            if (query.Kind is { } kind) conditions.Add(new("kind", Comparison.Eq, StoreTables.EncodeIndexed(kind)));
+            if (query.Kind is { } kind) conditions.Add(new("kind", Comparison.Eq, kind));
             if (query.Status is { } status) conditions.Add(new("status", Comparison.Eq, Internal.WireName.Of(status)));
             if (query.AbortRequested is { } abortRequested) conditions.Add(new("abort_requested", Comparison.Eq, abortRequested ? 1L : 0L));
             if (query.Background is { } background) conditions.Add(new("background", Comparison.Eq, background ? 1L : 0L));
@@ -228,7 +229,7 @@ public sealed class StoreStorage : IStorage
         ArgumentNullException.ThrowIfNull(requestId);
         var at = StoreContexts.ToChord(context);
         var submissions = queries.Submissions;
-        Condition[] conditions = [new("conversation_id", Comparison.Eq, conversationId.Value), new("request_id", Comparison.Eq, StoreTables.EncodeIndexed(requestId))];
+        Condition[] conditions = [new("conversation_id", Comparison.Eq, conversationId.Value), new("request_id", Comparison.Eq, requestId)];
         return Read(async executor =>
         {
             var row = await submissions.First(executor, conditions, ScanOrder.Ascending).ConfigureAwait(false);
@@ -261,8 +262,7 @@ public sealed class StoreStorage : IStorage
         {
             ArgumentNullException.ThrowIfNull(query);
             var after = StorageRules.CursorId(cursor) ?? -1;
-            var scope = new PiSharp.Chord.Store.DocumentScope(owner, StoreDocuments.NamespaceOf(query.Scope),
-                query.Kind is null ? null : StoreTables.EncodeIndexed(query.Kind));
+            var scope = new PiSharp.Chord.Store.DocumentScope(owner, StoreDocuments.NamespaceOf(query.Scope), query.Kind);
             var found = await store.ReadAsync(executor => DocumentEngine.ListDocumentEntriesAsync(executor, scope, StoreDocuments.PointOf(query.At), after,
                 (long)limit + 1), StoreContexts.ToChord(context)).ConfigureAwait(false);
             return StorageRules.MakePage([.. found.Select(StoreDocuments.RecordOfEntry)], limit, ScanOrder.Ascending, record => record.Id.Value);

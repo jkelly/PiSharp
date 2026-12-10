@@ -88,7 +88,7 @@ internal static partial class Program
             sandbox.Write(Path.Combine(sandbox.Cwd, ".pi", "SYSTEM.md"), "PROJECT SYSTEM PROMPT");
             var outside = sandbox.Write("outside.txt", "outside secret");
             sandbox.Respond = (_, index) => index == 0 ? AnthropicToolCall("read", new { path = outside }) : AnthropicText("done");
-            var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "read it");
+            var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "read it");
             Equal(0, code, "exit; " + stderr);
             Equal("done\n", stdout, "answer");
             var system = sandbox.Requests[0].Json.GetProperty("system")[0].GetProperty("text").GetString()!;
@@ -97,7 +97,7 @@ internal static partial class Program
             Check(ToolResultText(sandbox.Requests[1]).Contains("outside secret", StringComparison.Ordinal), "untrusted project keeps the pi policy");
             // --approve trusts the project for the run: the project prompt applies and the pi policy reads the file.
             sandbox.Requests.Clear();
-            (code, _, stderr) = await sandbox.Run("-p", "--approve", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "read it");
+            (code, _, stderr) = await sandbox.Run("-p", "--approve", "--provider", "anthropic", "--model", "claude-haiku-4-5", "read it");
             Equal(0, code, "approved exit; " + stderr);
             Equal("PROJECT SYSTEM PROMPT", sandbox.Requests[0].Json.GetProperty("system")[0].GetProperty("text").GetString()!.Split("\n\n")[0], "project SYSTEM.md replaces the preamble");
             Check(ToolResultText(sandbox.Requests[1]).Contains("outside secret", StringComparison.Ordinal), "pi policy reads outside the workspace");
@@ -116,7 +116,7 @@ internal static partial class Program
                 ("write", () => new { path = Path.Combine(sandbox.AgentDir, "sessions", "planted.jsonl"), content = "{}" })
             };
             sandbox.Respond = (_, index) => index >= calls.Count ? AnthropicText("finished") : AnthropicToolCall(calls[index].Name, calls[index].Input(), "toolu_0" + index);
-            var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "work");
+            var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "work");
             Equal(0, code, "exit; " + stderr + "; requests " + sandbox.Requests.Count + "; last " + (sandbox.Requests.Count > 0 ? ToolResultText(sandbox.Requests[^1]) : ""));
             Check(sessionFile is not (null or "missing"), "the session file exists while the run continues");
             Check(ToolResultText(sandbox.Requests[1]).Contains("outside text", StringComparison.Ordinal), "read outside the workspace: " + ToolResultText(sandbox.Requests[1]));
@@ -129,7 +129,7 @@ internal static partial class Program
             using var sandbox = new Sandbox("explicit-policy");
             var inside = sandbox.Write(Path.Combine(sandbox.Cwd, "inside.txt"), "inside text");
             sandbox.Respond = (_, index) => index == 0 ? AnthropicToolCall("read", new { path = inside }) : AnthropicText("done");
-            var (code, _, stderr) = await sandbox.Run("-p", "--tool-policy", "explicit", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "read");
+            var (code, _, stderr) = await sandbox.Run("-p", "--tool-policy", "explicit", "--provider", "anthropic", "--model", "claude-haiku-4-5", "read");
             Equal(0, code, "exit; " + stderr);
             Check(!ToolResultText(sandbox.Requests[1]).Contains("inside text", StringComparison.Ordinal), "explicit policy denies even workspace reads without a grant");
             var tools = sandbox.Requests[0].Json.GetProperty("tools").EnumerateArray().Select(tool => tool.GetProperty("name").GetString()!).ToArray();
@@ -143,7 +143,7 @@ internal static partial class Program
             try
             {
                 sandbox.Respond = (_, index) => index == 0 ? AnthropicToolCall("bash", new { command = "echo $CLIPARITY_MARKER; echo $PI_CODING_AGENT; pwd" }) : AnthropicText("done");
-                var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "run");
+                var (code, _, stderr) = await sandbox.Run("-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "run");
                 Equal(0, code, "exit; " + stderr);
                 var result = ToolResultText(sandbox.Requests[1]);
                 Check(result.Contains("marker-value", StringComparison.Ordinal), "full environment: " + result);
@@ -162,7 +162,7 @@ internal static partial class Program
             sandbox.Requests.Clear();
             sandbox.Respond = (_, index) => index == 0 ? AnthropicToolCall("read", new { path = outside }) : AnthropicText("done");
             string[] args = ["session", "rpc", "--session", Path.Combine(sandbox.Cwd, "verb.jsonl"), "--workspace", sandbox.Cwd, "--live", "--provider", "anthropic",
-                "--model", "claude-sonnet-4-5", "--session-mode", "new-memory", .. policy is null ? Array.Empty<string>() : ["--tool-policy", policy]];
+                "--model", "claude-haiku-4-5", "--session-mode", "new-memory", .. policy is null ? Array.Empty<string>() : ["--tool-policy", policy]];
             var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var connection = new PiSharp.Cli.Interactive.BoundedRpcConnection((record, _) =>
             {

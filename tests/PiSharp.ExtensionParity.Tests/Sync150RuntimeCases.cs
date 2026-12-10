@@ -17,19 +17,19 @@ internal static partial class Program
 
     private static void RuntimeManifestPins()
     {
-        Equal("1.7.0", PiNodeRuntime.PiVersion, "runtime Pi version");
+        Equal("1.8.0", PiNodeRuntime.PiVersion, "runtime Pi version");
         Equal("8.12.4", PiNodeRuntime.UndiciVersion, "undici version");
         var manifest = PiNodeRuntime.PackageJson();
         Equal("8.12.4", manifest["overrides"]!["undici"]!.GetValue<string>(), "undici override");
         Check(manifest["dependencies"]!["undici"] is null, "undici is an override, not a direct dependency");
         var pi = manifest["dependencies"]!.AsObject().Concat(manifest["overrides"]!.AsObject())
             .Where(item => item.Key.StartsWith("@earendil-works/", StringComparison.Ordinal)).ToList();
-        Equal(10, pi.Count, "Pi packages pinned (4 dependencies, 6 overrides)");
-        Check(pi.All(item => item.Value!.GetValue<string>() == "1.7.0"), "every @earendil-works package at exactly 1.7.0: " + manifest.ToJsonString());
-        Equal("Pi 1.7.0 packages for PiSharp extensions, with undici 8.12.4 (installed by PiSharp; do not edit)", manifest["description"]!.GetValue<string>(), "description");
+        Equal(11, pi.Count, "Pi packages pinned (4 dependencies, 7 overrides)");
+        Check(pi.All(item => item.Value!.GetValue<string>() == "1.8.0"), "every @earendil-works package at exactly 1.8.0: " + manifest.ToJsonString());
+        Equal("Pi 1.8.0 packages for PiSharp extensions, with undici 8.12.4 (installed by PiSharp; do not edit)", manifest["description"]!.GetValue<string>(), "description");
     }
 
-    // IsInstalled compares the runtime's package.json with the current manifest: a verified 1.7.0 runtime an earlier PiSharp installed
+    // IsInstalled compares the runtime's package.json with the current manifest: a verified 1.8.0 runtime an earlier PiSharp installed
     // (no undici override) is not installed, so EnsureAsync installs it again; one installed from this manifest is.
     private static void RuntimeWithoutOverrideIsStale()
     {
@@ -37,10 +37,10 @@ internal static partial class Program
         try
         {
             Directory.CreateDirectory(Path.Combine(directory, "node_modules", "@earendil-works", "pi-coding-agent"));
-            File.WriteAllText(Path.Combine(directory, "node_modules", "@earendil-works", "pi-coding-agent", "package.json"), """{"name":"@earendil-works/pi-coding-agent","version":"1.7.0"}""");
-            File.WriteAllText(Path.Combine(directory, PiNodeRuntime.ProvenanceFile), """{"pi":"1.7.0","policy":"no-default-attribution-v1","verified":true,"packages":[]}""");
+            File.WriteAllText(Path.Combine(directory, "node_modules", "@earendil-works", "pi-coding-agent", "package.json"), """{"name":"@earendil-works/pi-coding-agent","version":"1.8.0"}""");
+            File.WriteAllText(Path.Combine(directory, PiNodeRuntime.ProvenanceFile), """{"pi":"1.8.0","policy":"no-default-attribution-v1","verified":true,"packages":[]}""");
             var earlier = PiNodeRuntime.PackageJson();
-            earlier["description"] = "Pi 1.7.0 packages for PiSharp extensions (installed by PiSharp; do not edit)";
+            earlier["description"] = "Pi 1.8.0 packages for PiSharp extensions (installed by PiSharp; do not edit)";
             earlier["overrides"]!.AsObject().Remove("undici");
             File.WriteAllText(Path.Combine(directory, "package.json"), earlier.ToJsonString() + "\n");
             Check(!PiNodeRuntime.IsInstalled(directory), "a runtime without the undici override is installed again");

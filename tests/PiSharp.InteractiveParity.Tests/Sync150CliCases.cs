@@ -88,7 +88,7 @@ internal static class Sync150CliCases
             {
                 GetResourceDiagnostics = () => new ResourceDiagnostics([new("warning", "name contains invalid characters", skill)], [], [], [])
             };
-            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular");
+            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular");
             var screen = await pi.WaitFor("[Skill warnings]");
             Check(!screen.Contains("[Skill conflicts]", StringComparison.Ordinal), "old heading gone: " + screen);
             Equal(0, await pi.Quit(), "exit code");
@@ -99,8 +99,8 @@ internal static class Sync150CliCases
         yield return ("wave4.reload-surfaces-builtin-skill-prompt-and-theme-diagnostics", async () =>
         {
             await using var pi = new InteractiveHarness("wave4-reload-diagnostics", columns: 140, rows: 50);
-            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular");
-            await pi.WaitFor("claude-sonnet-4-5");
+            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular");
+            await pi.WaitFor("claude-sonnet-4-6");
 
             var userSkill = pi.Write(Path.Combine(pi.AgentDir, "skills", "dup-skill", "SKILL.md"), "---\nname: dup-skill\ndescription: User skill.\n---\n\n# User\n");
             var projSkill = pi.Write(Path.Combine(pi.Cwd, ".pi", "skills", "dup-skill", "SKILL.md"), "---\nname: dup-skill\ndescription: Project skill.\n---\n\n# Project\n");
@@ -177,7 +177,7 @@ internal static class Sync150CliCases
         {
             await using var pi = new InteractiveHarness("sync150-external-editor");
             pi.Write(Path.Combine(pi.AgentDir, "settings.json"), "{\"externalEditor\":\"pisharp-no-such-editor-7f3a\"}");
-            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular");
+            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular");
             await pi.WaitFor("escape interrupt");
             pi.Type("draft prompt");
             await pi.WaitFor("draft prompt");
@@ -667,15 +667,15 @@ internal static class Sync150CliCases
         // to the shell; regular mode still logs it before the TUI starts; hidden startup details show it nowhere.
         yield return ("sync150.fullscreen-model-scope-notice-is-in-the-header", async () =>
         {
-            const string Notice = "Model scope: claude-sonnet-4-5, claude-haiku-4-5 (Ctrl+P to cycle)";
+            const string Notice = "Model scope: claude-sonnet-4-6, claude-haiku-4-5 (Ctrl+P to cycle)";
             foreach (var (mode, quiet) in new[] { ("fullscreen", false), ("regular", false), ("fullscreen", true) })
             {
                 await using var pi = new InteractiveHarness($"sync150-model-scope-{mode}{(quiet ? "-quiet" : "")}");
                 pi.Write(Path.Combine(pi.AgentDir, "settings.json"), $"{{\"quietStartup\":{(quiet ? "true" : "false")}}}");
                 var logged = new List<string>();
                 pi.Configure = context => context with { ConsoleLog = line => { lock (logged) logged.Add(Strip(line)); } };
-                pi.Start("--models", "claude-sonnet-4-5,claude-haiku-4-5", "--tui-mode", mode);
-                var screen = await pi.WaitFor("claude-sonnet-4-5");
+                pi.Start("--models", "claude-sonnet-4-6,claude-haiku-4-5", "--tui-mode", mode);
+                var screen = await pi.WaitFor("claude-sonnet-4-6");
                 if (mode == "fullscreen" && !quiet) screen = await pi.WaitFor(Notice);
                 List<string> lines; lock (logged) lines = [.. logged];
                 var inHeader = screen.Contains("Model scope:", StringComparison.Ordinal);
@@ -903,7 +903,7 @@ internal static class Sync150CliCases
                 var info = new JsonObject { ["path"] = Path.Combine(packageRoot, "index.ts"), ["source"] = "npm:pi-demo-extension", ["scope"] = "user",
                     ["origin"] = "package", ["baseDir"] = packageRoot, ["changelogPath"] = changelog };
                 pi.Configure = context => context with { GetExtensionSourceInfos = () => [info] };
-                pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular");
+                pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular");
                 if (collapse)
                 {
                     var screen = await pi.WaitFor("Updated pi-demo-extension to v1.2.0.");
@@ -940,7 +940,7 @@ internal static class Sync150CliCases
                         }
                     });
                     """);
-                pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "-e", extension);
+                pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "-e", extension);
                 await pi.WaitFor("escape interrupt");
                 await pi.Submit("/ask " + method);
                 await WaitStatus(pi, Blocked(kind, "First line"));
@@ -959,7 +959,7 @@ internal static class Sync150CliCases
             pi.Vars["PI_PROGRAM_STATUS"] = "1";
             UiLoop? loop = null;
             pi.Configure = context => { loop = context.Loop; return context; };
-            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular");
+            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular");
             await pi.WaitFor("escape interrupt");
             var mode = pi.Mode!;
             Task<T> OnLoop<T>(Func<Task<T>> open) => loop!.InvokeAsync(open).Unwrap();
@@ -998,7 +998,7 @@ internal static class Sync150CliCases
             await using var pi = new InteractiveHarness("sync150-editor-swap");
             UiLoop? loop = null;
             pi.Configure = context => { loop = context.Loop; return context; };
-            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular");
+            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular");
             await pi.WaitFor("escape interrupt");
             var mode = pi.Mode!;
             var choice = loop!.InvokeAsync(() => mode.ShowExtensionSelectorAsync("Pick a color", ["red", "blue"])).Unwrap();
@@ -1026,7 +1026,7 @@ internal static class Sync150CliCases
         {
             await using var pi = new InteractiveHarness("sync150-blocked-stack");
             pi.Vars["PI_PROGRAM_STATUS"] = "1";
-            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular");
+            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular");
             await pi.WaitFor("escape interrupt");
             var (approvalId, approval) = CustomComponent("c-approval", "deploy approval panel");
             var (plainId, plain) = CustomComponent("c-plain", "plain info panel");
@@ -1053,7 +1053,7 @@ internal static class Sync150CliCases
         yield return ("sync150.overlay-custom-component-done-hides-its-own-overlay", async () =>
         {
             await using var pi = new InteractiveHarness("sync150-overlay-own-handle");
-            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular");
+            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular");
             await pi.WaitFor("escape interrupt");
             static ExtensionCustomComponentOverlay At(string anchor) =>
                 new(System.Text.Json.JsonDocument.Parse("{\"anchor\":\"" + anchor + "\",\"width\":24}").RootElement.Clone());
@@ -1141,7 +1141,7 @@ internal static class Sync150CliCases
 
     private static JsonObject Assistant(JsonArray content, string stopReason = "stop") => new()
     {
-        ["role"] = "assistant", ["content"] = content, ["api"] = "anthropic-messages", ["provider"] = "anthropic", ["model"] = "claude-sonnet-4-5",
+        ["role"] = "assistant", ["content"] = content, ["api"] = "anthropic-messages", ["provider"] = "anthropic", ["model"] = "claude-sonnet-4-6",
         ["stopReason"] = stopReason, ["timestamp"] = 0,
     };
 

@@ -146,7 +146,7 @@ internal static partial class Program
         return sandbox;
     }
 
-    private static readonly string[] Model = ["--provider", "anthropic", "--model", "claude-sonnet-4-5"];
+    private static readonly string[] Model = ["--provider", "anthropic", "--model", "claude-sonnet-4-6"];
 
     private static string[] LogLines(Sandbox sandbox, string name = "probe.log")
     {
@@ -311,7 +311,7 @@ internal static partial class Program
         Equal("loud-mode", tool["mode"]!.GetValue<string>(), "string flag value");
         Equal(true, tool["loud"]!.GetValue<bool>(), "boolean flag value");
         Check(tool["unregistered"] is null, "unregistered flag");
-        Equal("claude-sonnet-4-5", tool["model"]!.GetValue<string>(), "ctx.model");
+        Equal("claude-sonnet-4-6", tool["model"]!.GetValue<string>(), "ctx.model");
         Equal("print", tool["ctxMode"]!.GetValue<string>(), "ctx.mode");
         Equal(false, tool["hasUI"]!.GetValue<bool>(), "print mode has no UI");
         Equal("hi", tool["exec"]!.GetValue<string>(), "pi.exec stdout");
@@ -508,7 +508,7 @@ internal static partial class Program
                 provider: "router", id: "auto", name: "Auto router",
                 route(request: any, ctx: any) {
                   appendFileSync(process.cwd() + "/probe.log", JSON.stringify(["route", request.reason, request.model.id]) + "\n");
-                  return { model: { provider: "anthropic", id: "claude-sonnet-4-5" }, thinkingLevel: "off", state: { calls: 1 } };
+                  return { model: { provider: "anthropic", id: "claude-sonnet-4-6" }, thinkingLevel: "off", state: { calls: 1 } };
                 },
               });
             }
@@ -516,7 +516,7 @@ internal static partial class Program
         var (code, stdout, stderr) = await sandbox.Run("-p", "--provider", "router", "--model", "auto", "-e", extension, "hi");
         Equal(0, code, "exit; " + stderr);
         Equal("ok", stdout.Trim(), "answer through the routed model");
-        Equal("claude-sonnet-4-5", sandbox.Requests.Single().Json.GetProperty("model").GetString(), "physical model requested");
+        Equal("claude-sonnet-4-6", sandbox.Requests.Single().Json.GetProperty("model").GetString(), "physical model requested");
         Check(LogRecords(sandbox, "route").Any(record => record[2]!.GetValue<string>() == "auto"), "router asked: " + string.Join("\n", LogLines(sandbox)));
     }
 

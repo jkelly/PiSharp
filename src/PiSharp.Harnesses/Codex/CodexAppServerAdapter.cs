@@ -66,7 +66,7 @@ public sealed class CodexAppServerAdapter : IHarnessAdapter
                 {
                     ["name"] = "pisharp-desktop",
                     ["title"] = "PiSharp Desktop",
-                    ["version"] = "1.7.0",
+                    ["version"] = "1.8.0",
                 },
             }, timeout.Token).ConfigureAwait(false);
             await rpc.NotifyAsync("initialized", null, timeout.Token).ConfigureAwait(false);
@@ -202,7 +202,7 @@ public sealed class CodexAppServerSession : IHarnessSession
             {
                 ["name"] = "pisharp-desktop",
                 ["title"] = "PiSharp Desktop",
-                ["version"] = "1.7.0",
+                ["version"] = "1.8.0",
             },
         }, cancellationToken).ConfigureAwait(false);
         await rpc.NotifyAsync("initialized", null, cancellationToken).ConfigureAwait(false);

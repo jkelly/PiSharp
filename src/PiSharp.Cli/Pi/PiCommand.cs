@@ -764,7 +764,7 @@ internal static class PiCommand
         if (parsed.NoTools) list.Add("--no-tools");
         if (parsed.NoBuiltinTools) list.Add("--no-builtin-tools");
         if (parsed.NoMcp) list.Add("--no-mcp");
-        if (plan.SessionDirectory is { } directory && plan.Mode != "open") list.AddRange(["--session-store", "session-directory=" + directory]);
+        if (plan.SessionDirectory is { } directory) list.AddRange(["--session-store", "session-directory=" + directory]);
         return [.. list];
     }
 

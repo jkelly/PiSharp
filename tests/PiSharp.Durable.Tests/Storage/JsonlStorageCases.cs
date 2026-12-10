@@ -214,7 +214,7 @@ internal static partial class Program
                     new DocumentCreateWrite(SessionDocument(secondId, "second"), DocumentContent.Base(1, JsonObjectValue.Empty)),
                     new DocumentCreateWrite(SessionDocument(firstId, "first"), DocumentContent.Base(1, JsonObjectValue.Empty)));
                 SameOperations(env, [$"append:doc-{secondId}.jsonl", $"append:doc-{firstId}.jsonl",
-                    .. fsync ? new[] { $"flush:doc-{secondId}.jsonl", $"flush:doc-{firstId}.jsonl" } : [], "append:main.jsonl"], $"creation (fsync {fsync})");
+                    .. fsync ? new[] { $"flush:doc-{secondId}.jsonl", $"flush:doc-{firstId}.jsonl", $"flushDir:{Path.GetFileName(directory)}" } : [], "append:main.jsonl"], $"creation (fsync {fsync})");
 
                 env.Clear();
                 await Commit(storage, new DocumentChangeWrite(firstId, DocumentContent.Base(1, JO("{\"checkpoint\":true}"))));
@@ -311,7 +311,7 @@ internal static partial class Program
                 recoveryEnv.Fail(new(FailureOperation.Flush, 1, mode));
                 var deferred = await fixture.Open(directory, recoveryEnv, fsync: true);
                 Same("{\"count\":2}", (await deferred.GetDocumentAsync(id, DocumentPoint.Current, JsonlContext))!.Value, "value with reclamation deferred again");
-                SameOperations(recoveryEnv, ["flush:main.jsonl"], "recovery operations");
+                SameOperations(recoveryEnv, ["append:main.jsonl", $"flushDir:{Path.GetFileName(directory)}", "flush:main.jsonl"], "recovery operations");
                 Equal(2, ReadJsonlLines(Path.Combine(directory, $"doc-{id}.jsonl")).Length, "still unreclaimed sidecar lines");
                 await deferred.CloseAsync(JsonlContext);
 

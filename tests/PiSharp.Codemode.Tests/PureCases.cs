@@ -185,14 +185,59 @@ internal static partial class Program
         {
             var path = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "PiSharp.Codemode", "Runtime", "codemode-prelude.js");
             var text = File.ReadAllText(path).Replace("\r\n", "\n", StringComparison.Ordinal);
-            Check(text.StartsWith("// Pi faac585884ae2c013a6b1400f3e9e77f10b34bac (MIT): packages/codemode/src/runtime/prelude-source.ts", StringComparison.Ordinal), "attribution line");
+            Check(text.StartsWith("// Pi 867444aa64f64a5dd69efe74a620530fa5fd37ea (MIT): packages/codemode/src/runtime/prelude-source.ts", StringComparison.Ordinal), "attribution line");
             var body = text[(text.IndexOf('\n') + 1)..];
-            // Evaluated from frozen Pi v1.5.2 packages/codemode/src/runtime/prelude-source.ts (nonfinite primitive formatting).
-            Equal("e64ad1a6afffbfb8f75a0d08434a9a3fec88d1e54206b03953bfc7b5820cc119", Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(body))), "evaluated upstream PRELUDE_SOURCE hash");
+            // Evaluated from Pi v1.8.0 packages/codemode/src/runtime/prelude-source.ts (fn() with globals instead of params).
+            Equal("06788c02c13de5d24729808cb987eea45f982dc1750025612a78797298d39906", Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(body))), "evaluated upstream PRELUDE_SOURCE hash");
             foreach (var constant in new[] { "262144", "1048576", "16777216", "100000" }) Check(body.Contains(constant, StringComparison.Ordinal), "limit constant " + constant);
             await using var sandbox = new CodemodeSandbox();
             var result = await sandbox.ExecuteAsync("return [typeof tools, typeof ALL_TOOLS, typeof text, typeof image, typeof exit, typeof store, typeof load, typeof console.log, Object.isFrozen(Object.prototype)]");
             Equal("[\"object\",\"object\",\"function\",\"function\",\"function\",\"function\",\"function\",\"function\",true]", Json(result.Value), "prelude API under Jint");
         }),
+        Case("sync180.let-tools-and-session-id", async () =>
+        {
+            await using var sandbox = new CodemodeSandbox();
+            var letTools = await sandbox.ExecuteAsync("let tools = 42; const read = 7; return tools + read;");
+            Equal("49", Json(letTools.Value), "top-level let/const bindings shadow inside async IIFE wrapper");
+            var host = new SessionIdHost180();
+            var result = await CodemodeExecutor.ExecuteAsync("tc-180",
+                "await models.classify({ provider: 'p', id: 'm1' }, { state: {}, questions: { q1: { type: 'bool', instructions: 'ok?', criteria: { true: 'yes', false: 'no' } } } }); " +
+                "await models.generateImages({ provider: 'p', id: 'm2' }, { input: [{ type: 'text', text: 'cat' }] }); return 'ok';",
+                host, models: true);
+            Equal("sess-180,sess-180", string.Join(",", host.SeenSessionIds), "sessionId forwarded to classify and generateImages");
+            Check(!result.Value.TryGetProperty("isError", out var err) || !err.GetBoolean(), "codemode execution succeeded: " + result);
+        }),
     ];
+
+    private sealed class SessionIdHost180 : ICodemodeHost, ICodemodeModelRuntime
+    {
+        public readonly List<string?> SeenSessionIds = [];
+        public System.Collections.Immutable.ImmutableArray<CodemodeNestedTool> Tools => [];
+        public ICodemodeModelRuntime? Models => this;
+        public string? SessionId => "sess-180";
+        public ValueTask<CodemodeNestedOutcome> ExecuteToolAsync(string name, JsonData? arguments, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public IReadOnlyList<KeyValuePair<string, JsonData>> ReadStore() => [];
+        public ValueTask AppendStoreEntryAsync(JsonData data, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public System.Collections.Immutable.ImmutableArray<JsonData> GetModelsOfType(PiSharp.Contracts.ModelOperations.ModelType type, string? provider) =>
+            [JsonData.Parse("""{"id":"m1","provider":"p","api":"api"}"""), JsonData.Parse("""{"id":"m2","provider":"p","api":"api"}""")];
+        public Task<System.Collections.Immutable.ImmutableArray<JsonData>> GetAvailableOfTypeAsync(PiSharp.Contracts.ModelOperations.ModelType type, string? provider, CancellationToken cancellationToken) =>
+            Task.FromResult(GetModelsOfType(type, provider));
+        public JsonData? GetModelOfType(PiSharp.Contracts.ModelOperations.ModelType type, string provider, string id) =>
+            JsonData.Parse($"{{\"id\":\"{id}\",\"provider\":\"{provider}\",\"api\":\"api\"}}");
+        public Task<PiSharp.Contracts.ModelOperations.ClassifierResult> ClassifyAsync(JsonData model, PiSharp.Contracts.ModelOperations.ClassifierContext context, CancellationToken cancellationToken) =>
+            ClassifyAsync(model, context, null, cancellationToken);
+        public Task<PiSharp.Contracts.ModelOperations.ClassifierResult> ClassifyAsync(JsonData model, PiSharp.Contracts.ModelOperations.ClassifierContext context, string? sessionId, CancellationToken cancellationToken)
+        {
+            SeenSessionIds.Add(sessionId);
+            return Task.FromResult(new PiSharp.Contracts.ModelOperations.ClassifierResult("api", "p", "m1", [], PiSharp.Contracts.ModelOperations.ModelOperationStopReason.Stop, 0));
+        }
+        public Task<PiSharp.Contracts.ModelOperations.AssistantImages> GenerateImagesAsync(JsonData model, PiSharp.Contracts.ModelOperations.ImagesContext context, CancellationToken cancellationToken) =>
+            GenerateImagesAsync(model, context, null, cancellationToken);
+        public Task<PiSharp.Contracts.ModelOperations.AssistantImages> GenerateImagesAsync(JsonData model, PiSharp.Contracts.ModelOperations.ImagesContext context, CodemodeImageOptions? options, CancellationToken cancellationToken)
+        {
+            SeenSessionIds.Add(options?.SessionId);
+            return Task.FromResult(new PiSharp.Contracts.ModelOperations.AssistantImages("api", "p", "m2", [], PiSharp.Contracts.ModelOperations.ModelOperationStopReason.Stop, 0));
+        }
+    }
 }

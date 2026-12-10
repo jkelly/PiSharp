@@ -289,7 +289,7 @@ internal sealed partial class FooterDataProvider : IReadonlyFooterDataProvider, 
     }
 
     private bool IsWslEnvironment() =>
-        host.IsLinux && (!string.IsNullOrEmpty(host.GetEnvironmentVariable("WSL_DISTRO_NAME")) || !string.IsNullOrEmpty(host.GetEnvironmentVariable("WSL_INTEROP")));
+        PiSharp.Cli.Interactive.Mode.Utilities.Wsl.IsWSL(host.GetEnvironmentVariable, isLinux: host.IsLinux);
 
     [GeneratedRegex(@"^/mnt/[a-z](?:/|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex WindowsMountedRepoPath();

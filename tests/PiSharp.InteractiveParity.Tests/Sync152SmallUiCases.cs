@@ -151,7 +151,7 @@ internal static class Sync152SmallUiCases
             await using var pi = new InteractiveHarness("sync152-hf-selection");
             UiLoop? loop = null;
             pi.Configure = context => { loop = context.Loop; return context; };
-            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular");
+            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular");
             await pi.WaitFor("escape interrupt");
             foreach (var scenario in new[] { "touched", "missing", "untouched", "stale" })
             {
@@ -184,7 +184,7 @@ internal static class Sync152SmallUiCases
             await using var pi = new InteractiveHarness("sync152-editor-paste");
             UiLoop? loop = null;
             pi.Configure = context => { loop = context.Loop; return context; };
-            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular");
+            pi.Start("--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular");
             await pi.WaitFor("escape interrupt");
             CustomEditor? editor = null;
             var draft = string.Join("\n", Enumerable.Range(1, 20).Select(i => "pasted line " + i));

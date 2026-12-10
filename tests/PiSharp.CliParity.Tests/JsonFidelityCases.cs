@@ -32,7 +32,7 @@ internal static partial class Program
                         new FakeMcpChannel("lookup", "{\"content\":[{\"type\":\"text\",\"text\":\"a\\udc00b\"}]}"))
                 }
             };
-            Equal(0, await PiCommand.RunAsync(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "look"], host, CancellationToken.None), "exit; " + stderr);
+            Equal(0, await PiCommand.RunAsync(["-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "look"], host, CancellationToken.None), "exit; " + stderr);
             Equal(2, sandbox.Requests.Count, "the tool result reached the model");
             Check(RequestMessages(sandbox.Requests[1]).Contains("\"content\":\"ab\",\"is_error\":false", StringComparison.Ordinal),
                 "sanitized tool_result: " + RequestMessages(sandbox.Requests[1]));
@@ -72,7 +72,7 @@ internal static partial class Program
             sandbox.Respond = (_, index) => index == 0
                 ? AnthropicStream(TextBlock(0, "a\\ud800b") + ToolUseBlock(1, "toolu_02", "{\\\"path\\\":\\\"b.txt\\\",\\\"content\\\":\\\"x\\ud800y\\\"}", escaped: true), "tool_use")
                 : AnthropicText("done");
-            var (code, stdout, stderr) = await sandbox.Run(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tools", "write", "hello"]);
+            var (code, stdout, stderr) = await sandbox.Run(["-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "--tools", "write", "hello"]);
             Equal(0, code, "exit; " + stderr);
             Equal("done\n", stdout, "final text");
             Equal("""[{"role":"user","content":[{"type":"text","text":"hello"}]},{"role":"assistant","content":[{"type":"text","text":"ab"},{"type":"tool_use","id":"toolu_02","name":"write","input":{"path":"b.txt","content":"x\ud800y"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_02","content":"Successfully wrote to b.txt","is_error":false,"cache_control":{"type":"ephemeral"}}]}]""",
@@ -301,7 +301,7 @@ internal static partial class Program
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(120));
             using var registration = deadline.Token.Register(input.Complete);
             var host = sandbox.Host(stdout, stderr, null, rpcInput: input, rpcOutput: output) with { StdoutIsTty = false };
-            var exit = await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tools", "write"], host, CancellationToken.None);
+            var exit = await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-haiku-4-5", "--tools", "write"], host, CancellationToken.None);
             var frames = Encoding.UTF8.GetString(output.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
             Equal(0, exit, "rpc exit; " + stderr);
             Check(frames.Contains("""{"id":"b","type":"response","command":"bogus","success":false,"error":"Unknown command: bogus"}"""), "990 levels: " + string.Join("\n", frames.Take(3)));
@@ -314,7 +314,7 @@ internal static partial class Program
             Check(session.Contains("\"arguments\":{\"path\":\"deep.txt\",\"content\":\"ok\",\"deep\":" + deep + "}", StringComparison.Ordinal), "stored deep arguments");
             lock (sandbox.Requests) sandbox.Requests.Clear();
             sandbox.Respond = (_, _) => AnthropicText("again");
-            var (code, again, error) = await sandbox.Run(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tools", "write", "--session", sandbox.SessionFiles().Single(), "more"]);
+            var (code, again, error) = await sandbox.Run(["-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "--tools", "write", "--session", sandbox.SessionFiles().Single(), "more"]);
             Equal(0, code, "reopen exit; " + error);
             Equal("again\n", again, "reopened answer");
             Check(sandbox.Requests.Single().Body!.Contains(deep, StringComparison.Ordinal), "reopened replay keeps the deep input");
@@ -378,7 +378,7 @@ internal static partial class Program
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(150));
             using var registration = deadline.Token.Register(input.Complete);
             var host = sandbox.Host(stdout, stderr, null, rpcInput: input, rpcOutput: output) with { StdoutIsTty = false };
-            var exit = await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "--session", file], host, CancellationToken.None);
+            var exit = await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-haiku-4-5", "--session", file], host, CancellationToken.None);
             var frames = Encoding.UTF8.GetString(output.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
             Equal(0, exit, "rpc exit; " + stderr);
             Check(frames.Contains("""{"id":"b","type":"response","command":"bogus","success":false,"error":"Unknown command: bogus"}"""), "40 MiB command answered");
@@ -399,7 +399,7 @@ internal static partial class Program
     {
         lock (sandbox.Requests) sandbox.Requests.Clear();
         sandbox.Respond = (_, _) => AnthropicText("again");
-        var (code, stdout, stderr) = await sandbox.Run(["-p", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tools", "write", "--session", sandbox.SessionFiles().Single(), "more"]);
+        var (code, stdout, stderr) = await sandbox.Run(["-p", "--provider", "anthropic", "--model", "claude-haiku-4-5", "--tools", "write", "--session", sandbox.SessionFiles().Single(), "more"]);
         Equal(0, code, "reopen exit; " + stderr);
         Equal("again\n", stdout, "reopened answer");
         Equal(expectedMessages, RequestMessages(sandbox.Requests.Single()), "reopened request");
@@ -423,7 +423,7 @@ internal static partial class Program
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         using var registration = deadline.Token.Register(input.Complete);
         var host = sandbox.Host(stdout, stderr, null, rpcInput: input, rpcOutput: output) with { StdoutIsTty = false };
-        var exit = await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tools", "write"], host, CancellationToken.None);
+        var exit = await PiCommand.RunAsync(["--mode", "rpc", "--provider", "anthropic", "--model", "claude-haiku-4-5", "--tools", "write"], host, CancellationToken.None);
         return (exit, Encoding.UTF8.GetString(output.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries), stderr.ToString());
     }
 
@@ -440,7 +440,7 @@ internal static partial class Program
             (escaped ? "\"" + partialJson + "\"" : JsonSerializer.Serialize(partialJson)) + "}}")
         + RawFrame("content_block_stop", "{\"type\":\"content_block_stop\",\"index\":" + index + "}");
     private static HttpResponseMessage AnthropicStream(string blocks, string stopReason) => Sse(
-        RawFrame("message_start", "{\"type\":\"message_start\",\"message\":{\"id\":\"msg_s\",\"role\":\"assistant\",\"model\":\"claude-sonnet-4-5\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":0}}}")
+        RawFrame("message_start", "{\"type\":\"message_start\",\"message\":{\"id\":\"msg_s\",\"role\":\"assistant\",\"model\":\"claude-haiku-4-5\",\"content\":[],\"usage\":{\"input_tokens\":3,\"output_tokens\":0}}}")
         + blocks
         + RawFrame("message_delta", "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"" + stopReason + "\"},\"usage\":{\"output_tokens\":2}}")
         + RawFrame("message_stop", "{\"type\":\"message_stop\"}"));

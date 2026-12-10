@@ -6,7 +6,7 @@ using static Expect;
 /// <summary>Sync 1.6.0 cases of the cli-session package whose native code lives in the interactive host.</summary>
 internal static class Sync160CliSessionCases
 {
-    private static readonly string[] Regular = ["--provider", "anthropic", "--model", "claude-sonnet-4-5", "--tui-mode", "regular"];
+    private static readonly string[] Regular = ["--provider", "anthropic", "--model", "claude-sonnet-4-6", "--tui-mode", "regular"];
 
     public static IEnumerable<(string Id, Func<Task> Run)> All()
     {

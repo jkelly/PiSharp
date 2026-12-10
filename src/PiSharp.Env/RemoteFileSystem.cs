@@ -167,6 +167,13 @@ public sealed partial class RemoteExecutionEnv
         ? Task.FromResult<Result<Unit, FileError>>(new FileError(FileErrorCode.Invalid, "Invalid file size", path))
         : Mutation("truncate", path, context, new() { ["size"] = size }, true);
     public Task<Result<Unit, FileError>> FlushFileAsync(string path, DurableContext context) => Mutation("fsync", path, context, after: true);
+    public Task<Result<Unit, FileError>> FlushDirAsync(string path, DurableContext context) => FileOp(path, context, async resolved =>
+    {
+        if (!(await Connection.InfoAsync(context.CancellationToken).ConfigureAwait(false)).Features.Contains("fsyncdir"))
+            throw new FileError(FileErrorCode.NotSupported, "The pi-env daemon does not flush directories; update it", resolved);
+        await Connection.RequestAsync("fsyncdir", new() { ["path"] = resolved }, cancellationToken: context.CancellationToken).ConfigureAwait(false);
+        return Unit.Value;
+    }, after: true);
     public Task<Result<Unit, FileError>> CreateDirAsync(string path, CreateDirOptions? options, DurableContext context) => Mutation("mkdir", path, context, new() { ["recursive"] = options?.Recursive ?? true });
     public Task<Result<Unit, FileError>> RemoveAsync(string path, RemoveOptions? options, DurableContext context) => Mutation("rm", path, context, new() { ["recursive"] = options?.Recursive ?? false, ["force"] = options?.Force ?? false });
     public Task<Result<Unit, FileError>> RenameFileAsync(string sourcePath, string destinationPath, DurableContext context) => FileOp(sourcePath, context, async source =>

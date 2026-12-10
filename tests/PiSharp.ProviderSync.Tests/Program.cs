@@ -660,7 +660,7 @@ internal static partial class Program
         Check(openai.TryGetModel(CatalogModelType.Classifier, "gpt-6-luna", out var luna), "GPT-6 Luna classifier missing.");
         Equal("openai-decisions", luna!.DeclaredApi);
         Check(openrouter.TryGetModel(CatalogModelType.Chat, "anthropic/claude-haiku-5.5", out _), "OpenRouter Haiku 5.5 missing.");
-        Check(anthropic.TryGetModel(CatalogModelType.Chat, "claude-sonnet-4-5", out _) && openai.TryGetModel(CatalogModelType.Chat, "gpt-4o", out _),
+        Check(anthropic.TryGetModel(CatalogModelType.Chat, "claude-opus-4-5", out _) && openai.TryGetModel(CatalogModelType.Chat, "gpt-4o", out _),
             "Models used by existing CLI selections disappeared.");
         // mistral.json replaced its v0.99.1 source-catalog copy (10f33bff...): 32 -> 40 chat rows, none removed. The
         // @earendil-works/pi-ai@1.5.0 shard has 34: it drops nine older rows, open-mistral-7b among them, and adds three.
