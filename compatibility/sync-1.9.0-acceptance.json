@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "sync": "1.9.0",
+  "source": {
+    "tag": "v1.9.0",
+    "commit": "1a6ac0bd5f435e21e35f1f9314ac24765664820d",
+    "tree": "54b51b8480c39e71c32030f8a187a5dee246b0a3"
+  },
+  "appliedAt": "2026-12-10T19:18:23.696Z",
+  "eligible": true,
+  "status": "tested-with-limitations",
+  "problems": [],
+  "scope": "File disposition in the frozen v1.8.0..v1.9.0 inventory. Runtime and upstream test files map to native behavior groups. Suite evidence applies to those groups, not one-to-one test equivalence or upstream test execution.",
+  "decision": "docs/decisions/0024-pi-1.9.0-sync.md",
+  "ledger": {
+    "path": "AI_DOCS/sync-1.9.0-source-validation.json",
+    "sha256": "582089c00d16143370632a3e6ba3c3a1854cea9a80a244d297d4bd0d7792f5b7"
+  },
+  "coverage": {
+    "path": "AI_DOCS/sync-1.9.0-coverage.json",
+    "sha256": "47566be3c08882898323e457bce89887b5ad6434ac07ac827c0ed2865da5fd73"
+  },
+  "applicabilityInput": {
+    "path": "compatibility/sync-1.9.0-applicability.json",
+    "sha256": "4fed5e23ff09236cdf2c643997c856b7e416d4e10a1700bb81c632aa0d8ce146"
+  },
+  "suiteCount": 29,
+  "coverageGroups": 14,
+  "fileDispositions": {
+    "files": 3384,
+    "byStatus": {
+      "no-op": 3241,
+      "tested-with-limitations": 143
+    }
+  },
+  "limitations": [
+    "This scope validates the native behavior groups in the 1.9.0 coverage record. The source freeze and native tests do not establish complete upstream behavioral equivalence.",
+    "Google AI Ultra plan authentication (google-ai-ultra) is intentionally blocked and marked as not approved by Google because only Google-approved harnesses are permitted and PiSharp is not approved by Google.",
+    "Suite-specific skips are recorded by case ID. Live provider accounts, physical Windows console delivery, upstream Chord v2 peer interoperability and full legacy qualification are outside this source acceptance.",
+    "Package qualification and publication have separate gates. These source receipts do not record a published or fully qualified package."
+  ],
+  "packageValidation": {
+    "status": "pending",
+    "scope": "This ledger records source validation only."
+  }
+}
