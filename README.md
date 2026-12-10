@@ -41,7 +41,7 @@ Agent Tasks are agent work that runs on a schedule (cron with a time zone, one-o
 ```powershell
 dotnet build src/PiSharp.Desktop/PiSharp.Desktop.csproj -c Release           # the app (net10.0-windows)
 dotnet run --project src/PiSharp.Desktop.Host -c Release -- --faux --no-autostart   # a host with faux models only
-./tools/desktop/publish-desktop.ps1     # self-contained app + host, artifacts/desktop/PiSharp.Desktop-win-x64-<version>.zip
+./tools/desktop/publish-desktop.ps1     # self-contained app + host: zip and Inno Setup Windows installer under artifacts/desktop/
 ```
 
 The terminal panel needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes. `pisharp durable tasks list|create|show|run|pause|resume|runs|cancel|delete|preview --device http://127.0.0.1:4795` manages tasks from the command line, with the host's `token` file in `PISHARP_DEVICE_TOKEN`. See the [user guide](docs/desktop.md) and the [host API](docs/desktop-host-api.md).

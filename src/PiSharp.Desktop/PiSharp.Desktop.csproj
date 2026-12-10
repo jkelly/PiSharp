@@ -13,6 +13,7 @@
     <IsPackable>false</IsPackable>
     <RootNamespace>PiSharp.Desktop</RootNamespace>
     <AssemblyName>PiSharp.Desktop</AssemblyName>
+    <ApplicationIcon>Assets\PiSharp.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Decision 0021: [LibraryImport] for the computer-use banner and stop hotkey (Services/ComputerOverlay.cs). -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
