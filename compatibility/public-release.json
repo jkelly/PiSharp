@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
   "product": "PiSharp",
-  "version": "1.7.0.7",
-  "proposedReleaseTag": "v1.7.0.7",
+  "version": "1.8.0",
+  "proposedReleaseTag": "v1.8.0",
   "upstream": {
     "repository": "https://github.com/earendil-works/pi",
-    "tag": "v1.7.0",
-    "commit": "fb0fe823539f6d04850f6e34748c01f01f212e1f"
+    "tag": "v1.8.0",
+    "commit": "867444aa64f64a5dd69efe74a620530fa5fd37ea"
   },
   "versionMeaning": "Upstream porting baseline, not a claim of complete behavioral parity.",
-  "productAndPackageVersion": "1.7.0.7",
+  "productAndPackageVersion": "1.8.0",
   "assemblyIdentityPolicy": {
-    "defaultSdkDerivedVersion": "1.7.0.7",
+    "defaultSdkDerivedVersion": "1.8.0",
     "fixedSupervisorAssembly": "PiSharp.ExtensionHost",
     "fixedSupervisorAssemblyVersion": "1.0.0.0",
     "fixedSupervisorReason": "Retain the exact existing approved system-import identity; no loader guard is relaxed."
@@ -21,15 +21,15 @@
     "versionSpecificPackageConsumptionQualified": false,
     "fullProviderParity": false,
     "completeNativeGateReady": true,
-    "status": "Released 2026-12-09 from source a91b3c4fdcaa7adf3b17d15eb7b68d46f463894c (PRs #93 and #94). The tagged release workflow passed on attempt 2 with all gates (run 48320097344: 39 jobs succeeded after rerunning one transient CodingAgent Windows shutdown-reentrancy race). GitHub published 31 package assets and the experimental PiSharp.Desktop-win-x64-1.7.0.7.zip; all 31 packages are on NuGet. No separate post-publication consumer verification was run. Explicit platform and provider limitations remain; no complete upstream, provider or all-platform parity is claimed."
+    "status": "Released 2026-12-10 (UTC) from source 42d615bab142c9315040ad6ec107837338dc31e5 (PR #96). The tagged release workflow passed on attempt 2 with all gates (run 48454876147: 39 jobs succeeded after rerunning two transient Chord timing flakes). GitHub published 31 package assets plus the experimental PiSharp.Desktop-win-x64-1.8.0-setup.exe Windows installer and PiSharp.Desktop-win-x64-1.8.0.zip; all 31 packages are on NuGet. No separate post-publication consumer verification was run. Explicit platform and provider limitations remain; no complete upstream, provider or all-platform parity is claimed."
   },
   "releaseCandidate": {
     "branch": "main",
     "decisions": [
-      "docs/decisions/0018-pi-1.7.0-sync.md"
+      "docs/decisions/0023-pi-1.8.0-sync.md"
     ],
-    "applicability": "compatibility/sync-1.7.0-applicability.json",
-    "acceptance": "compatibility/sync-1.7.0-acceptance.json",
+    "applicability": "compatibility/sync-1.8.0-applicability.json",
+    "acceptance": "compatibility/sync-1.8.0-acceptance.json",
     "experimental": [
       "PiSharp.Telemetry (PISHARP_TELEMETRY001)",
       "PiSharp.AI.Media (PISHARP_MEDIA001)",
@@ -38,7 +38,7 @@
       "extension UI additions (PISHARP_EXTUI001)",
       "code mode worker admission (PISHARP_CODEMODE001)",
       "TUI additions (PISHARP_TUI001)",
-      "PiSharp.Durable, PiSharp.Durable.Tools and PiSharp.Durable.Sqlite on pi-durable v1.7.0 (PISHARP_DURABLE001)",
+      "PiSharp.Durable, PiSharp.Durable.Tools and PiSharp.Durable.Sqlite on pi-durable v1.8.0 (PISHARP_DURABLE001)",
       "PiSharp.Chord and PiSharp.Chord.Hosting (PISHARP_CHORD001)",
       "PiSharp.Durable.Store (PISHARP_DURABLE001 and PISHARP_CHORD001)",
       "PiSharp.Env.Protocol and PiSharp.Env (PISHARP_ENV001; Env also uses PISHARP_DURABLE001)"
@@ -55,20 +55,21 @@
       "PiSharp.Env.Daemon (separate NativeAOT artifact)",
       "PiSharp.Evals (repository tool)"
     ],
-    "notes": "docs/release-notes/1.7.0.7.md",
-    "changelog": "website/src/content/changelog/1.7.0.7.md",
-    "reviewedUpstreamThrough": "fb0fe823539f6d04850f6e34748c01f01f212e1f"
+    "notes": "docs/release-notes/1.8.0.md",
+    "changelog": "website/src/content/changelog/1.8.0.md",
+    "reviewedUpstreamThrough": "867444aa64f64a5dd69efe74a620530fa5fd37ea"
   },
   "publication": {
     "tagCreated": true,
     "binaryReleasePublished": true,
     "nugetPackagesPublished": true,
-    "publishedOn": "2026-12-09",
-    "publishedAt": "2026-12-09T15:01:40Z",
-    "tagCommit": "a91b3c4fdcaa7adf3b17d15eb7b68d46f463894c",
-    "releaseRun": "48320097344",
-    "desktopAsset": "PiSharp.Desktop-win-x64-1.7.0.7.zip",
-    "evidence": "docs/release-notes/1.7.0.7.md"
+    "publishedOn": "2026-12-10",
+    "publishedAt": "2026-12-10T03:15:47Z",
+    "tagCommit": "42d615bab142c9315040ad6ec107837338dc31e5",
+    "releaseRun": "48454876147",
+    "desktopAsset": "PiSharp.Desktop-win-x64-1.8.0.zip",
+    "desktopInstallerAsset": "PiSharp.Desktop-win-x64-1.8.0-setup.exe",
+    "evidence": "docs/release-notes/1.8.0.md"
   },
   "previousReleases": [
     {
@@ -933,6 +934,37 @@
       "releaseRun": "47977785652",
       "desktopAsset": "PiSharp.Desktop-win-x64-1.7.0.6.zip",
       "evidence": "docs/release-notes/1.7.0.6.md"
+    },
+    {
+      "version": "1.7.0.7",
+      "tag": "v1.7.0.7",
+      "upstreamTag": "v1.7.0",
+      "upstreamCommit": "fb0fe823539f6d04850f6e34748c01f01f212e1f",
+      "upstream": {
+        "repository": "https://github.com/earendil-works/pi",
+        "tag": "v1.7.0",
+        "commit": "fb0fe823539f6d04850f6e34748c01f01f212e1f"
+      },
+      "tagCreated": true,
+      "githubReleasePublished": true,
+      "nugetPackagesPublished": true,
+      "publishedOn": "2026-12-09",
+      "publishedAt": "2026-12-09T15:01:40Z",
+      "tagCommit": "a91b3c4fdcaa7adf3b17d15eb7b68d46f463894c",
+      "releaseRun": "48320097344",
+      "desktopAsset": "PiSharp.Desktop-win-x64-1.7.0.7.zip",
+      "evidence": "docs/release-notes/1.7.0.7.md",
+      "publication": {
+        "tagCreated": true,
+        "binaryReleasePublished": true,
+        "nugetPackagesPublished": true,
+        "publishedOn": "2026-12-09",
+        "publishedAt": "2026-12-09T15:01:40Z",
+        "tagCommit": "a91b3c4fdcaa7adf3b17d15eb7b68d46f463894c",
+        "releaseRun": "48320097344",
+        "desktopAsset": "PiSharp.Desktop-win-x64-1.7.0.7.zip",
+        "evidence": "docs/release-notes/1.7.0.7.md"
+      }
     }
   ],
   "historicalArtifacts": "Earlier private versions and their qualification receipts retain their original identities; no artifact is renamed or relabeled."
