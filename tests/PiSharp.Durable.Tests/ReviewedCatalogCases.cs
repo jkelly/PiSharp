@@ -13,12 +13,12 @@ internal static partial class Program
             var count = 0;
             foreach (var provider in CurrentModelCatalog.Providers)
             {
-                var expected = CurrentModelCatalog.Get(provider)!;
+                var expected = ReviewedModelCatalog.Apply(provider, null)!;
                 var current = DurableBuiltinCatalog.Get(provider)!;
-                Equal(expected.ProviderJsonSha256, current.ProviderJsonSha256, provider + " exact released snapshot");
+                Equal(expected.ProviderJsonSha256, current.ProviderJsonSha256, provider + " exact reviewed snapshot");
                 count += current.Models.Length;
             }
-            Equal(1893, count, "released entries of all model types (Pi 1.9.0)");
+            Equal(1904, count, "released 1.9.0 + reviewed entries of all model types");
             var fable = DurableBuiltinCatalog.Get("anthropic")!.Models.Single(m => m.Id == "claude-fable-5-2");
             Equal(1_000_000, fable.Raw.Value.GetProperty("contextWindow").GetInt32(), "Fable 5.2 context");
             Equal(40m, fable.Cost.Value.GetProperty("output").GetDecimal(), "Fable 5.2 output rate");
@@ -27,6 +27,7 @@ internal static partial class Program
             Check(models.GetModel("anthropic", "claude-fable-5-2") is not null, "Fable 5.2 available to durable callers");
             Equal(13, models.GetModels("qwen-token-plan-individual-cn").Count, "CN individual allowlist (Pi 1.6.0 added three)");
             Check(models.GetModel("openai", "gpt-6.2-sol") is not null && models.GetModel("openai-codex", "gpt-6.2-astra") is not null, "GPT-6.2 available to durable callers");
+            Check(models.GetModel("openai", "gpt-6.3-astra") is not null && models.GetModel("openai-codex", "gpt-6.3-astra") is not null, "GPT-6.3 Astra available to durable callers");
             Check(models.GetModel("qwen-token-plan", "deepseek-v3.2") is null, "retired Team model absent");
             Check(models.GetModel("qwen-token-plan-individual", "glm-5.3") is not null, "international individual GLM 5.3");
             Equal(2, models.GetModelsOfType("classifier", "github-copilot").Length, "Copilot classifier advertised separately");
