@@ -13,14 +13,17 @@ internal static partial class Program
         yield return ("catalog-c19.runtime-overlay-exact-scope", Sync(() =>
         {
             var current = ModelRegistry.Create(new() { MaintainedCatalogPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".absent") });
-            var expected = CurrentModelCatalog.Providers.SelectMany(p => CurrentModelCatalog.Get(p)!.Models)
+            var released = CurrentModelCatalog.Providers.SelectMany(p => CurrentModelCatalog.Get(p)!.Models)
                 .Where(m => m.Type == CatalogModelType.Chat).ToArray();
-            Equal(1703, expected.Length, "released current chat count (Pi 1.9.0)");
+            var expected = CurrentModelCatalog.Providers.SelectMany(p => ReviewedModelCatalog.Apply(p, null)!.Models)
+                .Where(m => m.Type == CatalogModelType.Chat).ToArray();
+            Equal(1703, released.Length, "released current chat count (Pi 1.9.0)");
+            Equal(1714, expected.Length, "effective current chat count (Pi 1.9.0 + reviewed additions)");
             Equal(expected.Length, current.GetAll().Count, "no removed historical entries leak into current catalog");
             foreach (var row in expected)
             {
                 var actual = current.GetAll().Single(m => m.Provider == row.Provider && m.Id == row.Id && m.Type == row.Type);
-                Check(JsonNode.DeepEquals(JsonNode.Parse(row.Raw.ToString()), actual.CloneJson()), row.Provider + "/" + row.Id + " exact released metadata");
+                Check(JsonNode.DeepEquals(JsonNode.Parse(row.Raw.ToString()), actual.CloneJson()), row.Provider + "/" + row.Id + " exact reviewed metadata");
             }
         }));
         yield return ("catalog-c19.anthropic-request-capabilities", Sync(() =>

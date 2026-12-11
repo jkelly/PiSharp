@@ -85,7 +85,7 @@ internal static partial class Program
                 Equal(file.Value.GetString(), CurrentModelCatalog.Get(file.Name[..^5])!.ProviderJsonSha256, file.Name + " byte fingerprint");
             Check(ReferenceEquals(ReleasedModelCatalog.Current.Get("openai"), CurrentModelCatalog.Get("openai")), "the current facade serves the 1.9.0 release");
             var registry = ModelRegistry.Create(new() { MaintainedCatalogPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".absent") });
-            Equal(1703, registry.GetAllOfType(CatalogModelType.Chat).Count, "current chat rows");
+            Equal(1714, registry.GetAllOfType(CatalogModelType.Chat).Count, "current chat rows (1.9.0 + reviewed additions)");
             Equal(86, registry.GetAllOfType(CatalogModelType.Image).Count, "current image rows");
             Equal(104, registry.GetAllOfType(CatalogModelType.Classifier).Count, "current classifier rows");
             Equal(1893, Rows(ReleasedModelCatalog.Current).Count(), "current entries of every type");

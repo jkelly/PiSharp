@@ -175,13 +175,18 @@ internal static class CopilotCatalog
     private static readonly Lazy<ImmutableHashSet<string>> Ids = new(() =>
     {
         using var resource = typeof(CopilotCatalog).Assembly.GetManifestResourceStream("PiSharp.Cli.Models.github-copilot.json");
-        if (resource is null) return [];
-        using var document = JsonDocument.Parse(resource);
         var ids = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
-        foreach (var api in document.RootElement.EnumerateObject())
-            if (api.Value.ValueKind == JsonValueKind.Object)
-                foreach (var model in api.Value.EnumerateObject())
-                    if (model.Name.StartsWith("chat:", StringComparison.Ordinal)) ids.Add(model.Name[5..]);
+        if (resource is not null)
+        {
+            using var document = JsonDocument.Parse(resource);
+            foreach (var api in document.RootElement.EnumerateObject())
+                if (api.Value.ValueKind == JsonValueKind.Object)
+                    foreach (var model in api.Value.EnumerateObject())
+                        if (model.Name.StartsWith("chat:", StringComparison.Ordinal)) ids.Add(model.Name[5..]);
+        }
+        if (PiSharp.AI.Catalogs.ReviewedModelCatalog.Apply("github-copilot", null) is { } reviewed)
+            foreach (var model in reviewed.Models)
+                if (model.Type == PiSharp.AI.Catalogs.CatalogModelType.Chat) ids.Add(model.Id);
         return ids.ToImmutable();
     });
     public static bool Contains(string id) => Ids.Value.Contains(id);
