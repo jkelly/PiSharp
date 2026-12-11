@@ -12,6 +12,7 @@ internal static partial class Program
     [
         ("sync190.google-ai-ultra-oauth-and-catalog", Sync(Sync190GoogleAiUltra)),
         ("sync190.model-rank-and-label-resolver-and-listing", Sync190RankAndLabel),
+        ("reviewed.gpt-6.3-astra-catalog-additions", Sync(ReviewedGpt63Astra)),
     ];
 
     private static void Sync190GoogleAiUltra()
@@ -111,5 +112,44 @@ internal static partial class Program
             Check(lines[1].Contains("alpha-preset", StringComparison.Ordinal) && lines[2].Contains("zeta-cache", StringComparison.Ordinal),
                 "listing sorts by rank before id: " + allOut);
         });
+    }
+
+    private static void ReviewedGpt63Astra()
+    {
+        // CurrentModelCatalog stays byte-pinned to @earendil-works/pi-ai@1.9.0; ReviewedModelCatalog layers GPT-6.3 Astra on top.
+        Check(!CurrentModelCatalog.Get("openai")!.Models.Any(m => m.Id == "gpt-6.3-astra"), "1.9.0 pinned shard stays immutable");
+        var registry = ModelRegistry.Create(new());
+        var expected = new (string Provider, string Id, string Api, int Context)[]
+        {
+            ("openai", "gpt-6.3-astra", "openai-responses", 272000),
+            ("openai-codex", "gpt-6.3-astra", "openai-codex-responses", 272000),
+            ("azure", "gpt-6.3-astra", "azure-openai-responses", 1050000),
+            ("openrouter", "openai/gpt-6.3-astra", "openai-completions", 1050000),
+            ("github-copilot", "gpt-6.3-astra", "openai-responses", 1050000),
+            ("cloudflare-ai-gateway", "gpt-6.3-astra", "openai-responses", 1050000),
+            ("opencode", "gpt-6.3-astra", "openai-responses", 1050000),
+            ("amazon-bedrock", "global.openai.gpt-6.3-astra", "bedrock-converse-stream", 1050000),
+            ("amazon-bedrock", "openai.gpt-6.3-astra", "bedrock-converse-stream", 1050000),
+            ("amazon-bedrock", "us.openai.gpt-6.3-astra", "bedrock-converse-stream", 1050000),
+            ("vercel-ai-gateway", "openai/gpt-6.3-astra", "anthropic-messages", 1050000),
+        };
+        foreach (var (provider, id, api, context) in expected)
+        {
+            var model = registry.Find(provider, id);
+            Check(model is not null, $"missing {provider}/{id}");
+            Equal(api, model!.Api, $"{provider}/{id} api");
+            Equal(context, model.ContextWindow, $"{provider}/{id} contextWindow");
+            Equal(128000, model.MaxTokens, $"{provider}/{id} maxTokens");
+            Check(model.Reasoning, $"{provider}/{id} reasoning");
+        }
+        var openai = registry.Find("openai", "gpt-6.3-astra")!;
+        Equal("GPT-6.3 Astra", openai.Name, "openai display name");
+        var cost = openai.Pinned!.Raw.Value.GetProperty("cost");
+        Equal(8m, cost.GetProperty("input").GetDecimal(), "openai input cost");
+        Equal(40m, cost.GetProperty("output").GetDecimal(), "openai output cost");
+        Equal(0.4m, cost.GetProperty("cacheRead").GetDecimal(), "openai cacheRead cost");
+        Equal(10m, cost.GetProperty("cacheWrite").GetDecimal(), "openai cacheWrite cost");
+        Equal(272000, cost.GetProperty("tiers")[0].GetProperty("inputTokensAbove").GetInt32(), "openai long-context tier threshold");
+        Check(CopilotCatalog.Contains("gpt-6.3-astra"), "CopilotCatalog contains gpt-6.3-astra");
     }
 }

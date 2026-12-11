@@ -10,6 +10,7 @@ namespace PiSharp.AI.Catalogs;
 public static class ReviewedModelCatalog
 {
     private static readonly JsonObject[] Bundles = [Load("reviewed-2026-11-08.json"), Load("reviewed-2026-11-10.json")];
+    private static readonly JsonObject[] CurrentReleaseBundles = [Load("reviewed-2026-12-11.json")];
     public const string UpstreamCommit = CurrentModelCatalog.SourceCommit;
     public const string HistoricalReviewedCommit = "7d073328e44337d3292a7db9b0f0308f679c5e97";
     public static ImmutableArray<string> AdditionalProviders { get; } = ["qwen-token-plan-individual-cn"];
@@ -17,8 +18,13 @@ public static class ReviewedModelCatalog
     public static FrozenModelCatalog? Apply(string provider, FrozenModelCatalog? baseline)
     {
         // A complete newer release supersedes earlier reviewed corrections and additions,
-        // including models removed from that release. Explicit host/user layers still run later.
-        if (CurrentModelCatalog.Get(provider) is { } current) return current;
+        // including models removed from that release. Post-release reviewed additions layer on top,
+        // and explicit host/user layers still run later.
+        if (CurrentModelCatalog.Get(provider) is { } current)
+        {
+            foreach (var bundle in CurrentReleaseBundles) current = Apply(bundle, provider, current)!;
+            return current;
+        }
         foreach (var bundle in Bundles) baseline = Apply(bundle, provider, baseline);
         return baseline;
     }
