@@ -1,4 +1,4 @@
-// Pi f9a26365568127461c47a07a37dcb42c140a3ac5 (MIT): packages/coding-agent/src/core/system-prompt.ts and packages/coding-agent/src/core/skills.ts:formatSkillsForPrompt.
+// Pi 85d8aa1104042064da11f68c1f77cbd931dbb769 (MIT): packages/coding-agent/src/core/system-prompt.ts and packages/coding-agent/src/core/skills.ts:formatSkillsForPrompt.
 using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -21,6 +21,7 @@ internal static class OriginalSystemPromptBuilder
             SelectedTools = Copy(selected), HiddenTools = Copy(input.HiddenTools), ToolSnippets = Copy(input.ToolSnippets),
             ToolGuidelines = Copy(input.ToolGuidelines).Select(row => KeyValuePair.Create(row.Key, Copy(row.Value))).ToImmutableArray(),
             PromptGuidelines = Copy(input.PromptGuidelines), Sections = Copy(input.Sections),
+            Model = input.Model is { } model ? model with { } : null,
             ContextFiles = Copy(input.ContextFiles).Select(row => row with { }).ToImmutableArray(),
             Skills = Copy(input.Skills).Select(row => row with { SourceInfo = JsonData.FromElement(row.SourceInfo.Value) }).ToImmutableArray()
         };
@@ -36,6 +37,7 @@ internal static class OriginalSystemPromptBuilder
                 throw new ArgumentException("Invalid system prompt section name or content.");
         if (frozen.AppendSystemPrompt is null || frozen.PromptGuidelines.Any(value => value is null) || frozen.HiddenTools.Any(value => value is null) ||
             frozen.ToolSnippets.Any(row => row.Value is null) || frozen.ToolGuidelines.Any(row => row.Value.Any(value => value is null)) ||
+            frozen.Model is { } m && (m.Id is null || m.Name is null || m.Provider is null) ||
             frozen.ContextFiles.Any(row => row.Path is null || row.Content is null) ||
             frozen.Skills.Any(row => row.Name is null || row.Description is null || row.FilePath is null || row.BaseDir is null))
             throw new ArgumentException("Invalid admitted prompt value.");
@@ -69,6 +71,7 @@ internal static class OriginalSystemPromptBuilder
             ["skills"] = input.Skills.Select(row => new { name = row.Name, description = row.Description, filePath = row.FilePath,
                 baseDir = row.BaseDir, sourceInfo = row.SourceInfo.Value, disableModelInvocation = row.DisableModelInvocation })
         };
+        if (input.Model is not null) values["model"] = new { id = input.Model.Id, name = input.Model.Name, provider = input.Model.Provider };
         if (input.CustomPrompt is not null) values["customPrompt"] = input.CustomPrompt;
         if (input.ForceSystemPrompt is not null) values["forceSystemPrompt"] = input.ForceSystemPrompt;
         return JsonData.Parse(JsonSerializer.Serialize(values));
@@ -117,6 +120,8 @@ internal static class OriginalSystemPromptBuilder
         {
             var skills = FormatSkills(input.Skills, read).Trim(); if (skills.Length != 0) Put("skills", skills);
         }
+        // Some models (Qwen4) reason far less on agent turns when the prompt does not name them.
+        if (input.Model is { } activeModel) Put("model", RenderModel(activeModel));
         Put("cwd", snapshot.Cwd.Replace('\\', '/'));
         foreach (var row in input.Sections) if (row.Value.Length != 0) Put(row.Key, row.Value);
         return sections.Select(row => KeyValuePair.Create(row.Key, row.Key == "preamble" ? row.Value : $"<{row.Key}>\n{row.Value}\n</{row.Key}>")).ToImmutableArray();
@@ -138,6 +143,12 @@ internal static class OriginalSystemPromptBuilder
         foreach (var skill in visible) lines.Add($"  <skill>\n    <name>{Xml(skill.Name)}</name>\n    <description>{Xml(skill.Description)}</description>\n    <location>{Xml(skill.FilePath)}</location>\n  </skill>");
         lines.Add("</available_skills>"); return string.Join("\n", lines);
     }
+    private static string RenderModel(OriginalPromptModel model)
+    {
+        var details = model.Name == model.Id ? $"provider: {model.Provider}" : $"id: {model.Id}, provider: {model.Provider}";
+        return $"You are powered by the model {model.Name} ({details}).";
+    }
+
     private static string Xml(string value) => value.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;").Replace("'", "&apos;");
     internal static JsonData Message(OriginalSystemPromptSnapshot snapshot, long timestamp, bool allowForce = true)
     {

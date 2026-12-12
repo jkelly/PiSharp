@@ -1,4 +1,4 @@
-// Pi f9a26365568127461c47a07a37dcb42c140a3ac5 (MIT): packages/durable/src/harness/registry.ts. Installs and subscriptions may come from any
+// Pi 85d8aa1104042064da11f68c1f77cbd931dbb769 (MIT): packages/durable/src/harness/registry.ts. Installs and subscriptions may come from any
 // thread, so the current state and the listener list are guarded by a short lock; listeners run outside it, synchronously, after the new
 // state is published.
 using System.Collections.Immutable;
@@ -22,7 +22,8 @@ public static partial class Registry
 
     private const string SectionKeyPattern = "/^[a-z][a-z0-9_-]*$/";
 
-    /// <summary>Unique tool names and section keys within one extension; valid, unreserved section keys.</summary>
+    /// <summary>Unique tool names and section keys within one extension; section keys non-empty and unreserved, a tagged section's
+    /// key a valid tag name.</summary>
     private static void ValidateExtension(Extension extension)
     {
         var tools = new HashSet<string>(StringComparer.Ordinal);
@@ -32,7 +33,9 @@ public static partial class Registry
         foreach (var section in extension.Sections ?? [])
         {
             var key = section.Key;
-            if (!SectionKey().IsMatch(key)) throw new ArgumentException($"Section key {JsonValue.String(key).ToJson()} must match {SectionKeyPattern}");
+            if (key.Length == 0) throw new ArgumentException($"Extension {extension.Name} has a section with an empty key");
+            // The key of a tagged section is its text's tag; an untagged section's key only names it.
+            if (section.Tag != false && !SectionKey().IsMatch(key)) throw new ArgumentException($"Tagged section key {JsonValue.String(key).ToJson()} must match {SectionKeyPattern}");
             if (key == Agents.InstructionsKey) throw new InvalidOperationException($"Section key {key} is reserved for the agent's instructions");
             if (!sections.Add(key)) throw new InvalidOperationException($"Extension {extension.Name} has two sections with key {key}");
         }

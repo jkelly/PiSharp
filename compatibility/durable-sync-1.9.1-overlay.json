@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "tag": "v1.9.1",
+    "commit": "85d8aa1104042064da11f68c1f77cbd931dbb769",
+    "tree": "97b70ca2f99bfb056b04801f24aafe9a26dfd79a"
+  },
+  "previous": {
+    "tag": "v1.9.0",
+    "commit": "1a6ac0bd5f435e21e35f1f9314ac24765664820d",
+    "tree": "54b51b8480c39e71c32030f8a187a5dee246b0a3"
+  },
+  "targetLock": "compatibility/target.lock.json",
+  "preservedMap": "compatibility/durable-port-map.v1.5.0.json",
+  "preservedMapSha256": "45fb24e89fb9d0c63ccc2fd8c05dd6e66f3b63fad0d7500f2964303380690ee2",
+  "previousOverlay": "compatibility/durable-sync-1.9.0-overlay.json",
+  "scope": "Changed Durable files and mapped Chord files used by Durable. Locations identify native counterparts; the overlay records source coverage, not execution evidence.",
+  "rows": [
+    {
+      "upstream": "packages/durable/CHANGELOG.md",
+      "change": "M",
+      "beforeBlob": "7ff8383c8b7a94e118a2c342e9ea196ad3842289",
+      "afterBlob": "b0d26d36f938bdce70aad39e90fa7e0cde458060",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/README.md",
+      "change": "M",
+      "beforeBlob": "86746d1b49f99dc27da1d660f9179c6cf411df85",
+      "afterBlob": "4f1c93122822bbdad7a2081e7600c9e1f454ea2c",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/docs/spec.md",
+      "change": "M",
+      "beforeBlob": "7dc4fc7c0c4d3b7dd4fac7f02eab997bd3291ba3",
+      "afterBlob": "e9269587248bfecefb35fa25d6bbfe7babb71c5d",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/package.json",
+      "change": "M",
+      "beforeBlob": "d7556279bd58b6dc48c38a5a64cbf520ff827d54",
+      "afterBlob": "6f60833951376f9fd7e0b05b44836b4eb79095ae",
+      "nativeLocation": null
+    },
+    {
+      "upstream": "packages/durable/src/codemode/describe.ts",
+      "change": "M",
+      "beforeBlob": "b1ed49c2745cf2913f4038b81c825b91f2cbaf20",
+      "afterBlob": "18c71e8aff7c815234280f79b54a8a944aa004f5",
+      "nativeLocation": [
+        "src/PiSharp.Durable.Tools/Codemode/Describe.cs",
+        "src/PiSharp.Durable.Tools/Codemode/Codemode.cs"
+      ]
+    },
+    {
+      "upstream": "packages/durable/src/env/index.ts",
+      "change": "M",
+      "beforeBlob": "9ea233997241accaa1da5d6ebde5f7672e9a57bc",
+      "afterBlob": "283a1379c438351171b9ad422a5505e46631878d",
+      "nativeLocation": "src/PiSharp.Durable/Env/Env.cs"
+    },
+    {
+      "upstream": "packages/durable/src/harness/registry.ts",
+      "change": "M",
+      "beforeBlob": "a30b9413fb1d956db06501c3112850004b1c63b3",
+      "afterBlob": "f326ccdc8e07c6ee00cd9f27925e760e6b564347",
+      "nativeLocation": "src/PiSharp.Durable/Harness/Registry.cs"
+    },
+    {
+      "upstream": "packages/durable/src/harness/types.ts",
+      "change": "M",
+      "beforeBlob": "71c37ff8b7a6d19d3c8223e19175a67e787baac5",
+      "afterBlob": "53d732d44a243632a062f4dd5283c78eefe644c7",
+      "nativeLocation": "src/PiSharp.Durable/Harness/Types.cs"
+    },
+    {
+      "upstream": "packages/durable/test/codemode-describe.test.ts",
+      "change": "M",
+      "beforeBlob": "85d57a15752b3ec50c972bcaba104e346bebde9f",
+      "afterBlob": "d99e3d2b84d1691a9d646955e9a6617eac64ec02",
+      "nativeLocation": [
+        "tests/PiSharp.Durable.Tests/CodemodeDescribeCases.cs",
+        "tests/PiSharp.Durable.Tests/Sync160CodemodeCases.cs"
+      ]
+    },
+    {
+      "upstream": "packages/durable/test/harness-registry.test.ts",
+      "change": "M",
+      "beforeBlob": "b51002576de8b7088616bfeea772dcd95342e33b",
+      "afterBlob": "efb826bcbcaf474a3dab254d5eb325622a57777a",
+      "nativeLocation": "tests/PiSharp.Durable.Tests/Harness/HarnessRegistryCases.cs"
+    }
+  ]
+}

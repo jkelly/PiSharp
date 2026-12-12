@@ -140,7 +140,7 @@ internal static partial class Program
             var skills = "<skills>\nThe following skills provide specialized instructions for specific tasks.\nUse the read tool to load a skill's file when the task matches its description.\n" +
                 "Resolve relative paths against the skill's directory (parent of SKILL.md). Use absolute paths in tool calls.\n\n" +
                 $"<available_skills>\n  <skill>\n    <name>deploy</name>\n    <description>Deploy the app &lt;safely&gt;</description>\n    <location>{skill}</location>\n  </skill>\n</available_skills>\n</skills>";
-            expected = expected.Replace("\n\n<cwd>\n", "\n\n" + skills + "\n\n<cwd>\n", StringComparison.Ordinal);
+            expected = expected.Replace("\n\n<model>\n", "\n\n" + skills + "\n\n<model>\n", StringComparison.Ordinal);
             Equal(expected, system, "prompt with context, addendum and skills");
         }),
     ];

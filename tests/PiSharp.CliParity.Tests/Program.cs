@@ -52,6 +52,7 @@ internal static partial class Program
         cases.AddRange(LlamaCases());
         cases.AddRange(Sync160LlamaCases());
         cases.AddRange(Sync190Cases());
+        cases.AddRange(Sync191Cases());
         cases.AddRange(Sync160DiagnosticsCases());
         cases.AddRange(CloseoutCases());
         cases.AddRange(ThinkingClampCases());

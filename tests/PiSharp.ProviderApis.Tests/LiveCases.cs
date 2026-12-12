@@ -43,7 +43,7 @@ internal static partial class Program
         var far = 4_000_000_000_000L;
         await File.WriteAllTextAsync(authPath, $$$"""
             {"openai-codex":{"type":"oauth","refresh":"cr","access":"{{{CodexToken}}}","expires":{{{far}}},"accountId":"acct-123"},
-             "github-copilot":{"type":"oauth","refresh":"gh","access":"{{{CopilotToken}}}","expires":{{{far}}},"availableModelIds":["kimi-k3"]},
+             "github-copilot":{"type":"oauth","refresh":"gh","access":"{{{CopilotToken}}}","expires":{{{far}}},"availableModelIds":["gemini-4-carbon"]},
              "openai":{"type":"oauth","refresh":"or","access":"chatgpt-access","expires":{{{far}}},"clientId":"c"},
              "cloudflare-ai-gateway":{"type":"api_key","key":"cf-key","env":{"CLOUDFLARE_ACCOUNT_ID":"acct","CLOUDFLARE_GATEWAY_ID":"gw"}} }
             """);
@@ -68,7 +68,7 @@ internal static partial class Program
         var codex = await Send("openai-codex", "gpt-5.6-sol");
         Check(codex.Url == "https://chatgpt.com/backend-api/codex/responses" && codex.Header("chatgpt-account-id") == "acct-123" &&
             codex.Header("authorization") == "Bearer " + CodexToken, "codex live route");
-        var copilot = await Send("github-copilot", "kimi-k3");
+        var copilot = await Send("github-copilot", "gemini-4-carbon");
         Check(copilot.Url == "https://api.individual.githubcopilot.com/chat/completions" && copilot.Header("authorization") == "Bearer " + CopilotToken &&
             copilot.Header("x-initiator") == "user", "copilot live route");
         var hidden = await Throws<LiveSessionException>(() => Task.FromResult(LiveSessionSelection.Parse("github-copilot", "claude-sonnet-4.6", "512").Connect(Runtime(new()))));

@@ -31,7 +31,7 @@ internal static partial class Program
         var blobs = new Dictionary<string, string>
         {
             [PiConfigurationSchemas.ModelsFileName] = "3246eb5b1072865463eb62d28bafeb5ef06a65c7", // v1.7.0
-            [PiConfigurationSchemas.SettingsFileName] = "21a75c930ca0f8deb7677035016662ba73ac94b5", // v1.9.0
+            [PiConfigurationSchemas.SettingsFileName] = "773b4757fbc42469029b041b50e0f2021bd09954", // v1.9.1
             [PiConfigurationSchemas.KeybindingsFileName] = "aa3b3e9be501475ce465855ee676abe32b8b9c2e",
             [PiConfigurationSchemas.ThemeFileName] = "95350a58db931d116d982d3212dbfd2c5c946760",
             [PiConfigurationSchemas.McpFileName] = "1c5f8ed5542c929758a8a64ce625da7395237cbc", // v1.8.0

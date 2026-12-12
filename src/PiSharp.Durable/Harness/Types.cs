@@ -583,6 +583,9 @@ public record ToolRegistration
     /// <summary>JSON Schema of the arguments: any JSON Schema object, which the Harness validates and coerces them against (pi-schema)
     /// before <see cref="Execute"/>.</summary>
     public JsonObjectValue Parameters { get; init; } = EmptyParameters;
+    /// <summary>The tool's own code-mode namespace, over its extension's: an extension whose tools fall into several namespaces
+    /// (one per MCP server) declares each with its tools.</summary>
+    public ToolNamespace? Namespace { get; init; }
     /// <summary>pi-ai <c>Tool.constrainedSampling</c> (wire JSON: <c>false</c> or a <c>ConstrainedSamplingConfig</c> such as
     /// <c>{type: "grammar", variants: {...}}</c>): how providers that support it constrain the tool's input. Enters the transcript with the
     /// declaration; null leaves it out.</summary>

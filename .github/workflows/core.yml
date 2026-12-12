@@ -85,7 +85,7 @@ jobs:
         shell: bash
         run: |
           git init "$RUNNER_TEMP/pi"
-          git -C "$RUNNER_TEMP/pi" fetch --depth 1 https://github.com/earendil-works/pi 7d073328e44337d3292a7db9b0f0308f679c5e97 f9a26365568127461c47a07a37dcb42c140a3ac5 06a466935536f8c9bcacb2d5efc0fc021be1bdff b4afdddf44e059c67ccf5097e5317d913521b470 faac585884ae2c013a6b1400f3e9e77f10b34bac fb0fe823539f6d04850f6e34748c01f01f212e1f 867444aa64f64a5dd69efe74a620530fa5fd37ea 1a6ac0bd5f435e21e35f1f9314ac24765664820d
+          git -C "$RUNNER_TEMP/pi" fetch --depth 1 https://github.com/earendil-works/pi 7d073328e44337d3292a7db9b0f0308f679c5e97 f9a26365568127461c47a07a37dcb42c140a3ac5 06a466935536f8c9bcacb2d5efc0fc021be1bdff b4afdddf44e059c67ccf5097e5317d913521b470 faac585884ae2c013a6b1400f3e9e77f10b34bac fb0fe823539f6d04850f6e34748c01f01f212e1f 867444aa64f64a5dd69efe74a620530fa5fd37ea 1a6ac0bd5f435e21e35f1f9314ac24765664820d 85d8aa1104042064da11f68c1f77cbd931dbb769
           git -C "$RUNNER_TEMP/pi" checkout --detach 7d073328e44337d3292a7db9b0f0308f679c5e97
           test "$(git -C "$RUNNER_TEMP/pi" rev-parse HEAD)" = 7d073328e44337d3292a7db9b0f0308f679c5e97
           git -C "$RUNNER_TEMP/pi" tag v1.5.0 f9a26365568127461c47a07a37dcb42c140a3ac5
@@ -95,6 +95,7 @@ jobs:
           git -C "$RUNNER_TEMP/pi" tag v1.7.0 fb0fe823539f6d04850f6e34748c01f01f212e1f
           git -C "$RUNNER_TEMP/pi" tag v1.8.0 867444aa64f64a5dd69efe74a620530fa5fd37ea
           git -C "$RUNNER_TEMP/pi" tag v1.9.0 1a6ac0bd5f435e21e35f1f9314ac24765664820d
+          git -C "$RUNNER_TEMP/pi" tag v1.9.1 85d8aa1104042064da11f68c1f77cbd931dbb769
       - name: Required historical exact-object checks (no skipped upstream check)
         env:
           PI_REQUIRE_UPSTREAM: '1'
@@ -135,15 +136,23 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/pi" rev-parse HEAD)" = 867444aa64f64a5dd69efe74a620530fa5fd37ea
           node --test tools/CompatibilityReport/sync-1.8.0-source.test.mjs
           node tools/CompatibilityReport/accept-sync-1.8.0.mjs --check
-      - name: Required current Pi 1.9.0 source and Durable mapping checks
+      - name: Required preserved Pi 1.9.0 source and applicability checks
         env:
           PI_REQUIRE_UPSTREAM: '1'
           PI_UPSTREAM_V1_9_0: ${{ runner.temp }}/pi
         run: |
-          git -C "$RUNNER_TEMP/pi" checkout --detach "$(jq -r '.source.commit' compatibility/target.lock.json)"
+          git -C "$RUNNER_TEMP/pi" checkout --detach 1a6ac0bd5f435e21e35f1f9314ac24765664820d
+          test "$(git -C "$RUNNER_TEMP/pi" rev-parse HEAD)" = 1a6ac0bd5f435e21e35f1f9314ac24765664820d
           node --test tools/CompatibilityReport/sync-1.9.0-source.test.mjs
           node tools/CompatibilityReport/accept-sync-1.9.0.mjs --check
-          node tools/DurablePortMap/sync-1.9.0.mjs "$RUNNER_TEMP/pi" --check
+      - name: Required current Pi 1.9.1 source and Durable mapping checks
+        env:
+          PI_REQUIRE_UPSTREAM: '1'
+          PI_UPSTREAM_V1_9_1: ${{ runner.temp }}/pi
+        run: |
+          git -C "$RUNNER_TEMP/pi" checkout --detach "$(jq -r '.source.commit' compatibility/target.lock.json)"
+          node --test tools/CompatibilityReport/sync-1.9.1-source.test.mjs
+          node tools/DurablePortMap/sync-1.9.1.mjs "$RUNNER_TEMP/pi" --check
           node tools/CompatibilityReport/verify-baseline.mjs --upstream "$RUNNER_TEMP/pi"
 
   templates:

@@ -1,4 +1,4 @@
-// Pi faac585884ae2c013a6b1400f3e9e77f10b34bac (MIT): packages/durable/src/codemode/describe.ts.
+// Pi 85d8aa1104042064da11f68c1f77cbd931dbb769 (MIT): packages/durable/src/codemode/describe.ts.
 // - renderToolSample and toCodemodeIdentifier are PiSharp.Codemode's CodemodeDeclarations.RenderToolSample and
 //   CodemodeIdentifier.ToIdentifier (ports of pi-codemode's declarations.ts and identifier.ts); a tool's declaration is a CodemodeTool whose
 //   schemas are the registration's JSON.
@@ -70,8 +70,9 @@ internal static class CodemodeDescribe
         return new(tools, declared);
     }
 
-    /// <summary>The namespace of each tool the extensions bring, by tool name: its extension's <see cref="Extension.Namespace"/> (upstream
-    /// <c>namespacesOf</c>). A tool several extensions name belongs to the first one's (with none when the first declares none).</summary>
+    /// <summary>The namespace of each tool the extensions bring, by tool name: its own <see cref="ToolRegistration.Namespace"/>, else
+    /// its extension's <see cref="Extension.Namespace"/> (upstream <c>namespacesOf</c>). A tool several extensions name belongs to the
+    /// first one's (with none when it and the first declare none).</summary>
     public static IReadOnlyDictionary<string, ToolNamespace> NamespacesOf(IEnumerable<Extension> extensions)
     {
         var namespaces = new Dictionary<string, ToolNamespace>(StringComparer.Ordinal);
@@ -80,19 +81,26 @@ internal static class CodemodeDescribe
             foreach (var tool in extension.Tools ?? [])
             {
                 if (!seen.Add(tool.Name)) continue;
-                if (extension.Namespace is { } found) namespaces[tool.Name] = found;
+                if ((tool.Namespace ?? extension.Namespace) is { } found) namespaces[tool.Name] = found;
             }
         return namespaces;
     }
 
-    /// <summary>The namespaces the extensions declare, by name (the first declaration of a name wins), sorted by name (upstream
-    /// <c>declaredNamespaces</c>).</summary>
+    /// <summary>The namespaces the extensions declare, theirs and their tools' own, by name (the first declaration of a name wins),
+    /// sorted by name (upstream <c>declaredNamespaces</c>).</summary>
     public static IReadOnlyList<ToolNamespace> DeclaredNamespaces(IEnumerable<Extension> extensions)
     {
         var byName = new List<ToolNamespace>();
         var names = new HashSet<string>(StringComparer.Ordinal);
+        void Declare(ToolNamespace? found)
+        {
+            if (found is not null && names.Add(found.Name)) byName.Add(found);
+        }
         foreach (var extension in extensions)
-            if (extension.Namespace is { } found && names.Add(found.Name)) byName.Add(found);
+        {
+            Declare(extension.Namespace);
+            foreach (var tool in extension.Tools ?? []) Declare(tool.Namespace);
+        }
         return [.. byName.OrderBy(found => found.Name, StringComparer.InvariantCulture)];
     }
 

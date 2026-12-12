@@ -1,4 +1,4 @@
-// Pi faac585884ae2c013a6b1400f3e9e77f10b34bac (MIT): packages/tui/src/utils.ts.
+// Pi 85d8aa1104042064da11f68c1f77cbd931dbb769 (MIT): packages/tui/src/utils.ts.
 using System.Text;
 using System.Text.RegularExpressions;
 using PiSharp.Tui.Input;
@@ -97,8 +97,8 @@ public static partial class TextUtils
     public static int VisibleWidth(string str)
     {
         if (str.Length == 0) return 0;
-        var ascii = AsciiVisibleWidth(str);
-        if (ascii != -1) return ascii;
+        var simple = SimpleVisibleWidth(str);
+        if (simple != -1) return simple;
         lock (WidthGate) if (WidthCache.TryGetValue(str, out var cached)) return cached;
         var clean = str.Contains('\t') ? str.Replace("\t", "   ", StringComparison.Ordinal) : str;
         if (clean.Contains('\u001b'))
@@ -114,7 +114,7 @@ public static partial class TextUtils
             clean = stripped.Append(clean, copyFrom, clean.Length - copyFrom).ToString();
         }
         var width = 0;
-        foreach (var segment in Graphemes(clean)) width += GraphemeWidth(segment);
+        foreach (var (start, length) in GraphemeRanges(clean)) width += RangeWidth(clean, start, length);
         lock (WidthGate)
         {
             if (WidthCache.Count >= 512 && WidthOrder.TryDequeue(out var oldest)) WidthCache.Remove(oldest);
@@ -123,13 +123,13 @@ public static partial class TextUtils
         return width;
     }
 
-    private static int AsciiVisibleWidth(string str)
+    private static int SimpleVisibleWidth(string str)
     {
         var width = 0; var i = 0;
         while (i < str.Length)
         {
             var code = str[i];
-            if (code is >= ' ' and <= '~') { width++; i++; }
+            if (code is >= ' ' and <= '~' or >= '\u2500' and <= '\u259f') { width++; i++; }
             else if (code == '\t') { width += 3; i++; }
             else if (code == '\u001b')
             {

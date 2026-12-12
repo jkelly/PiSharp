@@ -52,9 +52,11 @@ internal sealed partial class OfflineSessionProfile
         }
         // Read acknowledged executable selection, including while reload holds its
         // replacement reservation. Do not call ordinary mutation availability APIs.
-        var tools = expected.Session.Snapshot.Agent.Tools.Select(tool => tool.Name).ToImmutableArray();
+        var agent = expected.Session.Snapshot.Agent;
+        var tools = agent.Tools.Select(tool => tool.Name).ToImmutableArray();
+        var model = _piEntry || _live is not null ? PromptModel(agent.Model) : snapshot.Input.Model;
         if (!ReferenceEquals(owner.Current, expected)) throw new InvalidOperationException("Prompt capture crossed replacement.");
-        return snapshot with { SelectedTools = tools, Input = snapshot.Input with { SelectedTools = tools } };
+        return snapshot with { SelectedTools = tools, Input = snapshot.Input with { SelectedTools = tools, Model = model } };
     }
     private void BindOriginalPromptReads(PiSharp.Cli.Extensions.NativeExtensionActivation activation)
         => activation.ConfigureOriginalSystemPromptReads(attachment => CaptureOriginalSystemPrompt(attachment).Options);
@@ -71,7 +73,9 @@ internal sealed partial class OfflineSessionProfile
             if (!runtimeViews.TryGetValue(candidate, out var view) || originalPromptViews.TryGetValue(view, out _))
                 throw new InvalidOperationException("Prompt publication requires a fresh staged view.");
             var snapshot = originalPromptReloadInputs.TryGetValue(payload, out var supplied)
-                ? OriginalSystemPromptBuilder.Capture(supplied, Workspace, inherited.SelectedTools) : inherited;
+                ? OriginalSystemPromptBuilder.Capture(supplied.Model is null && inherited.Input.Model is not null
+                    ? supplied with { Model = inherited.Input.Model } : supplied, Workspace, inherited.SelectedTools)
+                : inherited;
             stagedView = view; slot = new(snapshot, 0); originalPromptViews.Add(view, slot); originalPromptAttachments.Add(candidate, slot);
         }
         return () =>

@@ -78,7 +78,7 @@ internal static partial class Program
         var directory = Temp("long-transcript"); var authPath = Path.Combine(directory, "auth.json"); var far = 4_000_000_000_000L;
         await File.WriteAllTextAsync(authPath, $$$"""
             {"openai-codex":{"type":"oauth","refresh":"cr","access":"{{{CodexToken}}}","expires":{{{far}}},"accountId":"acct-123"},
-             "github-copilot":{"type":"oauth","refresh":"gh","access":"{{{CopilotToken}}}","expires":{{{far}}},"availableModelIds":["kimi-k3","claude-sonnet-4.6"]},
+             "github-copilot":{"type":"oauth","refresh":"gh","access":"{{{CopilotToken}}}","expires":{{{far}}},"availableModelIds":["gemini-4-carbon","claude-sonnet-4.6"]},
              "cloudflare-ai-gateway":{"type":"api_key","key":"cf-key","env":{"CLOUDFLARE_ACCOUNT_ID":"acct","CLOUDFLARE_GATEWAY_ID":"gw"}} }
             """);
         var http = new FakeHttp();
@@ -105,7 +105,7 @@ internal static partial class Program
             ("pi-messages", "radius", LongModel("radius", "pi-messages")),
             ("bedrock-converse-stream", "amazon-bedrock", "amazon.nova-lite-v1:0"),
             ("openai-codex-responses", "openai-codex", "gpt-5.6-sol"),
-            ("github-copilot-completions", "github-copilot", "kimi-k3"), ("github-copilot-anthropic", "github-copilot", "claude-sonnet-4.6"),
+            ("github-copilot-completions", "github-copilot", "gemini-4-carbon"), ("github-copilot-anthropic", "github-copilot", "claude-sonnet-4.6"),
             ("cloudflare-workers-ai", "cloudflare-workers-ai", "@cf/zai-org/glm-5.3"),
             ("cloudflare-ai-gateway", "cloudflare-ai-gateway", "claude-fable-5"),
         };

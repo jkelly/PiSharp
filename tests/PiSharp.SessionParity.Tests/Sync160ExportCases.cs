@@ -74,7 +74,15 @@ internal static partial class Program
             var template = SessionHtmlExport.ReadAsset("template.js");
             Check(template.Contains("onclick=\"if(window.getSelection().toString()||event.target.closest('a'))return;this.classList.toggle('expanded')\"",
                 StringComparison.Ordinal), "expandable ANSI output handler");
-            Equal("f7961ffb1ac9fc4dc6659ac6df97dc2bc777c494", SessionHtmlExport.AssetBlobs["template.js"], "template.js is the v1.6.0 blob");
+            Equal("8659258d852a85753743031ccf4dd697aa25087f", SessionHtmlExport.AssetBlobs["template.js"], "template.js is the v1.9.1 blob");
+        }),
+
+        Case("sync191.export-html.usage-counts-tool-result-usage-compaction-and-branch-summary", () =>
+        {
+            // #12763 (v1.9.1): template.js accumulates token/cost totals across assistant, toolResult, usage, compaction, and branch_summary entries.
+            var template = SessionHtmlExport.ReadAsset("template.js");
+            foreach (var needle in new[] { "msg.usage", "'assistant'", "'toolResult'", "'usage'", "'compaction'", "'branch_summary'" })
+                Check(template.Contains(needle, StringComparison.Ordinal), "template.js contains " + needle);
         }),
     ];
 }

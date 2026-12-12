@@ -1,4 +1,4 @@
-// Pi 06a466935536f8c9bcacb2d5efc0fc021be1bdff (MIT): packages/coding-agent/src/core/system-prompt.ts.
+// Pi 85d8aa1104042064da11f68c1f77cbd931dbb769 (MIT): packages/coding-agent/src/core/system-prompt.ts.
 using System.Collections.Immutable;
 using PiSharp.Contracts;
 
@@ -8,6 +8,8 @@ internal sealed record OriginalPromptContextFile(string Path, string Content);
 internal sealed record OriginalPromptSkill(string Name, string Description, string FilePath, string BaseDir,
     JsonData SourceInfo, bool DisableModelInvocation);
 internal sealed record OriginalPromptDocumentation(string Readme, string Docs, string Examples);
+/// <summary>Source <c>SystemPromptModel</c>: identity of the model a system prompt is sent to.</summary>
+internal sealed record OriginalPromptModel(string Id, string Name, string Provider);
 
 // Immutable, caller-admitted construction inputs. These values grant no read or tool authority.
 internal sealed record OriginalSystemPromptAdmission
@@ -23,6 +25,7 @@ internal sealed record OriginalSystemPromptAdmission
     internal ImmutableArray<string> PromptGuidelines { get; init; } = [];
     internal string AppendSystemPrompt { get; init; } = "";
     internal ImmutableArray<KeyValuePair<string, string>> Sections { get; init; } = [];
+    internal OriginalPromptModel? Model { get; init; }
     internal ImmutableArray<OriginalPromptContextFile> ContextFiles { get; init; } = [];
     internal ImmutableArray<OriginalPromptSkill> Skills { get; init; } = [];
     internal OriginalPromptDocumentation? Documentation { get; init; }

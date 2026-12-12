@@ -27,7 +27,7 @@ public sealed partial class SessionRuntimeRegistry
 
     internal (TranscriptEntry? Message, SessionPromptSectionPreparation? Preparation) PreparePromptSectionMessage(
         ImmutableArray<string> names, ImmutableArray<TranscriptEntry> prior, TranscriptEntry? toolDelta,
-        long timestamp, CancellationToken token, ToolLoadoutPresentation? presentation = null)
+        long timestamp, CancellationToken token, ToolLoadoutPresentation? presentation = null, ModelDescriptor? model = null)
     {
         if (_options.PreparePromptSections is not { } provider) return (toolDelta, null);
         if (provider.GetInvocationList().Length != 1) throw new ArgumentException("One pure prompt admission required.");
@@ -38,7 +38,7 @@ public sealed partial class SessionRuntimeRegistry
         // request already prepared is reused; otherwise its diagnostics are not reported again here.
         var hidden = (presentation ?? PrepareActiveLoadout(normalized, token, report: false))?.HiddenDeclarations;
         var prepared = provider(new(normalized, system?.WireBody) { HiddenTools = hidden is null || hidden.IsEmpty ? [] :
-            _registeredTools.Select(tool => Name(tool.Declaration.Value)).Where(hidden.Contains).ToImmutableArray() });
+            _registeredTools.Select(tool => Name(tool.Declaration.Value)).Where(hidden.Contains).ToImmutableArray(), Model = model });
         if (prepared is null) return (toolDelta, null);
         ArgumentNullException.ThrowIfNull(prepared.Revision); ArgumentNullException.ThrowIfNull(prepared.ValidateSource);
         if (prepared.Sections.IsDefault || prepared.Sections.Length > 128 || prepared.ValidateSource.GetInvocationList().Length != 1)

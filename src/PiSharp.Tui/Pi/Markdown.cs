@@ -1,4 +1,4 @@
-// Pi faac585884ae2c013a6b1400f3e9e77f10b34bac (MIT): packages/tui/src/components/markdown.ts.
+// Pi 85d8aa1104042064da11f68c1f77cbd931dbb769 (MIT): packages/tui/src/components/markdown.ts.
 using System.Text.RegularExpressions;
 
 namespace PiSharp.Tui.Pi;
@@ -45,6 +45,8 @@ public sealed partial class Markdown : IComponent
     private sealed record TokenCache(string Source, List<MarkdownToken> Tokens, int LinkCount);
     // Parsed tokens depend only on the source, so they survive theme and width invalidation; held weakly.
     private WeakReference<TokenCache>? cachedTokens;
+    // The last lex's top-level blocks by source, so the next lex runs the inline pass only for changed blocks. Held weakly.
+    private WeakReference<Dictionary<string, MarkdownToken>>? lexedBlocks;
 
     /// <summary>A top-level block of the last render, keyed by its source, reused by the next render.</summary>
     private sealed class RenderedBlock
@@ -116,7 +118,10 @@ public sealed partial class Markdown : IComponent
         if (cachedTokens is not null && cachedTokens.TryGetTarget(out var cached) && cached.Source == normalized) tokenCache = cached;
         if (tokenCache is null)
         {
-            var lexed = MarkdownLexer.Lex(normalized, out var linkCount);
+            Dictionary<string, MarkdownToken>? previousLexed = null;
+            lexedBlocks?.TryGetTarget(out previousLexed);
+            var lexed = MarkdownLexer.LexReusingInline(normalized, previousLexed, out var reusableLexed, out var linkCount);
+            lexedBlocks = reusableLexed is null ? null : new(reusableLexed);
             MarkdownLexer.TrimPartialClosingFences(lexed);
             RemoveHtmlCommentBlocks(lexed);
             tokenCache = new TokenCache(normalized, lexed, linkCount);

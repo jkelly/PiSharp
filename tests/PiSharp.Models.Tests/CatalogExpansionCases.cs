@@ -17,7 +17,7 @@ internal static partial class Program
                 openai/gpt-6.2-sol
                 azure/gpt-6.2-sol
                 openai-codex/gpt-6.2-sol
-                radius/balanced
+                radius/deepseek-v4.1-flash
                 nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b
                 deepseek/deepseek-v4-pro
                 google/gemini-4-argon
@@ -59,7 +59,7 @@ internal static partial class Program
             var registry = ModelRegistry.Create(new());
             foreach (var (provider, id) in ModelResolver.DefaultModelPerProvider)
                 Check(registry.Find(provider, id) is not null, provider + " default is available");
-            Equal(1893, Enum.GetValues<CatalogModelType>().Sum(type => registry.GetAllOfType(type).Count), "complete released 1.9.0 entries");
+            Equal(1896, Enum.GetValues<CatalogModelType>().Sum(type => registry.GetAllOfType(type).Count), "complete released 1.9.1 entries");
             var exactAzure = LiveSessionSelection.Parse("azure", "gpt-6.1-sol", null);
             Equal(1050000d, exactAzure.Definition.Raw.Value.GetProperty("contextWindow").GetDouble(), "exact-identity path uses reviewed corrections");
             Equal("qwen3.8-max", LiveSessionSelection.Parse("qwen-token-plan-individual-cn", "qwen3.8-max", null).Model.Id, "exact-identity path admits new provider");

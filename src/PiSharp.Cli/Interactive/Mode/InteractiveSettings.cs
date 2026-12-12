@@ -178,6 +178,8 @@ internal sealed class InteractiveSettings
     // ---------------------------------------------------------------- settings
     public string? LastChangelogVersion => Str(Get("lastChangelogVersion"));
     public void SetLastChangelogVersion(string version) => Set("lastChangelogVersion", version);
+    public bool RadiusIntroShown => Get("radiusIntroShown") is JsonValue value && value.TryGetValue<bool>(out var shown) && shown;
+    public void SetRadiusIntroShown() => Set("radiusIntroShown", true);
     /// <summary>Pi 1.5.0 getExtensionChangelogVersion: the last seen changelog version of an extension package (getSourcePackageKey).</summary>
     public string? GetExtensionChangelogVersion(string key) => Str(Get("extensionChangelogVersions", key));
     /// <summary>Pi 1.5.0 setExtensionChangelogVersion (global settings, the one key marked modified).</summary>

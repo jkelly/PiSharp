@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using PiSharp.Cli.Mcp;
 using PiSharp.Cli.Prompts;
 using PiSharp.CodingAgent;
+using PiSharp.Contracts;
 using PiSharp.Extensions.Mcp.Configuration;
 
 namespace PiSharp.Cli.Commands;
@@ -75,6 +76,21 @@ internal sealed partial class OfflineSessionProfile
         => registry.UsesPromptSectionPreparation(PrepareDurablePromptSections) ? registry :
             registry.WithPromptSectionPreparation(PrepareDurablePromptSections);
 
+    internal OriginalPromptModel PromptModel(ModelDescriptor descriptor)
+    {
+        string? name = null;
+        if (descriptor == SelectedModel)
+        {
+            if (SelectedModelDefinition.Raw.Value.TryGetProperty("name", out var rawName) && rawName.ValueKind == System.Text.Json.JsonValueKind.String)
+                name = rawName.GetString();
+        }
+        else if (_liveModels?.Wire(descriptor) is { } wire && wire.Value.TryGetProperty("name", out var wireName) && wireName.ValueKind == System.Text.Json.JsonValueKind.String)
+        {
+            name = wireName.GetString();
+        }
+        return new(descriptor.Id, string.IsNullOrEmpty(name) ? descriptor.Id : name, descriptor.Provider);
+    }
+
     private SessionPromptSectionPreparation? PrepareDurablePromptSections(SessionPromptSectionRequest request)
     {
         var owner = Sessions;
@@ -94,8 +110,10 @@ internal sealed partial class OfflineSessionProfile
             }
         }
         if (snapshot.NativeLiteralBaseline) return null;
+        var promptModel = request.Model is { } activeModel && (_piEntry || _live is not null)
+            ? PromptModel(activeModel) : snapshot.Input.Model;
         var selected = snapshot with { SelectedTools = request.SelectedTools,
-            Input = snapshot.Input with { SelectedTools = request.SelectedTools, HiddenTools = request.HiddenTools } };
+            Input = snapshot.Input with { SelectedTools = request.SelectedTools, HiddenTools = request.HiddenTools, Model = promptModel } };
         selected = WithExtensionToolPrompts(selected, expected);
         var promptSource = Volatile.Read(ref mcpServersPromptSource);
         SessionRuntimeRegistry? registry = null;

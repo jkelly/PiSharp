@@ -79,6 +79,54 @@ public sealed partial class RemoteExecutionEnv
         if (reply.Json["count"]!.GetValue<int>() != entries.Count) throw new InvalidDataException("Listing count mismatch");
         return new FileListing(entries.ToImmutable(), reply.Json["truncated"]!.GetValue<bool>());
     });
+    public Task<Result<IFileSearch, FileError>> OpenFileSearchAsync(string path, FileSearchOptions? options, DurableContext context) => FileOp<IFileSearch>(path, context, async resolved =>
+    {
+        if (options?.MaxEntries is { } max && (!double.IsFinite(max) || max < 1 || max > 9007199254740991d || max != Math.Truncate(max)))
+            throw new FileError(FileErrorCode.Invalid, "maxEntries must be a positive safe integer", resolved);
+        var info = await Connection.InfoAsync(context.CancellationToken).ConfigureAwait(false);
+        if (!info.Features.Contains("search")) throw new FileError(FileErrorCode.NotSupported, "The pi-env daemon cannot search files; update it", resolved);
+        var json = new JsonObject { ["path"] = resolved };
+        if (options is not null)
+        {
+            json["gitignore"] = options.Gitignore;
+            if (!options.Exclude.IsDefaultOrEmpty) json["exclude"] = new JsonArray([.. options.Exclude.Select(name => (JsonNode?)System.Text.Json.Nodes.JsonValue.Create(name))]);
+            if (!options.Defer.IsDefaultOrEmpty) json["defer"] = new JsonArray([.. options.Defer.Select(name => (JsonNode?)System.Text.Json.Nodes.JsonValue.Create(name))]);
+            if (options.MaxEntries is { } maxEntries) json["maxEntries"] = (long)maxEntries;
+        }
+        var reply = await Connection.RequestAsync("searchOpen", json, cancellationToken: context.CancellationToken).ConfigureAwait(false);
+        var handle = Handle(reply, resolved);
+        if (context.IsCancellationRequested) { await handle.CloseAsync().ConfigureAwait(false); CheckCancellation(context, resolved); }
+        return new RemoteFileSearch(handle);
+    });
+    private sealed class RemoteFileSearch(RemoteHandle handle) : IFileSearch
+    {
+        public async Task<Result<FileSearchResult, FileError>> QueryAsync(string text, FileSearchQueryOptions? options, DurableContext context)
+        {
+            try
+            {
+                if (context.IsCancellationRequested) return new FileError(FileErrorCode.Aborted, "aborted", handle.Path);
+                var json = new JsonObject { ["query"] = text };
+                if (options?.Limit is { } limit) json["limit"] = limit;
+                var reply = await handle.RequestAsync("searchQuery", json, cancellationToken: context.CancellationToken).ConfigureAwait(false);
+                if (context.IsCancellationRequested) return new FileError(FileErrorCode.Aborted, "aborted", handle.Path);
+                var matches = ImmutableArray.CreateBuilder<FileSearchMatch>();
+                if (reply.Json["matches"] is JsonArray items)
+                {
+                    foreach (var node in items)
+                    {
+                        var item = node!.AsObject();
+                        ImmutableArray<int>? marks = item["marks"] is JsonArray indices
+                            ? [.. indices.Select(index => index!.GetValue<int>())] : null;
+                        matches.Add(new(item["path"]!.GetValue<string>(), item["dir"]!.GetValue<bool>(), marks));
+                    }
+                }
+                return new FileSearchResult(matches.ToImmutable(), reply.Json["scanned"]!.GetValue<long>(),
+                    reply.Json["complete"]?.GetValue<bool>() == true, reply.Json["truncated"]?.GetValue<bool>() == true);
+            }
+            catch (Exception error) { return FileFailure(error, handle.Path); }
+        }
+        public Task CloseAsync(DurableContext context) => handle.CloseAsync();
+    }
     public async Task<Result<IFileWatcher, FileError>> WatchAsync(IReadOnlyList<WatchTarget> targets, Action<FileChange> onChange, DurableContext context)
     {
         try

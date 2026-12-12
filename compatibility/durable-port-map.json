@@ -11,16 +11,27 @@
     "statusScope": "Release-baseline status/notes and immutable upstream pins are retained; currentImplementation points to the current source mapping. Source implementation is not runtime acceptance.",
     "candidate": {
       "source": {
-        "tag": "v1.9.0",
-        "commit": "1a6ac0bd5f435e21e35f1f9314ac24765664820d",
-        "tree": "54b51b8480c39e71c32030f8a187a5dee246b0a3"
+        "tag": "v1.9.1",
+        "commit": "85d8aa1104042064da11f68c1f77cbd931dbb769",
+        "tree": "97b70ca2f99bfb056b04801f24aafe9a26dfd79a"
       },
       "status": "source-mapped",
-      "overlay": "compatibility/durable-sync-1.9.0-overlay.json",
+      "overlay": "compatibility/durable-sync-1.9.1-overlay.json",
       "preservedMap": "compatibility/durable-port-map.v1.5.0.json",
       "note": "The overlay identifies immutable upstream deltas. Row-level historical evidence remains pinned to its original release."
     },
     "previousCandidates": [
+      {
+        "source": {
+          "tag": "v1.9.0",
+          "commit": "1a6ac0bd5f435e21e35f1f9314ac24765664820d",
+          "tree": "54b51b8480c39e71c32030f8a187a5dee246b0a3"
+        },
+        "status": "source-mapped",
+        "overlay": "compatibility/durable-sync-1.9.0-overlay.json",
+        "preservedMap": "compatibility/durable-port-map.v1.5.0.json",
+        "note": "The overlay identifies immutable upstream deltas. Row-level historical evidence remains pinned to its original release."
+      },
       {
         "source": {
           "tag": "v1.8.0",

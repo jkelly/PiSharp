@@ -70,10 +70,21 @@ await streamLines.CloseAsync(context);
 var listing = (await env.ListFilesAsync(".", null, context)).GetOrThrow();
 Equal(new FileListEntry("a.txt", FileKind.File), listing.Entries[0]);
 Equal(FileErrorCode.Invalid, (await env.ListFilesAsync(".", new() { MaxEntries = 0.5 }, context)).Error!.Code);
+var search = (await env.OpenFileSearchAsync(".", new() { Gitignore = false, Exclude = ["node_modules"], Defer = ["dist/"], MaxEntries = 1000 }, context)).GetOrThrow();
+var hits = (await search.QueryAsync("foo", new(Limit: 5), context)).GetOrThrow();
+Equal(1, hits.Matches.Length);
+Equal("src/foo.ts", hits.Matches[0].Path);
+Ok(!hits.Matches[0].Dir, "match is not dir");
+Equal(2, hits.Matches[0].Marks!.Value.Length);
+Equal(42L, hits.Scanned);
+Ok(hits.Complete && !hits.Truncated, "search complete");
+await search.CloseAsync(context);
+Equal(FileErrorCode.Invalid, (await env.OpenFileSearchAsync(".", new() { MaxEntries = 0 }, context)).Error!.Code);
 await using (var legacy = new Connection(new() { Command = [.. command, "--legacy"] }))
 {
     var legacyEnv = new RemoteExecutionEnv(new() { Connection = legacy, Id = "legacy", Cwd = "/workspace" });
     Equal(FileErrorCode.NotSupported, (await legacyEnv.ListFilesAsync(".", null, context)).Error!.Code);
+    Equal(FileErrorCode.NotSupported, (await legacyEnv.OpenFileSearchAsync(".", null, context)).Error!.Code);
 }
 Equal(FileErrorCode.NotFound, (await env.FileInfoAsync("missing", context)).Error!.Code);
 // Pi faac585884ae2c013a6b1400f3e9e77f10b34bac (MIT): packages/env/src/remote-env.ts listDir (#11994). Until Pi 1.6.0 an entry removed
@@ -152,7 +163,7 @@ static class Fixture
             if (op == "drop" || op == "write" && path.EndsWith("lost-write", StringComparison.Ordinal)) return;
             switch (op)
             {
-                case "hello": reply = new() { ["protocol"] = 1, ["version"] = "1.5.0", ["os"] = "linux", ["arch"] = "x86_64", ["home"] = "/home/test", ["tmpdir"] = "/tmp", ["cwd"] = "/daemon", ["separator"] = "/", ["pid"] = Environment.ProcessId, ["features"] = args.Contains("--legacy") ? new JsonArray() : new JsonArray("listFiles") }; break;
+                case "hello": reply = new() { ["protocol"] = 1, ["version"] = "1.5.0", ["os"] = "linux", ["arch"] = "x86_64", ["home"] = "/home/test", ["tmpdir"] = "/tmp", ["cwd"] = "/daemon", ["separator"] = "/", ["pid"] = Environment.ProcessId, ["features"] = args.Contains("--legacy") ? new JsonArray() : new JsonArray("listFiles", "search") }; break;
                 case "write":
                     files[path] = json["append"]?.GetValue<bool>() == true && files.TryGetValue(path, out var existing) ? existing.Concat(frame.Payload.ToArray()).ToArray() : frame.Payload.ToArray();
                     if (json["keep"]?.GetValue<bool>() == true) { handles[++next] = (path, 0); reply["handle"] = next; }
@@ -191,6 +202,21 @@ static class Fixture
                 case "listFiles":
                     if (args.Contains("--legacy")) throw new InvalidOperationException("Legacy daemon must not receive listFiles");
                     reply = new() { ["count"] = 1, ["truncated"] = false }; payload = Encoding.UTF8.GetBytes("fa.txt\0"); break;
+                case "searchOpen":
+                    if (args.Contains("--legacy")) throw new InvalidOperationException("Legacy daemon must not receive searchOpen");
+                    if (json["path"]?.GetValue<string>() != "/workspace" || json["gitignore"]?.GetValue<bool>() != false || json["maxEntries"]?.GetValue<long>() != 1000)
+                        throw new InvalidOperationException("Unexpected searchOpen payload: " + json.ToJsonString());
+                    handles[++next] = (json["path"]!.GetValue<string>(), 0); reply["handle"] = next; break;
+                case "searchQuery":
+                    _ = handles[json["handle"]!.GetValue<long>()];
+                    if (json["query"]?.GetValue<string>() != "foo" || json["limit"]?.GetValue<int>() != 5)
+                        throw new InvalidOperationException("Unexpected searchQuery payload: " + json.ToJsonString());
+                    reply = new()
+                    {
+                        ["matches"] = new JsonArray(new JsonObject { ["path"] = "src/foo.ts", ["dir"] = false, ["marks"] = new JsonArray(4, 5) }),
+                        ["scanned"] = 42, ["complete"] = true, ["truncated"] = false
+                    };
+                    break;
                 case "exec":
                     var command = json["command"]!.GetValue<string>();
                     if (command == "timeout") { await Send(new(FrameType.Error, frame.Id, new() { ["code"] = "timeout", ["message"] = "timed out", ["spillPath"] = "/spill" })); continue; }
