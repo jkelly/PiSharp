@@ -12,12 +12,13 @@ export function priorValidation(api, repo, sha, workflow) {
   const head = pr.head.sha;
   const { workflow_runs: runs } = api("actions/workflows/" + workflow + "/runs?event=pull_request&head_sha=" + head);
   // Never fall back to an older success after a failure, cancellation or pending rerun.
+  const title = new RegExp(" " + pr.number + " @ ([a-f0-9]{40})$");
   const run = runs.find(r => r.event === "pull_request" && r.head_sha === head &&
     r.head_repository?.full_name === repo && r.path === ".github/workflows/" + workflow &&
-    r.display_title.startsWith(r.name + " " + pr.number + " @ "));
+    title.test(r.display_title));
   if (run?.conclusion !== "success") return;
   // The run title records github.sha, the PR test merge, not the unmerged head SHA in the runs API.
-  const tested = / @ ([a-f0-9]{40})$/.exec(run.display_title)?.[1];
+  const tested = title.exec(run.display_title)?.[1];
   if (!tested) return;
   const merge = api("git/commits/" + tested);
   if (merge.parents[1]?.sha !== head || merge.tree.sha !== api("git/commits/" + sha).tree.sha) return;
