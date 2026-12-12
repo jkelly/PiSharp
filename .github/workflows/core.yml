@@ -1,4 +1,5 @@
 name: Core validation
+run-name: Core validation ${{ github.event.number || github.ref_name }} @ ${{ github.sha }}
 
 on:
   push:
@@ -19,9 +20,19 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 jobs:
+  previous:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/prior-validation.yml
+    with:
+      workflow: core.yml
+
   core:
+    needs: previous
+    if: ${{ !cancelled() && needs.previous.result != 'failure' && needs.previous.outputs.validated != 'true' }}
     name: Core console (${{ matrix.suite }}, Windows)
     runs-on: windows-latest
     timeout-minutes: 60
@@ -66,6 +77,8 @@ jobs:
           if-no-files-found: error
 
   applicability:
+    needs: previous
+    if: ${{ !cancelled() && needs.previous.result != 'failure' && needs.previous.outputs.validated != 'true' }}
     name: Offline and frozen-source applicability
     runs-on: ubuntu-latest
     steps:
@@ -147,6 +160,8 @@ jobs:
           node tools/CompatibilityReport/verify-baseline.mjs --upstream "$RUNNER_TEMP/pi"
 
   templates:
+    needs: previous
+    if: ${{ !cancelled() && needs.previous.result != 'failure' && needs.previous.outputs.validated != 'true' }}
     name: Project templates (dotnet new)
     runs-on: ubuntu-latest
     timeout-minutes: 20

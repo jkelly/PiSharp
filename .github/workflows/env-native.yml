@@ -1,4 +1,5 @@
 name: Native environment daemon
+run-name: Native environment daemon ${{ github.event.number || github.ref_name }} @ ${{ github.sha }}
 
 on:
   push:
@@ -21,9 +22,19 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 jobs:
+  previous:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/prior-validation.yml
+    with:
+      workflow: env-native.yml
+
   native:
+    needs: previous
+    if: ${{ !cancelled() && needs.previous.result != 'failure' && needs.previous.outputs.validated != 'true' }}
     name: NativeAOT daemon (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60

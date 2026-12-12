@@ -1,4 +1,5 @@
 name: Custom agents
+run-name: Custom agents ${{ github.event.number || github.ref_name }} @ ${{ github.sha }}
 
 # CI for the experimental PiSharp.CustomAgents libraries (decision 0012): typed workflows, agents and subagents on the durable harness,
 # with JavaScript and C# script tool sources. Runs on main and on feature/custom-agents.
@@ -16,16 +17,27 @@ on:
       - 'docs/**'
       - 'AI_DOCS/**'
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 concurrency:
   group: custom-agents-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  previous:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/prior-validation.yml
+    with:
+      workflow: custom-agents.yml
+
   test:
+    needs: previous
+    if: ${{ !cancelled() && needs.previous.result != 'failure' && needs.previous.outputs.validated != 'true' }}
     name: Custom agents tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45

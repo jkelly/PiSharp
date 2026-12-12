@@ -1,0 +1,31 @@
+name: Find matching validation
+on:
+  workflow_call:
+    inputs:
+      workflow:
+        type: string
+        required: true
+    outputs:
+      validated:
+        value: ${{ jobs.find.outputs.validated }}
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    outputs:
+      validated: ${{ steps.match.outputs.validated }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tools/ci
+          persist-credentials: false
+      - id: match
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_FILE: ${{ inputs.workflow }}
+        run: node tools/ci/prior-validation.mjs

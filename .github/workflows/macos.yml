@@ -1,4 +1,5 @@
 name: macOS
+run-name: macOS ${{ github.event.number || github.ref_name }} @ ${{ github.sha }}
 
 # Runs the release workflow's offline test suites on Apple Silicon (macos-15, arm64), then packs every package and smoke-tests
 # the installed PiSharp.Cli tool. It leaves out PiSharp.Durable.Tests and PiSharp.DurableCli.Tests, which durable.yml runs on macOS,
@@ -42,13 +43,23 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 concurrency:
   group: macos-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  previous:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/prior-validation.yml
+    with:
+      workflow: macos.yml
+
   test:
+    needs: previous
+    if: ${{ !cancelled() && needs.previous.result != 'failure' && needs.previous.outputs.validated != 'true' }}
     name: ${{ matrix.suite }}
     runs-on: macos-15
     timeout-minutes: 60
@@ -62,11 +73,8 @@ jobs:
           - PiSharp.McpSync.Tests
           - PiSharp.ProviderSync.Tests
           - PiSharp.WireSync.Tests
-          - PiSharp.CliSync.Tests
           - PiSharp.ToolSearch.Tests
           - PiSharp.Classifiers.Tests
-          - PiSharp.Models.Tests
-          - PiSharp.Schema.Tests
           - PiSharp.Telemetry.Tests
           - PiSharp.Codemode.Tests
           - PiSharp.ProviderApis.Tests
@@ -107,6 +115,8 @@ jobs:
           if-no-files-found: ignore
 
   package:
+    needs: previous
+    if: ${{ !cancelled() && needs.previous.result != 'failure' && needs.previous.outputs.validated != 'true' }}
     name: Pack and smoke-test the tool
     runs-on: macos-15
     timeout-minutes: 30

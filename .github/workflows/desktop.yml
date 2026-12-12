@@ -1,4 +1,5 @@
 name: Desktop
+run-name: Desktop ${{ github.event.number || github.ref_name }} @ ${{ github.sha }}
 
 # CI for PiSharp Desktop (decision 0019), experimental and Windows only: the WPF app (src/PiSharp.Desktop), its right-panel controls
 # (src/PiSharp.Desktop.Panels), its per-user host (src/PiSharp.Desktop.Host) and the Workbench services they share. Runs on main and on
@@ -39,6 +40,8 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 concurrency:
   # A called run takes the caller's workflow name, so a release never cancels (or is cancelled by) branch CI.
@@ -46,7 +49,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  previous:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/prior-validation.yml
+    with:
+      workflow: desktop.yml
+
   test:
+    needs: previous
+    if: ${{ !cancelled() && needs.previous.result != 'failure' && (inputs.version || needs.previous.outputs.validated != 'true') }}
     name: Desktop tests, zip, and installer (windows-latest)
     runs-on: windows-latest
     timeout-minutes: 60
@@ -68,7 +79,7 @@ jobs:
           }
 
       - name: Run PiSharp.Harnesses.Tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.previous.outputs.validated != 'true' }}
         shell: bash
         run: |
           dotnet run --project tests/PiSharp.Harnesses.Tests/PiSharp.Harnesses.Tests.csproj -c Release \
@@ -76,7 +87,7 @@ jobs:
             -- --report "$RUNNER_TEMP/desktop-harnesses.json"
 
       - name: Run PiSharp.Desktop.Host.Tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.previous.outputs.validated != 'true' }}
         shell: bash
         run: |
           dotnet run --project tests/PiSharp.Desktop.Host.Tests/PiSharp.Desktop.Host.Tests.csproj -c Release \
@@ -84,7 +95,7 @@ jobs:
             -- --report "$RUNNER_TEMP/desktop-host.json"
 
       - name: Run PiSharp.Desktop.Tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.previous.outputs.validated != 'true' }}
         shell: bash
         run: |
           dotnet run --project tests/PiSharp.Desktop.Tests/PiSharp.Desktop.Tests.csproj -c Release \
@@ -93,7 +104,7 @@ jobs:
 
       # Diff, rows, git and ConPTY cases; the "ui." cases are left out here.
       - name: Run PiSharp.Desktop.Panels.Tests (no UI)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.previous.outputs.validated != 'true' }}
         shell: bash
         run: |
           dotnet run --project tests/PiSharp.Desktop.Panels.Tests/PiSharp.Desktop.Panels.Tests.csproj -c Release \
@@ -103,7 +114,7 @@ jobs:
       # WPF windows and the WebView2 terminal. The runner image has the WebView2 runtime; whether its session can host the controls is not
       # guaranteed, so this step reports without gating the job.
       - name: Run PiSharp.Desktop.Panels.Tests (UI cases)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.previous.outputs.validated != 'true' }}
         continue-on-error: true
         shell: bash
         run: |
