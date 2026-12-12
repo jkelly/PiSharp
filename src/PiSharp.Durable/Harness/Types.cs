@@ -580,6 +580,8 @@ public delegate Task ToolCancel(JsonValue arguments, IToolExecutionApi api, Dura
 /// </summary>
 public record ToolRegistration
 {
+    /// <summary>The tool's own code-mode namespace, over its extension's: an extension whose tools fall into several namespaces
+    /// (one per MCP server) declares each with its tools.</summary>
     public ToolNamespace? Namespace { get; init; }
     /// <summary><c>{"type":"object","properties":{}}</c>, the schema of a tool without parameters.</summary>
     public static JsonObjectValue EmptyParameters { get; } = (JsonObjectValue)JsonValue.Parse("""{"type":"object","properties":{}}""");

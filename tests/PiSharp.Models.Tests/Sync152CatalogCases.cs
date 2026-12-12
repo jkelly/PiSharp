@@ -169,7 +169,7 @@ internal static partial class Program
                 Check(JsonNode.DeepEquals(JsonNode.Parse(openai.Cost.ToString()), azure.CloneJson()["cost"]), openai.Id + " retains complete OpenAI price table");
                 count++;
             }
-            Equal(20, count, "all tiered Azure counterparts, including Daybreak alias");
+            Equal(21, count, "all tiered Azure counterparts, including Daybreak alias and gpt-6.3-astra");
             var oldDeepSeek = BuiltinModelCatalog.Get("azure").Models.Single(m => m.Id == "deepseek-v4-pro");
             Check(JsonNode.DeepEquals(JsonNode.Parse(oldDeepSeek.Cost.ToString()), registry.Find("azure", oldDeepSeek.Id)!.CloneJson()["cost"]), "Azure-specific DeepSeek rates retained");
         }));

@@ -1,4 +1,4 @@
-// Pi faac585884ae2c013a6b1400f3e9e77f10b34bac (MIT): packages/tui/src/utils.ts.
+// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/tui/src/utils.ts.
 using System.Text;
 using System.Text.RegularExpressions;
 using PiSharp.Tui.Input;
@@ -17,13 +17,15 @@ public static partial class TextUtils
         return true;
     }
 
-    /// <summary>Whether a UTF-16 unit always forms a grapheme cluster on its own: printable ASCII, Latin, punctuation, arrows, box
-    /// drawing, symbols, kana, CJK ideographs and fullwidth forms. These ranges hold no combining marks, joiners, variation
-    /// selectors, Hangul jamo or surrogates, so no Unicode grapheme rule can join two of them.</summary>
+    /// <summary>Whether a UTF-16 unit always forms a grapheme cluster on its own: printable ASCII, Latin, Greek, Cyrillic,
+    /// punctuation, arrows, box drawing, symbols, kana, CJK ideographs and fullwidth forms. These ranges hold no combining marks,
+    /// joiners, variation selectors, Hangul jamo or surrogates, so no Unicode grapheme rule can join two of them.</summary>
     private static bool IsStandaloneGraphemeUnit(char code)
     {
         if (code is >= '\u0020' and <= '\u007e') return true;
         if (code is >= '\u00a0' and <= '\u02ff') return code != '\u00ad';
+        // Greek and Cyrillic, without the Cyrillic combining marks U+0483..U+0489.
+        if (code is >= '\u0370' and <= '\u052f') return code is < '\u0483' or > '\u0489';
         if (code is >= '\u2010' and <= '\u2bff')
         {
             // Line and bidi controls, invisible operators and combining marks for symbols.
@@ -97,8 +99,8 @@ public static partial class TextUtils
     public static int VisibleWidth(string str)
     {
         if (str.Length == 0) return 0;
-        var ascii = AsciiVisibleWidth(str);
-        if (ascii != -1) return ascii;
+        var simple = SimpleVisibleWidth(str);
+        if (simple != -1) return simple;
         lock (WidthGate) if (WidthCache.TryGetValue(str, out var cached)) return cached;
         var clean = str.Contains('\t') ? str.Replace("\t", "   ", StringComparison.Ordinal) : str;
         if (clean.Contains('\u001b'))
@@ -114,7 +116,7 @@ public static partial class TextUtils
             clean = stripped.Append(clean, copyFrom, clean.Length - copyFrom).ToString();
         }
         var width = 0;
-        foreach (var segment in Graphemes(clean)) width += GraphemeWidth(segment);
+        foreach (var (start, length) in GraphemeRanges(clean)) width += RangeWidth(clean, start, length);
         lock (WidthGate)
         {
             if (WidthCache.Count >= 512 && WidthOrder.TryDequeue(out var oldest)) WidthCache.Remove(oldest);
@@ -123,13 +125,13 @@ public static partial class TextUtils
         return width;
     }
 
-    private static int AsciiVisibleWidth(string str)
+    private static int SimpleVisibleWidth(string str)
     {
         var width = 0; var i = 0;
         while (i < str.Length)
         {
             var code = str[i];
-            if (code is >= ' ' and <= '~') { width++; i++; }
+            if (code is >= ' ' and <= '~' or >= '\u2500' and <= '\u259f') { width++; i++; }
             else if (code == '\t') { width += 3; i++; }
             else if (code == '\u001b')
             {

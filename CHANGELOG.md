@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.0] - 2026-12-12
+
+Syncs PiSharp to upstream Pi and Pi Durable 1.10.0 (incorporating `v1.9.1` and `v1.10.0`).
+
+- Updates embedded model catalogs (`PiSharp.AI/Catalogs/Releases/1.10.0/`, 44 providers: 1,693 chat, 88 image, 104 classifier entries) to `@earendil-works/pi-ai@1.10.0` (including native `gpt-6.3-astra` and Qwen `thinking_budget` config), updates `ModelResolver` default for `radius` to `deepseek-v4.1-flash`, adds `AnthropicMessagesRequestOptions.ClaudeCodeToolNames` OAuth opt-out, bumps `ClientIdentity.PiVersion` and `PiNodeRuntime.PiVersion` to `1.10.0`, and pins `tools/NodeBridge/runtime-fixture-1100`.
+- Adds `<model>` before `<cwd>` in system prompts with dynamic updates across model switches and `/reload`, exposes live `systemPromptOptions` (`event.systemPromptOptions` / `ctx.getSystemPromptOptions()`) in `PiExtensionHost`, deduplicates `LoadProjectContextFiles` by resolved path key across symlinks and case variants, keys `CacheStats` turns on `responseModel ?? model`, updates HTML export `template.js` usage counts, adds `radiusIntroShown` to settings, and ports TUI `SimpleVisibleWidth`, Greek/Cyrillic standalone segmentation, `MarkdownLexer.LexReusingInline`, and `TuiMainScreen` frame/cursor/image redraw fixes.
+- Updates Pi Durable & Env (`PiSharp.Durable*`, `PiSharp.Durable.Tools`, `PiSharp.Env`) to `pi-durable@1.10.0`: `ToolRegistration.Namespace` override in `CodemodeDescribe`, empty-key and `Tag != false` section validation in `Registry`, `IFileSystem.OpenFileSearchAsync` in `PiSharp.Durable` and `PiSharp.Env.RemoteFileSystem`, `PiEnvPaths` (`PiFoldersOn`, `EnvPathsOn`, `RemoteToolsDir`), `RemotePlatform.DataHome`, and `Ssh` `cmd.exe` metacharacter checks (building on 1.9.0.2's pending-namespace and llama.cpp backports).
+
 ## [1.9.0.2] - 2026-12-11
 
 - Backported llama.cpp thinking levels and pending tool namespaces from [Pi 1.10.0](https://github.com/earendil-works/pi/tree/23b38e60d3506a7fefc2b31db65e680f4d7a8350). The overall compatibility baseline remains Pi 1.9.0.

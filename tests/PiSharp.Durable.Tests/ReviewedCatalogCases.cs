@@ -18,7 +18,7 @@ internal static partial class Program
                 Equal(expected.ProviderJsonSha256, current.ProviderJsonSha256, provider + " exact reviewed snapshot");
                 count += current.Models.Length;
             }
-            Equal(1904, count, "released 1.9.0 + reviewed entries of all model types");
+            Equal(1885, count, "released entries of all model types (Pi 1.10.0)");
             var fable = DurableBuiltinCatalog.Get("anthropic")!.Models.Single(m => m.Id == "claude-fable-5-2");
             Equal(1_000_000, fable.Raw.Value.GetProperty("contextWindow").GetInt32(), "Fable 5.2 context");
             Equal(40m, fable.Cost.Value.GetProperty("output").GetDecimal(), "Fable 5.2 output rate");

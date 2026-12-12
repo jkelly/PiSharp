@@ -13,6 +13,7 @@ internal static partial class Program
         ("sync160.rpc-session-replacement-runs-session-start-once-and-streams-its-entries", RpcReplacementStartsOnce),
         ("sync160.json-mode-streams-entries-appended-by-session-start-handlers", JsonModeSessionStartEvents),
         ("sync160.reload-emits-session-shutdown-then-session-start-once", ReloadRestartsExtensions),
+        ("sync1100.before-agent-start-live-system-prompt-options", BeforeAgentStartLiveSystemPromptOptions),
     ];
 
     /// <summary>session_start appends a custom entry naming its reason and how many starts ran before it; every lifecycle event is
@@ -110,5 +111,53 @@ internal static partial class Program
         var lifecycle = Sync160Probe(sandbox).Where(line => line[0] is "start" or "shutdown").Select(line => line[0] + " " + line[1].Split(':')[0]).ToArray();
         // The reloaded extension instance counts its own starts, so only the reasons are compared.
         Equal("start startup,shutdown reload,start reload,shutdown quit", string.Join(",", lifecycle), "lifecycle events");
+    }
+
+    // v1.10.0: before_agent_start receives event.systemPromptOptions (including current model) and command ctx.getSystemPromptOptions() updates across set_model.
+    private static async Task BeforeAgentStartLiveSystemPromptOptions()
+    {
+        using var sandbox = NodeSandbox("sync1100-system-prompt-options");
+        var extension = sandbox.Write(Path.Combine(sandbox.Cwd, "opts.ts"), Probe + """
+            export default function (pi: any) {
+              pi.on("before_agent_start", (event: any) => {
+                log("event_opts", event.systemPromptOptions?.model?.id ?? null);
+              });
+              pi.registerCommand("check_opts", {
+                description: "Log command ctx.getSystemPromptOptions model",
+                handler: async (_args: string, ctx: any) => {
+                  log("cmd_opts", ctx.getSystemPromptOptions?.()?.model?.id ?? null);
+                },
+              });
+            }
+            """);
+        var settled = 0;
+        var (code, records, stderr) = await RunRpc(sandbox, [.. Model, "-e", extension], ["""{"id":"1","type":"prompt","message":"/check_opts"}"""],
+            (record, _) => record["type"]?.GetValue<string>() == "agent_settled" && settled >= 2,
+            react: (record, push) =>
+            {
+                if (IsResponse(record, "1"))
+                    push("""{"id":"p1","type":"prompt","message":"first"}""");
+                else if (record["type"]?.GetValue<string>() == "agent_settled")
+                {
+                    settled++;
+                    if (settled == 1) push("""{"id":"2","type":"set_model","provider":"anthropic","modelId":"claude-haiku-4-5"}""");
+                }
+                else if (IsResponse(record, "2"))
+                {
+                    Check(record["success"]!.GetValue<bool>(), "set_model failed: " + record.ToJsonString());
+                    push("""{"id":"2c","type":"prompt","message":"/check_opts"}""");
+                }
+                else if (IsResponse(record, "2c"))
+                    push("""{"id":"3","type":"prompt","message":"second"}""");
+            });
+        _ = records;
+        Equal(0, code, "exit; " + stderr);
+        var entries = Sync160Probe(sandbox);
+        var eventOpts = entries.Where(line => line[0] == "event_opts").ToArray();
+        var cmdOpts = entries.Where(line => line[0] == "cmd_opts").ToArray();
+        Equal(2, eventOpts.Length, "two before_agent_start probes: " + string.Join(" | ", entries.Select(e => string.Join(",", e))));
+        Equal(2, cmdOpts.Length, "two command ctx.getSystemPromptOptions() probes: " + string.Join(" | ", entries.Select(e => string.Join(",", e))));
+        Equal(("claude-sonnet-4-6", "claude-sonnet-4-6"), (eventOpts[0][1], cmdOpts[0][1]), "initial model in event.systemPromptOptions and ctx.getSystemPromptOptions()");
+        Equal(("claude-haiku-4-5", "claude-haiku-4-5"), (eventOpts[1][1], cmdOpts[1][1]), "switched model in event.systemPromptOptions and ctx.getSystemPromptOptions()");
     }
 }

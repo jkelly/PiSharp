@@ -48,6 +48,7 @@ internal sealed partial class OfflineSessionProfile : IAsyncDisposable, IRpcExte
     private static readonly Uri CompletionsEndpoint = new("https://offline-session.invalid/v1/chat/completions");
     private readonly HttpClient? _client;
     private readonly LiveSessionConnection? _live;
+    private readonly bool _piEntry;
     private readonly Handler _handler;
     private readonly FilePolicy _policy;
     private readonly ToolInvokerOptions _profileInvokerOptions;
@@ -239,7 +240,7 @@ internal sealed partial class OfflineSessionProfile : IAsyncDisposable, IRpcExte
         Workspace = workspace; _policy = policy; _handler = handler; SelectedModel = model; _extension = extension;
         _processCleanup = processCleanup;
         SelectedModelDefinition = modelDefinition;
-        _live = live; _client = live is null ? new HttpClient(handler) : null;
+        _live = live; _piEntry = piEntry; _client = live is null ? new HttpClient(handler) : null;
         IChatTransport transport;
         if (live is not null) transport = WithCacheWarming(live.CreateTransport(), live, modelDefinition.Raw);
         else if (model.Api == "anthropic-messages")
@@ -344,7 +345,9 @@ internal sealed partial class OfflineSessionProfile : IAsyncDisposable, IRpcExte
             bash is null ? "Explicit offline session file tools." : "Explicit offline session file and authorized Bash tools.";
         var initialTools = _initialActiveTools ?? registrations.Where(value => ToolExposureSemantics.ActivatesOnRegistration(value.Exposure, value.DefaultActive))
             .Select(value => value.Adapter.Name).ToImmutableArray();
-        startupOriginalPrompt = OriginalSystemPromptBuilder.Capture(originalSystemPrompt ?? new() { CustomPrompt = literalSystem },
+        var initialPrompt = originalSystemPrompt is not null && (piEntry || live is not null) && originalSystemPrompt.Model is null
+            ? originalSystemPrompt with { Model = PromptModel(model) } : originalSystemPrompt;
+        startupOriginalPrompt = OriginalSystemPromptBuilder.Capture(initialPrompt ?? new() { CustomPrompt = literalSystem },
             workspace, initialTools, literal: originalSystemPrompt is null);
         if (originalSystemPrompt is not null && extension?.Pi is { } piHost)
             startupOriginalPrompt = WithExtensionToolPrompts(startupOriginalPrompt, registrations, piHost.Extensions

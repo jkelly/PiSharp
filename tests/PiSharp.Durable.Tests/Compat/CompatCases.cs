@@ -444,12 +444,14 @@ internal static partial class CompatTests
                         }
                         return mapped;
                     }
-                    // v3 persists the names available for late resolution. This script had no pending namespaces.
+                    // v3 persists the names available for late resolution (1.10.0 also drops DeclaredTool.structured). This script had no pending namespaces.
                     static JsonObjectValue Codemode190Start(JsonObjectValue start) =>
                         JsonValue.Object(start.Select(p => p.Key switch
                         {
                             "version" => KeyValuePair.Create("version", (JsonValue)3),
                             "namespaces" => KeyValuePair.Create("pendingNamespaces", (JsonValue)JsonArrayValue.Empty),
+                            "tools" when p.Value is JsonArrayValue tools => KeyValuePair.Create("tools",
+                                (JsonValue)JsonValue.Array(tools.Select(t => t is JsonObjectValue tool ? JsonValue.Object(tool.Where(k => k.Key != "structured")) : t))),
                             "globals" when p.Value is JsonArrayValue globals => KeyValuePair.Create("globals",
                                 (JsonValue)JsonValue.Array([JsonValue.Object([KeyValuePair.Create("name", (JsonValue)"api"), KeyValuePair.Create("spread", (JsonValue)true)]), .. globals])),
                             _ => p

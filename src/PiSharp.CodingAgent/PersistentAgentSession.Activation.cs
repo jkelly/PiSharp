@@ -100,7 +100,7 @@ public sealed partial class PersistentAgentSession
     {
         await DrainLoadoutDiagnosticsAsync(token).ConfigureAwait(false);
         PendingActivation? pending; SessionLogStoreSnapshot log; SessionContextProjection context; bool unrecorded;
-        TaskCompletionSource operation; long epoch; SessionRuntimeRegistry registry; object? priorPromptRevision;
+        TaskCompletionSource operation; long epoch; SessionRuntimeRegistry registry; object? priorPromptRevision; ModelDescriptor model;
         lock (_gate)
         {
             ThrowAvailable(); token.ThrowIfCancellationRequested();
@@ -108,7 +108,7 @@ public sealed partial class PersistentAgentSession
             if (pending is null && !unrecorded && _registry?.HasPromptSectionPreparation != true) return null;
             operation = _active ?? throw new InvalidOperationException("Activation publication requires an owned run.");
             registry = _registry!; log = _acknowledgedLog; context = _context; epoch = _activationEpoch;
-            priorPromptRevision = _acknowledgedPromptRevision;
+            priorPromptRevision = _acknowledgedPromptRevision; model = _configuration.Model;
         }
         var names = pending?.Names ?? _configuration.Tools.Select(tool => tool.Name).ToImmutableArray();
         // Source agent-loop declareToolChanges: before each request the loadout's difference from the tools the transcript declares
@@ -119,7 +119,7 @@ public sealed partial class PersistentAgentSession
         var delta = changesTools ? registry.CreateToolChangeMessage(context.LlmMessages, names, _clock(), token, presentation) : null;
         SessionPromptSectionPreparation? promptPreparation;
         _activationPreparation.Value = true;
-        try { (delta, promptPreparation) = registry.PreparePromptSectionMessage(names, context.Messages, delta, _clock(), token, presentation); }
+        try { (delta, promptPreparation) = registry.PreparePromptSectionMessage(names, context.Messages, delta, _clock(), token, presentation, model); }
         finally { _activationPreparation.Value = false; }
         if (delta is null && !changesTools) { promptPreparation?.ValidateSource(); token.ThrowIfCancellationRequested(); return null; }
         var entry = delta is null ? null : Record(_codec, "message", Identity(_nextEntryId, log.Header.Id, log.Entries), context.LeafId, _clock,

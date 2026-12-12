@@ -80,7 +80,7 @@ internal static partial class Program
     private sealed class ProviderLease(NativeHttpModelProvider provider) : IAsyncDisposable
     { public ValueTask DisposeAsync() { provider.Dispose(); return ValueTask.CompletedTask; } }
     private static async Task<(AnthropicInjectedTransportLease Lease, ImmutableArray<string> Levels)> ResolvedAnthropic(string id, int maximum,
-        HttpMessageHandler handler, string environmentName = "ANTHROPIC_API_KEY", string secret = Key)
+        HttpMessageHandler handler, string environmentName = "ANTHROPIC_API_KEY", string secret = Key, bool claudeCodeToolNames = true)
     {
         var model = new ModelDescriptor(id, "anthropic-messages", "anthropic");
         var resolution = await InjectedAuthenticationResolver.ResolveAnthropicApiKeyAsync(
@@ -89,7 +89,7 @@ internal static partial class Program
         var lease = await AnthropicInjectedTransportAdapter.AcquireAsync(model, resolution, (selected, binding, _) =>
         {
             var provider = AnthropicResolvedProviderFactory.Create(selected, AnthropicEndpoint, binding,
-                new(MaximumTokens: maximum, ModelReasoning: true, ThinkingEnabled: false), new(MaxTokens: maximum), handler, CatalogRow("anthropic", id));
+                new(MaximumTokens: maximum, ModelReasoning: true, ThinkingEnabled: false) { ClaudeCodeToolNames = claudeCodeToolNames }, new(MaxTokens: maximum), handler, CatalogRow("anthropic", id));
             levels = ThinkingLevels.GetSupported(provider.Transport, selected);
             return ValueTask.FromResult(new AnthropicTransportAdmission(selected, provider.Transport, new ProviderLease(provider)));
         });
@@ -318,5 +318,37 @@ internal static partial class Program
         Equal(KeyHeaders(null), budget.Requests[1].Headers);
         using (var capped = NativeAnthropic("claude-opus-4-5", 2047, budget))
             Check(ThinkingLevels.GetSupported(capped.Transport, sonnet).SequenceEqual(["off"]), "A nonadaptive sub-2048 cap admitted thinking.");
+    }
+
+    // v1.10.0: AnthropicMessagesRequestOptions.ClaudeCodeToolNames defaults to true; setting false keeps original tool names on OAuth requests/responses.
+    private static async Task Sync1100OAuthClaudeCodeToolNames()
+    {
+        const string id = "claude-sonnet-5-5";
+        var model = new ModelDescriptor(id, "anthropic-messages", "anthropic");
+        var tools = Sync160Tool("""{"type":"object","properties":{}}""", null, "bash");
+        var defaultProjected = new AnthropicMessagesRequestProjector(new(1024, OAuthProjection: true)).Project(new(model, [tools, Ask], 1)).Value;
+        Equal("Bash", defaultProjected.GetProperty("tools")[0].GetProperty("name").GetString());
+        var optOutProjected = new AnthropicMessagesRequestProjector(new(1024, OAuthProjection: true) { ClaudeCodeToolNames = false }).Project(new(model, [tools, Ask], 1)).Value;
+        Equal("bash", optOutProjected.GetProperty("tools")[0].GetProperty("name").GetString());
+
+        string ToolUseStream(string toolName)
+        {
+            static string Frame(string type, object value) => "event: " + type + "\ndata: " + JsonSerializer.Serialize(value) + "\n\n";
+            var start = Frame("message_start", new { type = "message_start", message = new { id = "m1", role = "assistant", model = id, content = Array.Empty<object>(), usage = new { input_tokens = 1, output_tokens = 0 } } });
+            var blockStart = Frame("content_block_start", new { type = "content_block_start", index = 0, content_block = new { type = "tool_use", id = "toolu_1", name = toolName, input = new { } } });
+            var blockStop = Frame("content_block_stop", new { type = "content_block_stop", index = 0 });
+            var delta = Frame("message_delta", new { type = "message_delta", delta = new { stop_reason = "tool_use" }, usage = new { output_tokens = 1 } });
+            var stop = Frame("message_stop", new { type = "message_stop" });
+            return start + blockStart + blockStop + delta + stop;
+        }
+
+        var oauthOptOut = new MessagesEndpoint(_ => ToolUseStream("Bash"));
+        var (lease, _) = await ResolvedAnthropic(id, 4096, oauthOptOut, "ANTHROPIC_OAUTH_TOKEN", "sk-ant-oat01-inert", claudeCodeToolNames: false);
+        await using (lease)
+        {
+            var result = await new ChatClient(lease.Transport).CompleteAsync(new(model, [tools, Ask], 1)).WaitAsync(Deadline);
+            Equal("Bash", result.Message.Content.OfType<ToolCallContent>().Single().Name);
+        }
+        Equal("bash", System.Text.Json.Nodes.JsonNode.Parse(oauthOptOut.Requests.Single().Body)!["tools"]![0]!["name"]!.GetValue<string>());
     }
 }

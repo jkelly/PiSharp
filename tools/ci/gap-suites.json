@@ -1007,7 +1007,8 @@
           "trust-and-sanitized-timeout-errors",
           "host-key-management",
           "lazy-bootstrap-handshake-reconnect",
-          "verified-artifact-hello-version-mismatch"
+          "verified-artifact-hello-version-mismatch",
+          "pi-env-paths-and-cmd-special"
         ]
       }
     },

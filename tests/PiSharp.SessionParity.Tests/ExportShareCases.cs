@@ -71,7 +71,7 @@ internal static partial class Program
             {
                 ["template.html"] = "47d208235b066c856dae69c60281a3b99d164b99be9b81153d880375c9327105", // v1.5.0
                 ["template.css"] = "c9d26cc314336192021d604c0f1a4a63115172b24d03500571379f9172c06fc9", // v1.5.0
-                ["template.js"] = "f04404c88e557a24c84d3e938d9f6b0521e2127c68ba401cc328315e59719417", // v1.6.0
+                ["template.js"] = "b529fa27c56936a8eed962bf0e666c7adf96eb133b309babcc7205b8b23b427e", // v1.9.1
                 ["vendor/marked.min.js"] = "438eedfcf932a414d0d0bfeea32dc365c063563b8ca713b4687fc8f8b501e5e4", // v1.5.0 (marked v18.0.11)
                 ["vendor/marked-cjk-friendly.min.js"] = "93d2c938754cb24eef5b9ffecc268a98ef6beeb75dad614b0e874176aeeba565", // v1.5.0 (v0.1.2)
                 ["vendor/highlight.min.js"] = "837a6fa5b0c736b52bbde2b2b6190f305da3fc9ed41681db5321507057b5c846",
@@ -92,8 +92,8 @@ internal static partial class Program
             var root = Temp("html-file"); var fixture = WriteFixture(root); var output = Path.Combine(root, "out.html");
             Equal(output, await SessionHtmlExport.ExportFromFileAsync(fixture, new(OutputPath: output), Themes()), "returned path");
             var bytes = await File.ReadAllBytesAsync(output);
-            Equal(287288, bytes.Length, "page length"); Check(bytes[0] == (byte)'<', "no BOM");
-            Equal("f37c4d17eea4f21dea53546d3545da690b6e6ed386f4b6b8f99bfb3bc27d90d9", Sha256(bytes), "default (system) page");
+            Equal(287550, bytes.Length, "page length"); Check(bytes[0] == (byte)'<', "no BOM");
+            Equal("93f3a5b2217db0adc1ea1010889519e07acbaa0e30b96f4c6b6615067598b56d", Sha256(bytes), "default (system) page");
             var html = Encoding.UTF8.GetString(bytes);
             Equal("f7a21bcebf3adf8f40c1487ee13801ad329ad48d911c1538f53e0745e9908a58", Sha256(SessionDataJson(html)), "decoded session data");
             var template = SessionHtmlExport.ReadAsset("template.html");
@@ -112,8 +112,8 @@ internal static partial class Program
         Case("export-share.html.builtin-and-colorfgbg-themes-match-upstream-bytes", async () =>
         {
             var root = Temp("html-themes"); var fixture = WriteFixture(root);
-            foreach (var (theme, expected) in new[] { ("dark", "3448190f24690a9451d33d04e85c32633fbc3c34187ba52c13feb7ccbc3eb4ee"),
-                ("light", "0fe767890022af41f7d2877ab007385230c9c4af27c087bfe0f68ab53d17368d") })
+            foreach (var (theme, expected) in new[] { ("dark", "3ca736b212fda95d275e7e0e00dfb20e274acca3e664751e36bbb52662764ee8"),
+                ("light", "de8dc5496e9b73ff2af79f32442096e99256d26b995630e711164f63514be848") })
             {
                 var output = Path.Combine(root, theme + ".html");
                 await SessionHtmlExport.ExportFromFileAsync(fixture, new(OutputPath: output, ThemeName: theme), Themes());
@@ -121,7 +121,7 @@ internal static partial class Program
             }
             var light = Path.Combine(root, "colorfgbg.html");
             await SessionHtmlExport.ExportFromFileAsync(fixture, new(OutputPath: light), Themes(environment: name => name == "COLORFGBG" ? "0;15" : null));
-            Equal("b00b65739de5848d778adb871d5313291af3f8e2fa8b1f3b36d5c7677253ef65", Sha256(await File.ReadAllBytesAsync(light)), "COLORFGBG light system page");
+            Equal("5cc2a2acc0d7a81e3cd940c8268886578bd5b66b09e682f2ee86391495b0ccc9", Sha256(await File.ReadAllBytesAsync(light)), "COLORFGBG light system page");
         }),
 
         Case("export-share.html.state-tools-and-pre-rendered-custom-tools-match-upstream", () =>
@@ -137,7 +137,7 @@ internal static partial class Program
             Equal("8ee1043c2f8ea6d1b116f2a74cf9927940bac07bb44e6140e5ff9be63f01dabc", Sha256(Js.Stringify(data)), "session data with state");
             Check(Js.Stringify(data).EndsWith("\"renderedTools\":{\"call_1\":{\"callHtml\":\"<b>call</b>\",\"resultHtmlExpanded\":\"<i>e</i>\"}}}", StringComparison.Ordinal),
                 "rendered tools shape");
-            Equal("55cb41ebc173ae154b71459f9eb6169741ec35f55a27137b3abeb0913cab49fe", Sha256(SessionHtmlExport.GenerateHtml(data, Themes(), "light")), "light page with state");
+            Equal("69f67debabc2405db026cb26a7125b20becf52fe092e003be706be4c48887db9", Sha256(SessionHtmlExport.GenerateHtml(data, Themes(), "light")), "light page with state");
             var none = SessionHtmlExport.BuildSessionData(source, state, new NoToolRenderer());
             Check(!none.Has("renderedTools") || Js.IsUndefined(none["renderedTools"]), "empty pre-render is omitted");
         }),
