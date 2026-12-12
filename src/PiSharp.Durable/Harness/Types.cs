@@ -1,3 +1,4 @@
+// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/durable/src/harness/types.ts and packages/durable/src/harness/namespaces.ts
 // Pi fb0fe823539f6d04850f6e34748c01f01f212e1f (MIT): packages/durable/src/harness/types.ts. The openable Harness (P6) and the task runtime (P7)
 // are complete; submissions and the generation hooks are final (P8); tools are final (P9); views are final (P10); compaction and the task
 // graph are final (P11). v1.2.0: input entries (area i), documentRetentionMs and onReport's contract (area b), and tool task v2 (area a):
@@ -361,6 +362,8 @@ public sealed class NestedToolCall
 /// </summary>
 public sealed record NestedToolExecutionResult
 {
+    /// <summary>The tool that actually ran declared structured output.</summary>
+    public bool Structured { get; init; }
     /// <summary>The nested call's tool task.</summary>
     public required TaskId TaskId { get; init; }
     /// <summary>
@@ -388,6 +391,7 @@ public sealed record NestedToolExecutionResult
     public JsonObjectValue ToJson() => new RecordJson.Writer()
         .Add("taskId", TaskId.ToJson())
         .Add("structuredOutput", StructuredOutput)
+        .Add("structured", Structured ? (JsonValue)true : null)
         .Add("isError", IsError)
         .Add("details", Details)
         .Add("diagnostics", JsonValue.Array(Diagnostics.Select(ToolResults.DiagnosticJson)))
@@ -404,6 +408,7 @@ public sealed record NestedToolExecutionResult
         {
             TaskId = RecordJson.Id<TaskId>(value, "taskId", what),
             StructuredOutput = RecordJson.Optional(value, "structuredOutput"),
+            Structured = RecordJson.Optional(value, "structured") is JsonBooleanValue { Value: true },
             IsError = RecordJson.Boolean(value, "isError", what),
             Details = RecordJson.Optional(value, "details"),
             Diagnostics = [.. RecordJson.Array(RecordJson.Required(value, "diagnostics", what), "diagnostics", what).Select(ToolResults.ParseDiagnostic)],
@@ -416,6 +421,8 @@ public sealed record NestedToolExecutionResult
 /// <summary>Options of a nested call (upstream <c>executeTool()</c>'s <c>{ key?, progress? }</c>).</summary>
 public sealed record NestedCallOptions
 {
+    /// <summary>For calls to a tool still arriving under this namespace.</summary>
+    public string? Namespace { get; init; }
     /// <summary>The nested call's key within its caller; default its position among the invocation's nested calls, <c>1</c>, <c>2</c>, ...
     /// An explicit key must be non-empty, without <c>/</c>, not <c>__proto__</c>, and not a positive integer.</summary>
     public string? Key { get; init; }
@@ -573,6 +580,7 @@ public delegate Task ToolCancel(JsonValue arguments, IToolExecutionApi api, Dura
 /// </summary>
 public record ToolRegistration
 {
+    public ToolNamespace? Namespace { get; init; }
     /// <summary><c>{"type":"object","properties":{}}</c>, the schema of a tool without parameters.</summary>
     public static JsonObjectValue EmptyParameters { get; } = (JsonObjectValue)JsonValue.Parse("""{"type":"object","properties":{}}""");
 
@@ -684,7 +692,24 @@ public sealed record SectionWrap(string Section, Func<PromptSection, PromptSecti
 /// <summary>A named group of tools for code mode: the extension that brings the tools declares it (upstream <c>ToolNamespace</c>, Pi
 /// v1.6.0). <paramref name="Description"/> is one line, shown in the <c>codemode</c> prompt section; <paramref name="Instructions"/> is the
 /// longer how-to, returned only by <c>describeNamespace()</c>; <c>searchTools()</c> searches both.</summary>
-public sealed record ToolNamespace(string Name, string Description, string? Instructions = null);
+public sealed record ToolNamespace(string Name, string Description, string? Instructions = null)
+{
+    public bool Pending { get; init; }
+
+    /// <summary>The first declaration of each namespace wins, including declarations on individual tools.</summary>
+    public static IReadOnlyList<ToolNamespace> Declared(IEnumerable<Extension> extensions)
+    {
+        var names = new Dictionary<string, ToolNamespace>(StringComparer.Ordinal);
+        foreach (var extension in extensions)
+        {
+            if (extension.Namespace is { } own) names.TryAdd(own.Name, own);
+            foreach (var ns in extension.Namespaces ?? []) names.TryAdd(ns.Name, ns);
+            foreach (var tool in extension.Tools ?? [])
+                if (tool.Namespace is { } ns) names.TryAdd(ns.Name, ns);
+        }
+        return [.. names.Values.OrderBy(ns => ns.Name, StringComparer.InvariantCulture)];
+    }
+}
 
 /// <summary>A named bundle of code, installed in a registry and selected by conversations by name (upstream <c>Extension</c>). Compared
 /// by reference, as upstream compares objects.</summary>
@@ -695,6 +720,7 @@ public sealed class Extension
     /// <summary>The code-mode namespace of this extension's tools (a tool named by several extensions belongs to the first). The
     /// <c>codemode</c> section lists it while the extension is selected, also before it has any tools.</summary>
     public ToolNamespace? Namespace { get; init; }
+    public IReadOnlyList<ToolNamespace>? Namespaces { get; init; }
     /// <summary>Tools; names are unique within the extension.</summary>
     public IReadOnlyList<ToolRegistration>? Tools { get; init; }
     /// <summary>Prompt sections; keys are unique within the extension.</summary>

@@ -24,6 +24,8 @@ public sealed class McpRegisteredServers : IExtensionMcpServerHost
     private Func<bool>? handled;
     private Action<string, string, string>? reportUnhandled;
 
+    internal Func<ImmutableArray<PiSharp.Extensions.PendingNamespace>>? PendingNamespaces { get; set; }
+
     /// <summary>Whether the session's MCP support connects registered servers. `--no-mcp` turns it off, as it leaves the built-in MCP
     /// extension out, so registrations then reach only native extensions that handle <c>mcp_servers_change</c>.</summary>
     public bool HostConnects { get; internal set; } = true;

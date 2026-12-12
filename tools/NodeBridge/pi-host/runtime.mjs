@@ -1,3 +1,4 @@
+// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/coding-agent/src/core/extensions/loader.ts
 // Pi 06a466935536f8c9bcacb2d5efc0fc021be1bdff (MIT): packages/coding-agent/src/core/extensions/loader.ts (createExtensionRuntime,
 // createExtensionAPI, createExtension, loadExtension, loadExtensions), packages/coding-agent/src/core/extensions/runner.ts (createContext,
 // createToolContext, createCommandContext, emit, emitToolCall, emitToolResult, emitMessageEnd, emitUserBash, emitContext,
@@ -180,6 +181,8 @@ export class ExtensionRuntime {
     this.bound = false;
     this.pendingProviders = []; this.pendingVirtualModels = []; this.pendingMcp = [];
     this.mcpServers = new Map();
+    this.pendingNamespaces = new Map();
+    this.nextNamespaceId = 0;
     this.virtualModels = new Map();
     this.providers = new Map();
     this.eventBus = createEventBus((channel, data) => {
@@ -319,6 +322,19 @@ export class ExtensionRuntime {
         applyRuntimeChange(() => runtime.registerNativeProvider(providerOrName, extension));
       },
       unregisterProvider(name) { assertActive(); applyRuntimeChange(() => runtime.unregisterProvider(name, extension)); },
+      registerPendingNamespace(namespace, ready) {
+        assertActive();
+        const entry = { namespace, ready: ready.then(() => undefined) };
+        const id = ++runtime.nextNamespaceId;
+        runtime.pendingNamespaces.set(namespace.name, entry);
+        applyRuntimeChange(() => bridge.notify('namespace.pending', { id, namespace, extensionPath: extension.path }));
+        const end = error => {
+          if (runtime.pendingNamespaces.get(namespace.name) === entry) runtime.pendingNamespaces.delete(namespace.name);
+          applyRuntimeChange(() => bridge.notify('namespace.settled', { id, error }));
+        };
+        entry.ready.then(() => end(), error => end(String(error?.message ?? error)));
+      },
+      getPendingNamespaces() { assertActive(); return [...runtime.pendingNamespaces.values()]; },
       registerMcpServer(name, config) {
         assertActive();
         const owner = runtime.mcpServers.get(name)?.extensionPath;

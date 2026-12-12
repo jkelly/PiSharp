@@ -342,6 +342,12 @@ internal sealed partial class PiExtensionHost
                 lock (_virtualModels) _virtualModels.RemoveAll(item => item["definition"]?["provider"]?.GetValue<string>() == parameters.GetProperty("provider").GetString() &&
                     item["definition"]?["id"]?.GetValue<string>() == parameters.GetProperty("id").GetString());
                 RegistrationsChanged?.Invoke(); ProvidersChanged?.Invoke(); return;
+            case "namespace.pending":
+                BeginNamespace(parameters);
+                return;
+            case "namespace.settled":
+                _ = EndNamespaceAsync(parameters.GetProperty("id").GetInt64(), parameters.TryGetProperty("error", out var errorText) ? errorText.GetString() : null);
+                return;
             case "mcp.register":
             {
                 var server = PiSharp.Contracts.JsonUtf16.MutableNode(parameters.GetRawText())!.AsObject();

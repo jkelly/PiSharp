@@ -67,7 +67,7 @@ public static class CodemodeToolDefinition
     /// <summary>Tools a script may call: every given tool except the codemode tool itself.</summary>
     public static ImmutableArray<CodemodeNestedTool> Callable(IEnumerable<CodemodeNestedTool> tools) => [.. tools.Where(tool => tool.Name != Name)];
 
-    private static CodemodeDiscoveryCatalog BuildDiscoveryCatalog(
+    internal static CodemodeDiscoveryCatalog BuildDiscoveryCatalog(
         IEnumerable<CodemodeNestedTool> tools,
         IReadOnlyDictionary<string, ImmutableArray<string>>? guidelines = null)
     {
@@ -98,20 +98,23 @@ public static class CodemodeToolDefinition
         CodemodeMode mode,
         int budget,
         Func<string, ToolExposure> getExposure,
-        IReadOnlyDictionary<string, ImmutableArray<string>>? guidelines = null)
+        IReadOnlyDictionary<string, ImmutableArray<string>>? guidelines = null,
+        IReadOnlyList<ToolNamespace>? pending = null)
     {
         ArgumentNullException.ThrowIfNull(tools);
         ArgumentNullException.ThrowIfNull(active);
         ArgumentNullException.ThrowIfNull(getExposure);
         bool Hidden(CodemodeNestedTool tool) => mode == CodemodeMode.Only && getExposure(tool.Name) == ToolExposure.Direct && active.Contains(tool.Name);
         var listed = Callable(tools).Where(tool => getExposure(tool.Name) is ToolExposure.Codemode or ToolExposure.Deferred || Hidden(tool)).ToList();
-        if (listed.Count == 0) return null;
+        if (listed.Count == 0 && pending is not { Count: > 0 }) return null;
         var catalog = BuildDiscoveryCatalog(listed.Where(tool => getExposure(tool.Name) != ToolExposure.Deferred), guidelines);
         // Include namespaces of deferred tools even though the deferred tools themselves are not listed.
         var namespaces = catalog.Namespaces.ToDictionary(ns => ns.Name, StringComparer.Ordinal);
         foreach (var tool in listed)
             if (tool.Namespace is { } ns && !namespaces.ContainsKey(ns.Name))
                 namespaces[ns.Name] = new(ns.Name, ns.Description, ns.Instructions) { Aliases = ns.Aliases };
+        foreach (var ns in pending ?? [])
+            namespaces.TryAdd(ns.Name, new(ns.Name, ns.Description, ns.Instructions) { Aliases = ns.Aliases, Pending = true });
         var fullCatalog = new CodemodeDiscoveryCatalog(catalog.Tools, [.. namespaces.Values]);
         var inline = listed.Where(Hidden).Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal);
         return CodemodeDiscovery.CodemodeSection(fullCatalog, budget, inline);
@@ -169,9 +172,7 @@ public static class CodemodeToolDefinition
         return new() { Descriptions = descriptions.ToImmutable() };
     }
 
-    /// <summary>The tools a script may call (<c>ToolDefinition.reachesTools</c>): every tool when it uses a discovery global, else the
-    /// words of its source, so <c>tools.mcp__docs__search</c> and <c>tools["mcp__docs__" + name]</c> both name the <c>mcp__docs</c>
-    /// namespace. Input without a string <c>code</c> reaches nothing.</summary>
+    /// <summary>Codemode waits at the actual tool call or lookup.</summary>
     public static ToolReach GetScriptReach(JsonData input) => PiSharp.Extensions.Mcp.Discovery.McpDiscoveryToolIdentity.CodemodeReach(input);
 
     /// <summary>index.ts readMode/readInlineBudget over the effective settings (<c>codemode.mode</c>, <c>codemode.inlineBudget</c>).</summary>

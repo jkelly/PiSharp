@@ -158,7 +158,7 @@ internal sealed class CodemodeEngineRunner(CodemodeStartMessage start, Action<Co
             clock?.Install(engine);
             var bridge = new ClrFunction(engine, "bridge", (_, arguments) => { Bridge(arguments); return JsValue.Undefined; });
             var prelude = engine.Evaluate(CodemodePrelude.Source, "codemode-prelude.js");
-            var api = engine.Call(prelude, JsValue.Undefined, [bridge, new JsString(start.ToolsJson), new JsString(start.GlobalsJson), new JsString(start.StoreJson)]);
+            var api = engine.Call(prelude, JsValue.Undefined, [bridge, new JsString(start.ToolsJson), new JsString(start.GlobalsJson), new JsString(start.StoreJson), new JsString(start.PendingJson)]);
             var apiObject = api.AsObject();
             var settle = apiObject.Get("settle"); var run = apiObject.Get("run"); var stalled = apiObject.Get("stalled");
             void Drain() { engine.Advanced.ProcessTasks(); engine.Call(stalled, api, []); }

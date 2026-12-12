@@ -50,7 +50,7 @@ public static class CodemodeExecutor
     private sealed class NestedCall(string id, string name, string args)
     {
         public string Id { get; set; } = id;
-        public string Name { get; } = name;
+        public string Name { get; set; } = name;
         public string Args { get; } = args;
         public string Status { get; set; } = "running";
         public double? DurationMs { get; set; }
@@ -162,33 +162,51 @@ public static class CodemodeExecutor
         // Show the script as running before its first nested call, so the row's timer starts.
         await Publish().ConfigureAwait(false);
 
+        var pending = new PendingCalls(host);
         var callable = host is null ? [] : CodemodeToolDefinition.Callable(host.Tools);
         var samples = callable.ToDictionary(tool => tool.Name,
             tool => CodemodeDeclarations.RenderToolSample(CodemodeToolDefinition.ToDeclaration(tool, tool.PromptGuidelines.IsDefault ? [] : tool.PromptGuidelines)), StringComparer.Ordinal);
-        var sandboxTools = callable.Select(tool => new CodemodeTool(tool.Name, async (args, callToken) =>
+        async ValueTask<JsonData?> RunTool(string name, JsonData? args, CancellationToken callToken, CodemodeNestedTool? tool = null)
         {
-            var record = new NestedCall(toolCallId + "/?", tool.Name, PreviewArgs(args));
+            var record = new NestedCall(toolCallId + "/?", name, PreviewArgs(args));
             lock (gate) calls.Add(record);
             await Publish().ConfigureAwait(false);
             var callStarted = Stopwatch.StartNew();
-            var outcome = await host!.ExecuteToolAsync(tool.Name, args, callToken).ConfigureAwait(false);
-            lock (gate)
+            try
             {
-                if (outcome.ToolCallId is { } id) record.Id = id;
-                record.DurationMs = callStarted.Elapsed.TotalMilliseconds;
-                if (outcome.IsError)
+                tool ??= await pending.ResolveAsync(name, callToken).ConfigureAwait(false);
+                lock (gate) record.Name = tool.Name;
+                var outcome = await host!.ExecuteToolAsync(tool.Name, args, callToken).ConfigureAwait(false);
+                lock (gate)
+                {
+                    if (outcome.ToolCallId is { } id) record.Id = id;
+                    record.Status = outcome.IsError ? callToken.IsCancellationRequested ? "cancelled" : "error" : "ok";
+                    if (outcome.IsError)
+                    {
+                        var text = TextOf(outcome.Result.Value);
+                        record.Error = TruncateText(text.Length > 0 ? text : $"Tool \"{tool.Name}\" failed", ErrorPreviewChars);
+                    }
+                }
+                return ToScriptValue(tool, outcome);
+            }
+            catch (Exception error)
+            {
+                lock (gate)
                 {
                     record.Status = callToken.IsCancellationRequested ? "cancelled" : "error";
-                    var text = TextOf(outcome.Result.Value);
-                    record.Error = TruncateText(text.Length > 0 ? text : $"Tool \"{tool.Name}\" failed", ErrorPreviewChars);
+                    record.Error ??= TruncateText(error.Message, ErrorPreviewChars);
                 }
-                else record.Status = "ok";
+                throw;
             }
-            await Publish().ConfigureAwait(false);
-            return ToScriptValue(tool, outcome);
-        }) { Description = samples[tool.Name] }).ToImmutableArray();
-
-        var globals = DiscoveryGlobals(callable).ToList();
+            finally
+            {
+                lock (gate) record.DurationMs = callStarted.Elapsed.TotalMilliseconds;
+                await Publish().ConfigureAwait(false);
+            }
+        }
+        var sandboxTools = callable.Select(tool => new CodemodeTool(tool.Name, (args, token) => RunTool(tool.Name, args, token, tool))
+            { Description = samples[tool.Name] }).ToImmutableArray();
+        var globals = DiscoveryGlobals(callable, pending).ToList();
         if (models && host?.Models is { } runtime)
             globals.AddRange(ModelGlobals(runtime, toolCallId, host.SessionId, calls, gate, Publish,
                 usage => { lock (gate) modelUsage = CombineUsage(modelUsage, usage); },
@@ -238,7 +256,11 @@ public static class CodemodeExecutor
                 }
             });
             var store = host?.ReadStore() ?? [];
-            result = await sandbox.ExecuteAsync(parsed.Code, new() { Store = store }, cancellationToken).ConfigureAwait(false);
+            result = await sandbox.ExecuteAsync(parsed.Code, new()
+            {
+                Store = store, PendingNamespaces = pending.Names,
+                ExecutePending = (name, args, token) => RunTool(name, args, token)
+            }, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -430,36 +452,17 @@ public static class CodemodeExecutor
     private static bool Missing(JsonElement value) => value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null;
     private static JsonData Json(object value) => JsonData.Parse(JsonSerializer.Serialize(value, Relaxed));
 
-    private static IEnumerable<CodemodeTool> DiscoveryGlobals(ImmutableArray<CodemodeNestedTool> tools)
+    private static IEnumerable<CodemodeTool> DiscoveryGlobals(ImmutableArray<CodemodeNestedTool> tools, PendingCalls pending)
     {
-        var gate = new object();
-        CodemodeDiscoveryCatalog? catalog = null;
-        CodemodeDiscoveryCatalog BuildCatalog()
-        {
-            if (catalog is not null) return catalog;
-            lock (gate)
-            {
-                if (catalog is not null) return catalog;
-                var namespaces = new Dictionary<string, CodemodeDiscoveryNamespace>(StringComparer.Ordinal);
-                var catalogTools = new List<CodemodeDiscoveryTool>(tools.Length);
-                foreach (var tool in tools)
-                {
-                    var guidelines = tool.PromptGuidelines.IsDefault ? [] : tool.PromptGuidelines;
-                    var declaration = CodemodeToolDefinition.ToDeclaration(tool, guidelines);
-                    if (tool.Namespace is { } ns && !namespaces.ContainsKey(ns.Name))
-                        namespaces[ns.Name] = new(ns.Name, ns.Description, ns.Instructions) { Aliases = ns.Aliases };
-                    catalogTools.Add(new(declaration.Name, declaration.Description, declaration.InputSchema?.Value, declaration.OutputSchema?.Value)
-                    {
-                        Namespace = tool.Namespace?.Name
-                    });
-                }
-                return catalog = new(catalogTools, [.. namespaces.Values]);
-            }
-        }
         foreach (var globalName in CodemodeDiscovery.DiscoveryGlobals)
         {
             var captured = globalName;
-            yield return new(captured, (arguments, _) => ValueTask.FromResult(CodemodeDiscovery.Discover(BuildCatalog(), captured, Spread(arguments))))
+            yield return new(captured, async (arguments, token) =>
+            {
+                var args = Spread(arguments);
+                var catalog = await pending.DiscoverAsync(tools, captured, args, token).ConfigureAwait(false);
+                return CodemodeDiscovery.Discover(catalog, captured, args);
+            })
             { Spread = true };
         }
     }

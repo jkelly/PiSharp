@@ -39,7 +39,7 @@ internal sealed partial class NativeExtensionActivation
         var uiPrompts = uiProvider is null ? null : new NativeUiPromptEvents(uiProvider);
         var registry = new ExtensionRegistry(PiExtensionHost.RegistryOptions, uiPrompts ?? (IExtensionUiProvider)new UnavailableExtensionUiProvider(),
             sessionViews, facadeCapabilities);
-        if (mcpServers is not null) { registry.McpServerHost = mcpServers; mcpServers.OwnerPath = pi.PathOfOwner; }
+        if (mcpServers is not null) { registry.McpServerHost = mcpServers; mcpServers.PendingNamespaces = registry.GetPendingNamespaces; mcpServers.OwnerPath = pi.PathOfOwner; }
         // Pi faac585884ae2c013a6b1400f3e9e77f10b34bac (#11264), runner.ts runtime.reportError: a native extension's failed pi.events
         // listener is reported like other extension errors (the mode's ReportError: chat, extension_error, "Extension error (...)")
         // under the extension's path, with event "events:<channel>". The Node extensions' listeners report through the Node host.

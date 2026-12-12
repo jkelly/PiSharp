@@ -210,6 +210,12 @@ internal sealed record McpSessionHost(string AgentDirectory, string HomeDirector
                 var resourceRegistry = owned.Track(new ExtensionRegistry(RegistryOptions));
                 var resourceScope = await resourceRegistry.ActivateAsync("mcp-resources", new EmptyExtension(), token).ConfigureAwait(false);
                 McpServerManager? manager = null;
+                ImmutableArray<PiSharp.Codemode.CodemodePendingNamespace> PendingNamespaces()
+                {
+                    var extensions = (Registrations.PendingNamespaces?.Invoke() ?? [])
+                        .Select(entry => new PiSharp.Codemode.CodemodePendingNamespace(entry.Namespace, entry.Ready));
+                    return [.. (manager?.PendingNamespaces() ?? []).Concat(extensions).DistinctBy(entry => entry.Namespace.Name)];
+                }
                 var resources = new McpResourceToolsPublisher(resourceRegistry, resourceScope, exactPolicy, ValidateArguments, ComposeHooks, grants);
                 async ValueTask<McpPreparedServer> Bind(McpServerEntry actual, ReplaceableAgentSession owner, AgentSessionAttachment attachment, CancellationToken cancellation)
                 {
@@ -259,7 +265,7 @@ internal sealed record McpSessionHost(string AgentDirectory, string HomeDirector
                 bool codemodeReachable;
                 if (codemodeLoaded && !definitions.Any(definition => definition.Kind == McpDiscoveryKind.Codemode) && selection?.IsAllowed(McpCodemode.Name) != false)
                 {
-                    definitions = definitions.Add(McpCodemode.Create(codemodeMode, inlineBudget, codemodeModels, codemodeActivated, () => promptSource.LastListedDirectTools));
+                    definitions = definitions.Add(McpCodemode.Create(codemodeMode, inlineBudget, codemodeModels, codemodeActivated, () => promptSource.LastListedDirectTools, PendingNamespaces));
                     codemodeReachable = codemodeActivated || Named(McpCodemode.Name);
                 }
                 else codemodeReachable = definitions.Any(definition => definition.Kind == McpDiscoveryKind.Codemode) ||
@@ -302,6 +308,7 @@ internal sealed record McpSessionHost(string AgentDirectory, string HomeDirector
                     Challenge = name => challenges.TryGetValue(name, out var challenge) ? challenge : null,
                     ClearChallenge = name => challenges.TryRemove(name, out _)
                 }) { Overridden = overridden };
+                promptSource.TrackPending(generation, PendingNamespaces);
                 return new McpSessionRuntimeAdmission(nativeRegistry, owned, discovery, exactPolicy, new McpServerCatalog(admitted, []), [],
                     autoEnableCodemode, prepare)
                 {

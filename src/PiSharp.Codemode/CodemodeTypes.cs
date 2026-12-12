@@ -1,3 +1,4 @@
+// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/codemode/src/types.ts
 // Pi f9a26365568127461c47a07a37dcb42c140a3ac5 (MIT): packages/codemode/src/types.ts.
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
@@ -118,6 +119,8 @@ public sealed record CodemodeOutcome
 /// <summary>types.ts <c>CodemodeRunOptions</c>.</summary>
 public sealed record CodemodeRunOptions
 {
+    /// <summary>Namespace prefixes whose missing tools can arrive during this script.</summary>
+    public ImmutableArray<string> PendingNamespaces { get; init; } = [];
     /// <summary>The engine clock's start, in ms since the epoch: <c>Date.now()</c> until the first result arrives.</summary>
     public required double StartedAt { get; init; }
     /// <summary>Seeds <c>Math.random()</c>.</summary>
@@ -180,6 +183,9 @@ public sealed record CodemodeSandboxOptions
 
 public sealed record CodemodeExecuteOptions
 {
+    /// <summary>Namespace prefixes whose missing tools can arrive during this script.</summary>
+    public ImmutableArray<string> PendingNamespaces { get; init; } = [];
+    public Func<string, JsonData?, CancellationToken, ValueTask<JsonData?>>? ExecutePending { get; init; }
     /// <summary>Overrides the sandbox deadline for this execution; <see cref="double.PositiveInfinity"/> disables it.</summary>
     public double? TimeoutMs { get; init; }
     /// <summary>Values the script reads with <c>load(key)</c>.</summary>

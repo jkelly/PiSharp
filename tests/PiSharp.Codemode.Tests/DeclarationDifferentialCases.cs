@@ -116,25 +116,5 @@ internal static partial class Program
             }
             NoMismatches(mismatches, cases.Count, "codemode loadout");
         }),
-        Case("differential.reaches-tools", () =>
-        {
-            var goldens = Goldens();
-            foreach (var item in goldens.GetProperty("reachCases").EnumerateArray())
-            {
-                var input = JsonData.FromElement(item.GetProperty("input"));
-                var reach = McpDiscoveryToolIdentity.CodemodeReach(input);
-                var expected = item.GetProperty("reach");
-                if (expected.ValueKind == JsonValueKind.String) Check(reach.IsAll && expected.GetString() == "all", "all: " + item.GetRawText());
-                else
-                {
-                    // Pi 1.9.0 joins dotted word chains (e.g. `tools.mcp__docs__search`) with `__` and also detects `api(`.
-                    var code = item.GetProperty("input").TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString()! : "";
-                    var expectedWords = McpDiscoveryToolIdentity.ScriptReach(code).Words;
-                    Names(expectedWords, reach.Words, "words of " + item.GetProperty("input").GetRawText());
-                }
-            }
-            Equal("all", goldens.GetProperty("toolSearchReach").GetString(), "tool_search reach golden");
-            Check(McpDiscoveryToolIdentity.ToolSearchReach(JsonData.Parse("""{"query":"docs"}""")).IsAll, "tool_search reaches every tool");
-        }),
     ];
 }

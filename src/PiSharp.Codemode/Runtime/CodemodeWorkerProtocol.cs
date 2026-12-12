@@ -14,6 +14,7 @@ internal sealed record CodemodeStartMessage(string Code, string ToolsJson, strin
     /// <summary>VmStartData.deterministic: run as <c>CodemodeSandbox.Start()</c> does (UTC, a virtual clock from <c>StartedAt</c> that
     /// moves only with delivered results, randomness from <c>Seed</c>, no <c>WeakRef</c>, results applied in <c>seq</c> order, and
     /// <c>started</c>/<c>idle</c> messages).</summary>
+    public string PendingJson { get; init; } = "[]";
     public CodemodeDeterministicStart? Deterministic { get; init; }
     /// <summary>inline.ts interruptBudget: Jint statements the whole execution may run before it fails with a timeout. Null: none.</summary>
     public long? InterruptBudget { get; init; }
@@ -75,6 +76,7 @@ internal static class CodemodeWireCodec
     public static string Encode(CodemodeStartMessage start) => Write(writer =>
     {
         writer.WriteString("type", "start"); writer.WriteString("code", start.Code); writer.WriteString("tools", start.ToolsJson);
+        writer.WriteString("pending", start.PendingJson);
         writer.WriteString("globals", start.GlobalsJson); writer.WriteString("store", start.StoreJson);
         writer.WriteNumber("memory", start.MemoryLimitBytes); writer.WriteNumber("total", start.TotalAllocationLimitBytes);
         writer.WriteNumber("recursion", start.RecursionLimit);
@@ -133,6 +135,7 @@ internal static class CodemodeWireCodec
         return new(Text(value, "code")!, Text(value, "tools")!, Text(value, "globals")!, Text(value, "store")!,
             value.GetProperty("memory").GetInt64(), value.GetProperty("total").GetInt64(), value.GetProperty("recursion").GetInt32())
         {
+            PendingJson = Text(value, "pending", false) ?? "[]",
             Deterministic = value.TryGetProperty("startedAt", out var startedAt) ? new(startedAt.GetDouble(), value.GetProperty("seed").GetUInt32()) : null,
             InterruptBudget = value.TryGetProperty("budget", out var budget) ? budget.GetInt64() : null
         };

@@ -1,3 +1,4 @@
+// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/coding-agent/src/extensions/mcp/index.ts
 // Pi 06a466935536f8c9bcacb2d5efc0fc021be1bdff (MIT): packages/coding-agent/src/extensions/mcp/index.ts (describeState,
 // attentionRank, describeTransport, saveConfig, signIn, signOut, reconnect, setEnabled, setExposure, serversMenu, serverMenu,
 // showTools, chooseExposure, signInWithUi, runAction, manage, formatStatus, pickServer, loginCommand, reconnectSignedIn and the
@@ -7,6 +8,7 @@ using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using PiSharp.CodingAgent;
+using PiSharp.Codemode;
 using PiSharp.Extensions.Mcp.Authentication;
 using PiSharp.Extensions.Mcp.Configuration;
 using PiSharp.Extensions.Runtime.Mcp.Authentication;
@@ -162,6 +164,18 @@ public sealed class McpServerManager
         }
     }
 
+    internal ImmutableArray<CodemodePendingNamespace> PendingNamespaces()
+    {
+        lock (gate)
+        {
+            return [.. servers.Where(slot => IsEnabled(slot) && !slot.Ready.IsCompleted && ToolCount(slot) == 0 &&
+                    McpConfigurationReader.ConfiguredExposures(slot.Entry.Config).Any(exposure => exposure is McpExposure.Codemode or McpExposure.Deferred))
+                .Select(slot => new CodemodePendingNamespace(
+                    new(McpCatalogPlanner.Namespace(slot.Entry.Name), slot.Entry.Config.Description) { Aliases = [slot.Entry.Name] },
+                    slot.Ready, () => { lock (gate) return ReconnectFailure(slot); }))];
+        }
+    }
+
     /// <summary>index.ts waitForServers: wait for the latest connection attempts of the enabled servers <paramref name="include"/>
     /// selects, including attempts started while waiting, or until <paramref name="token"/> is cancelled (then it returns).</summary>
     internal async Task WaitForServersAsync(Func<McpServerEntry, bool> include, CancellationToken token)
@@ -181,8 +195,7 @@ public sealed class McpServerManager
 
     /// <summary>index.ts tool_call, before any tool of the session runs (after the extensions' tool_call handlers allowed it, with the
     /// input they leave): a tool that reaches other tools (<c>reachesTools</c>) waits for the servers it may reach, so their tools are
-    /// registered before it runs (a codemode script for the servers it names, or for every server when it searches or enumerates tools,
-    /// tool_search for every server); the resource tools reach every server, so they wait for all of them; a server's own tools wait
+    /// registered before it runs (tool_search for every server); codemode waits at the call instead; the resource tools reach every server, so they wait for all of them; a server's own tools wait
     /// for that server, including a reconnect still closing its old transport. A tool the session does not register waits for nothing.
     /// There is no time limit: a server's readiness settles when its connection attempt connects or fails (a failed server's tools are
     /// simply not registered), and cancellation returns at once.</summary>

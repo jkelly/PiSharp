@@ -613,9 +613,9 @@ internal static partial class Program
             await recorded.Run.Result;
             Equal("8c6c9242", golden.GetProperty("preludeHash").GetString(), "preserved Pi 1.2.0 capture");
             Check(golden.GetProperty("upstreamFingerprint").GetString()!.Contains($"prelude {golden.GetProperty("preludeHash").GetString()},", StringComparison.Ordinal), "golden fingerprint");
-            // Derived from 1a6ac0bd5f435e21e35f1f9314ac24765664820d PRELUDE_SOURCE (Pi v1.9.0), not a recaptured 1.2.0 fixture.
-            Check(recorded.Fingerprint!.Contains("prelude a26db9b9,", StringComparison.Ordinal),
-                $"PiSharp {recorded.Fingerprint} against current Pi 1.9.0 prelude a26db9b9");
+            // Derived from 23b38e60d3506a7fefc2b31db65e680f4d7a8350 PRELUDE_SOURCE (Pi v1.10.0), not a recaptured 1.2.0 fixture.
+            Check(recorded.Fingerprint!.Contains("prelude 2b8d5cf1,", StringComparison.Ordinal),
+                $"PiSharp {recorded.Fingerprint} against current Pi 1.10.0 prelude 2b8d5cf1");
         }),
         .. Hosts.Select(host => Case($"differential.deterministic-runs.{host.Name}", async () =>
         {

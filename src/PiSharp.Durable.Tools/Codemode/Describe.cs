@@ -65,7 +65,7 @@ internal static class CodemodeDescribe
             })
             .ToList();
         var declared = DeclaredNamespaces(agent.Extensions)
-            .Select(ns => new CodemodeDiscoveryNamespace(ns.Name, ns.Description, ns.Instructions))
+            .Select(ns => new CodemodeDiscoveryNamespace(ns.Name, ns.Description, ns.Instructions) { Pending = ns.Pending })
             .ToList();
         return new(tools, declared);
     }
@@ -80,7 +80,7 @@ internal static class CodemodeDescribe
             foreach (var tool in extension.Tools ?? [])
             {
                 if (!seen.Add(tool.Name)) continue;
-                if (extension.Namespace is { } found) namespaces[tool.Name] = found;
+                if ((tool.Namespace ?? extension.Namespace) is { } found) namespaces[tool.Name] = found;
             }
         return namespaces;
     }
@@ -89,11 +89,7 @@ internal static class CodemodeDescribe
     /// <c>declaredNamespaces</c>).</summary>
     public static IReadOnlyList<ToolNamespace> DeclaredNamespaces(IEnumerable<Extension> extensions)
     {
-        var byName = new List<ToolNamespace>();
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var extension in extensions)
-            if (extension.Namespace is { } found && names.Add(found.Name)) byName.Add(found);
-        return [.. byName.OrderBy(found => found.Name, StringComparer.InvariantCulture)];
+        return ToolNamespace.Declared(extensions);
     }
 
     /// <summary>
@@ -117,7 +113,7 @@ internal static class CodemodeDescribe
                     Namespace = namespaces.TryGetValue(tool.Name, out var ns) ? ns.Name : null
                 };
             }).ToList(),
-            DeclaredNamespaces(extensions).Select(ns => new CodemodeDiscoveryNamespace(ns.Name, ns.Description, ns.Instructions)).ToList());
+            DeclaredNamespaces(extensions).Select(ns => new CodemodeDiscoveryNamespace(ns.Name, ns.Description, ns.Instructions) { Pending = ns.Pending }).ToList());
         var body = CodemodeDiscovery.CodemodeSection(catalog, budget);
         var parts = new[] { offeredLine, body }.Where(part => part is not null).ToArray();
         return parts.Length == 0 ? null : string.Join("\n", parts);

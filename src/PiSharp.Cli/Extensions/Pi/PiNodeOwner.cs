@@ -114,6 +114,7 @@ internal sealed class PiNodeOwner(PiExtensionHost host, PiLoadedExtension initia
         }
         if (descriptor["toolRenderers"] is JsonValue renderers && renderers.GetValue<int>() > 0 && registry is IExtensionToolRendererRegistry rendererRegistry)
             rendererRegistry.RegisterToolRenderer(new("tool-renderer", ResolveRenderers));
+        if (registry is IExtensionPendingNamespaceRegistry pending) host.ActivatePending(extension.Path, pending);
         // pi.registerMcpServer(): servers registered while the extension loaded are read when the session starts.
         if (registry is PiSharp.Extensions.Mcp.Registration.IExtensionMcpServerRegistry mcp)
             foreach (var server in host.McpServerRegistrations.Where(server => server["extensionPath"]?.GetValue<string>() == extension.Path))

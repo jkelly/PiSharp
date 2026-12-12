@@ -1,3 +1,4 @@
+// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/durable/src/harness/tool.ts
 // Pi fb0fe823539f6d04850f6e34748c01f01f212e1f (MIT): packages/durable/src/harness/tool.ts.
 //
 // Mappings:
@@ -99,7 +100,7 @@ public static partial class HarnessTasks
     public static DurableTask ToolTask { get; } = Tasks.DefineTask(new TaskDefinition
     {
         Name = "pi.tool",
-        Version = 4,
+        Version = 5,
         Initial = _ => JsonValue.Parse("""{"phase":"call"}"""),
         // Version 1 had only model-issued calls, without kind; version 3 added unoffered, absent in version 2 inputs; version 4 added
         // parked and the optional fields of execute, absent in older checkpoints.
@@ -155,7 +156,7 @@ internal static partial class ToolPhases
     /// call the input carries because no entry holds it. <c>Unoffered</c>: a model-issued call to a tool its request did not offer (upstream
     /// <c>isUnoffered</c>, spec §8.3), which settles <c>tool_unavailable</c> without resolving the name.</summary>
     internal sealed record ToolInput(bool Nested, EntryId Assistant, string CallId, TaskId Parent, string ParentCallId, string Key,
-        JsonObjectValue? Call, bool Progress, bool Unoffered = false)
+        JsonObjectValue? Call, bool Progress, bool Unoffered = false, string? Namespace = null)
     {
         public static ToolInput Parse(JsonValue input)
         {
@@ -163,7 +164,8 @@ internal static partial class ToolPhases
             if (fields.TryGetValue("kind", out var kind) && kind is JsonStringValue { Value: "nested" })
                 return new ToolInput(true, default, "", new TaskId(Id(fields["parent"])), ((JsonStringValue)fields["parentCallId"]).Value,
                     ((JsonStringValue)fields["key"]).Value, (JsonObjectValue)fields["call"],
-                    !(fields.TryGetValue("progress", out var progress) && progress is JsonBooleanValue { Value: false }));
+                    !(fields.TryGetValue("progress", out var progress) && progress is JsonBooleanValue { Value: false }),
+                    Namespace: (RecordJson.Optional(fields, "namespace") as JsonStringValue)?.Value);
             return new ToolInput(false, new EntryId(Id(fields["assistant"])), ((JsonStringValue)fields["callId"]).Value, default, "", "", null, true,
                 fields.TryGetValue("unoffered", out var unoffered) && unoffered is JsonBooleanValue { Value: true });
         }
@@ -189,9 +191,36 @@ internal static partial class ToolPhases
         var tool = input.Unoffered ? null : await ResolveToolAsync(runtime, input, name, context).ConfigureAwait(false);
         if (tool is null)
         {
-            var unavailable = ToolResults.HarnessError("tool_unavailable", $"Tool {name} is not available");
+            var message = $"Tool {name} is not available";
+            if (input.Namespace is { } ns)
+            {
+                var agent = await runtime.AgentAsync(context).ConfigureAwait(false);
+                if (ToolNamespace.Declared(agent.Extensions).Any(entry => entry.Name == ns && entry.Pending))
+                {
+                    // Registry changes wake sleeping gates. A replay or unrelated wake must never reset the minute.
+                    var until = (JsonNumberValue)await runtime.MemoAsync("pi.tool.pendingUntil", runtime.Now() + 60_000, context).ConfigureAwait(false);
+                    if (runtime.Now() < until.Value)
+                    {
+                        await ParkAtGateAsync(runtime, input, call, null, new GateSleep(until.Value), context).ConfigureAwait(false);
+                        return;
+                    }
+                    message += $": {ns} is still connecting after a minute";
+                }
+                else
+                {
+                    var tools = agent.Callable.Where(candidate => candidate.Name.StartsWith(ns + "__", StringComparison.Ordinal)).ToArray();
+                    message += tools.Length == 0 ? $": {ns} has no tools" :
+                        $": {ns} has no such tool. Its tools: {string.Join(", ", tools.Take(20).Select(candidate => candidate.Name))}";
+                }
+            }
+            var unavailable = ToolResults.HarnessError("tool_unavailable", message);
             await RejectAsync(runtime, input, call, null, unavailable, context).ConfigureAwait(false);
             return;
+        }
+        if (tool.Name != name)
+        {
+            call = call.SetItem("name", tool.Name);
+            TraceCall(context, call);
         }
         var prepared = Prepare(tool, call["arguments"]);
         var checkedArgs = prepared.Error is null ? Validate(tool, call, prepared.Args!) : prepared;
@@ -238,7 +267,7 @@ internal static partial class ToolPhases
             return;
         }
         var final = validated.Args!;
-        await CommitIntentAsync(runtime, Intent(final, tool, null, null), final, context).ConfigureAwait(false);
+        await CommitIntentAsync(runtime, Intent(final, tool, null, null, Renamed(input, call)), final, context).ConfigureAwait(false);
         await RunAsync(runtime, input, call, tool, final, default, context).ConfigureAwait(false);
     }
 
@@ -253,7 +282,7 @@ internal static partial class ToolPhases
         var args = checkpoint["arguments"];
         var parked = checkpoint.TryGetValue("checkpoint", out var stored) ? stored : null;
         var wake = task.Wake;
-        var call = await ReadCallAsync(runtime, input, context).ConfigureAwait(false);
+        var call = await ReadCallAsync(runtime, input, context, (JsonObjectValue)task.Checkpoint).ConfigureAwait(false);
         if (Live.CutOffTooOften(task, runtime))
         {
             await EndCutOffAsync(runtime, task, input, call, context).ConfigureAwait(false);
@@ -269,14 +298,15 @@ internal static partial class ToolPhases
                 .ConfigureAwait(false);
             return;
         }
-        await CommitIntentAsync(runtime, Intent(args, tool, wake, parked), args, context).ConfigureAwait(false);
+        await CommitIntentAsync(runtime, Intent(args, tool, wake, parked, Renamed(input, call)), args, context).ConfigureAwait(false);
         await RunAsync(runtime, input, call, tool, args, new Resumed(wake, parked), context).ConfigureAwait(false);
     }
 
     /// <summary>The <c>execute</c> checkpoint: the final arguments and the replay policy recorded before execution, and for a run after a
     /// park, why it woke and what it parked with.</summary>
-    private static JsonObjectValue Intent(JsonValue args, ToolRegistration tool, WakeReason? wake, JsonValue? checkpoint) => new RecordJson.Writer()
+    private static JsonObjectValue Intent(JsonValue args, ToolRegistration tool, WakeReason? wake, JsonValue? checkpoint, string? renamed) => new RecordJson.Writer()
         .Add("phase", "execute")
+        .Add("tool", renamed)
         .Add("arguments", args)
         .Add("replay", WireName.Of(tool.Replay ?? ToolReplay.Unsafe))
         .Add("wake", wake?.ToJson())
@@ -296,6 +326,7 @@ internal static partial class ToolPhases
         {
             var slot = Live.ToolSlot(await tx.DocAsync(Live.LiveDoc, runtime.ConversationId).ConfigureAwait(false), runtime.TaskId, out var nestedSlot);
             slot?.Set("status", "running");
+            if (nestedSlot && intent.TryGetValue("tool", out var renamed)) slot?.Set("name", renamed);
             // A nested slot shows the arguments the call runs with, which repair, hooks, and coercion may have changed. Assigned whole: an
             // equal value records no change, and a rerun corrects what an earlier attempt showed.
             if (slot is not null && nestedSlot) slot.Set("arguments", args);
@@ -307,7 +338,7 @@ internal static partial class ToolPhases
     /// slot <c>sleeping</c>, and every wake runs the whole phase again. A sleep the commit refuses (no <c>until</c> or signals, a used key, a
     /// bad deadline) ends the call <c>invalid_park</c>, through <c>afterTool</c>.
     /// </summary>
-    private static async Task ParkAtGateAsync(ITaskRuntime runtime, ToolInput input, JsonObjectValue call, ToolRegistration tool, GateSleep sleep,
+    private static async Task ParkAtGateAsync(ITaskRuntime runtime, ToolInput input, JsonObjectValue call, ToolRegistration? tool, GateSleep sleep,
         DurableContext context)
     {
         try
@@ -360,7 +391,7 @@ internal static partial class ToolPhases
         var replay = checkpoint["replay"] is JsonStringValue { Value: var stored } ? stored : null;
         var wake = checkpoint.TryGetValue("wake", out var woke) ? WakeReason.FromJson(woke) : null;
         var parked = checkpoint.TryGetValue("checkpoint", out var kept) ? kept : null;
-        var call = await ReadCallAsync(runtime, input, context).ConfigureAwait(false);
+        var call = await ReadCallAsync(runtime, input, context, (JsonObjectValue)task.Checkpoint).ConfigureAwait(false);
         // Also before an interruption result: its afterTool hooks may be what cut the task off.
         if (Live.CutOffTooOften(task, runtime))
         {
@@ -410,7 +441,7 @@ internal static partial class ToolPhases
     public static async Task AbortAsync(RunningTask task, ITaskRuntime runtime, DurableContext context)
     {
         var input = ToolInput.Parse(task.Input);
-        var call = await ReadCallAsync(runtime, input, context).ConfigureAwait(false);
+        var call = await ReadCallAsync(runtime, input, context, (JsonObjectValue)task.Checkpoint).ConfigureAwait(false);
         var name = Name(call);
         var checkpoint = (JsonObjectValue)task.Checkpoint;
         var phase = task.Phase;
@@ -491,7 +522,10 @@ internal static partial class ToolPhases
     private static async Task<ToolRegistration?> ResolveToolAsync(ITaskRuntime runtime, ToolInput input, string name, DurableContext context)
     {
         var agent = await runtime.AgentAsync(context).ConfigureAwait(false);
-        return (input.Nested ? agent.Callable : agent.Tools).FirstOrDefault(tool => tool.Name == name);
+        if (input.Namespace is not { } ns) return (input.Nested ? agent.Callable : agent.Tools).FirstOrDefault(tool => tool.Name == name);
+        var candidates = agent.Callable.Where(tool => tool.Name.StartsWith(ns + "__", StringComparison.Ordinal)).ToArray();
+        var matched = PiSharp.Contracts.ToolNameMatching.ResolveName(name, candidates.Select(tool => tool.Name));
+        return candidates.FirstOrDefault(tool => tool.Name == matched);
     }
 
     /// <summary>The tool's output limits, the defaults filled in; all defaults when the tool did not resolve (upstream
@@ -503,12 +537,16 @@ internal static partial class ToolPhases
 
     /// <summary>The call: from the input for a nested call, which hooks see with its parent, else the tool call <c>callId</c> of the
     /// assistant entry (upstream <c>readCall</c>).</summary>
-    private static async Task<JsonObjectValue> ReadCallAsync(ITaskRuntime runtime, ToolInput input, DurableContext context)
+    private static string? Renamed(ToolInput input, JsonObjectValue call) =>
+        input.Nested && Name(input.Call!) != Name(call) ? Name(call) : null;
+
+    private static async Task<JsonObjectValue> ReadCallAsync(ITaskRuntime runtime, ToolInput input, DurableContext context, JsonObjectValue? checkpoint = null)
     {
         if (input.Nested)
         {
-            TraceCall(context, input.Call!);
-            return input.Call!.SetItem("parent", JsonValue.Object([
+            var nested = checkpoint is not null && checkpoint.TryGetValue("tool", out var renamed) ? input.Call!.SetItem("name", renamed) : input.Call!;
+            TraceCall(context, nested);
+            return nested.SetItem("parent", JsonValue.Object([
                 KeyValuePair.Create("taskId", (JsonValue)input.Parent.ToJson()),
                 KeyValuePair.Create("callId", (JsonValue)input.ParentCallId),
             ]));

@@ -160,12 +160,10 @@ internal static partial class Program
         public readonly string Agent = Path.Combine(root, "agent");
         public readonly ConcurrentBag<DocsServer> Servers = [];
         public TaskCompletionSource Connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TimeSpan InitializeDelay;
-        /// <summary>Per-server initialize delays, overriding <see cref="InitializeDelay"/>.</summary>
         public readonly ConcurrentDictionary<string, TimeSpan> Delays = new(StringComparer.Ordinal);
         public McpSessionHost Host() => new(Agent, Path.Combine(root, "home"), () => [KeyValuePair.Create("PATH", root)])
         {
-            CreateChannel = entry => (actual, token) => { var server = new DocsServer(Delays.TryGetValue(entry.Name, out var delay) ? delay : InitializeDelay) { Name = entry.Name }; Servers.Add(server); return ValueTask.FromResult<IMcpAdmittedRequestChannel>(server); },
+            CreateChannel = entry => (actual, token) => { var server = new DocsServer(Delays.GetValueOrDefault(entry.Name)) { Name = entry.Name }; Servers.Add(server); return ValueTask.FromResult<IMcpAdmittedRequestChannel>(server); },
             ObserveBackgroundConnection = report => { if (report.Failure is null) Connected.TrySetResult(); else Connected.TrySetException(report.Failure); },
             CodemodeModels = () => null
         };

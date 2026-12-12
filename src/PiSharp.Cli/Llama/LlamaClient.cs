@@ -1,3 +1,4 @@
+// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/coding-agent/src/extensions/llama/client.ts
 // Pi f9a26365568127461c47a07a37dcb42c140a3ac5 (MIT): packages/coding-agent/src/extensions/llama/client.ts.
 using System.Collections.Immutable;
 using System.Globalization;
@@ -42,7 +43,7 @@ internal sealed class LlamaModelInfo(JsonObject raw)
 }
 
 /// <summary>client.ts <c>LlamaServerProps</c>.</summary>
-internal sealed record LlamaServerProps(bool? ModelsAutoload = null, string? ChatTemplate = null);
+internal sealed record LlamaServerProps(bool? ModelsAutoload = null, string? ChatTemplate = null, IReadOnlyList<string>? EffortLevels = null);
 
 /// <summary>client.ts <c>LlamaModelEvent</c>: one <c>/models/sse</c> event.</summary>
 internal sealed record LlamaModelEvent(string Model, string Event, JsonNode? Data);
@@ -184,7 +185,10 @@ internal sealed class LlamaClient
         var payload = await RequestAsync(HttpMethod.Get, "/props" + query, null, token).ConfigureAwait(false);
         if (payload is not JsonObject value) return new();
         return new(value["models_autoload"] is JsonValue autoload && autoload.GetValueKind() is JsonValueKind.True or JsonValueKind.False ? autoload.GetValue<bool>() : null,
-            value["chat_template"] is JsonValue template && template.TryGetValue<string>(out var text) ? text : null);
+            value["chat_template"] is JsonValue template && template.TryGetValue<string>(out var text) ? text : null,
+            value["chat_template_caps"] is JsonObject caps && caps["reasoning_effort_levels"] is JsonArray levels
+                ? [.. levels.OfType<JsonValue>().Where(level => level.GetValueKind() == JsonValueKind.String).Select(level => level.GetValue<string>())]
+                : null);
     }
 
     internal Task LoadAsync(string model, CancellationToken token = default) => RequestAsync(HttpMethod.Post, "/models/load", new() { ["model"] = model }, token);

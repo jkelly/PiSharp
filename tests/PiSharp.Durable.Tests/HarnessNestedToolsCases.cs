@@ -1136,7 +1136,7 @@ internal static class NestedToolsTests
             Equal(1, (await harness.GetTaskAsync(id, Context))?.Version, "stored version");
             harness.Resume();
             var settled = await harness.WaitForTaskAsync(id, Context);
-            Equal(4, settled.Version, "version");
+            Equal(5, settled.Version, "version");
             MatchJson("""{"kind":"model","callId":"c1"}""", settled.Input, "input");
             MatchJson("""{"status":"completed","result":{"kind":"model"}}""", OutcomeOf(settled), "outcome");
             Equal(1, echo.Runs, "runs");
@@ -1154,7 +1154,7 @@ internal static class NestedToolsTests
             var (harness, root) = await OpenChat(await SqliteStorage.OpenAsync(path), setup);
             harness.Resume();
             var settled = await harness.WaitForTaskAsync(id, Context);
-            Equal(4, settled.Version, "version");
+            Equal(5, settled.Version, "version");
             MatchJson("""{"status":"failed","result":{"kind":"model"}}""", OutcomeOf(settled), "outcome");
             Equal(0, echo.Runs, "runs");
             var result = Results(await AllEntries(root))[0];
@@ -1174,7 +1174,7 @@ internal static class NestedToolsTests
             Equal(2, (await harness.GetTaskAsync(id, Context))?.Version, "stored version");
             harness.Resume();
             var settled = await harness.WaitForTaskAsync(id, Context);
-            Equal(4, settled.Version, "version");
+            Equal(5, settled.Version, "version");
             MatchExactly("""{"kind":"model","assistant":"<number>","callId":"c1"}""", settled.Input, "input");
             MatchJson("""{"status":"completed","result":{"kind":"model"}}""", OutcomeOf(settled), "outcome");
             Equal(1, echo.Runs, "runs");

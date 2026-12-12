@@ -24,11 +24,11 @@ internal static class McpCodemode
 
     /// <summary>A fresh definition for one generation; each binds to exactly one attachment.</summary>
     internal static McpDiscoveryExecutableDefinition Create(CodemodeMode mode, int? inlineBudget, Func<ICodemodeModelRuntime?> models,
-        bool defaultActive = true, Func<IReadOnlySet<string>?>? getListedTools = null)
+        bool defaultActive = true, Func<IReadOnlySet<string>?>? getListedTools = null, Func<ImmutableArray<CodemodePendingNamespace>>? pending = null)
     {
         var withModels = true;
         return McpDiscoveryExecutableDefinition.CreateCodemode(RegistrationId, CodemodeToolDefinition.DescribeScripts(withModels),
-            (code, attachment, invocation, token) => new(ExecuteAsync(code, attachment, invocation, models, token)),
+            (code, attachment, invocation, token) => new(ExecuteAsync(code, attachment, invocation, models, pending?.Invoke() ?? [], token)),
             loadout => CodemodeToolDefinition.PrepareLoadout(loadout, mode,
                 tool => tool.OutputSchema ?? OutputSchema(tool.Name, tool.Namespace), getListedTools),
             descriptor => descriptor with
@@ -68,11 +68,9 @@ internal static class McpCodemode
         name.StartsWith("mcp__", StringComparison.Ordinal) && toolNamespace?.Name.StartsWith("mcp__", StringComparison.Ordinal) == true;
 
     private static async Task<JsonData> ExecuteAsync(string code, AgentSessionAttachment attachment, IExtensionToolInvocationContext invocation,
-        Func<ICodemodeModelRuntime?> models, CancellationToken token)
+        Func<ICodemodeModelRuntime?> models, ImmutableArray<CodemodePendingNamespace> pending, CancellationToken token)
     {
-        // index.ts tool_call: before the script runs, the session's MCP tool_call handler waited for the servers its reachesTools names
-        // (the servers its script names, or every server when it searches or enumerates tools; see McpToolCallHooks).
-        var host = new Host(attachment.Session, invocation, models);
+        var host = new Host(attachment.Session, invocation, models, pending);
         try
         {
             return await CodemodeExecutor.ExecuteAsync(invocation.ToolCallId, code, host,
@@ -85,9 +83,9 @@ internal static class McpCodemode
         }
     }
 
-    private sealed class Host(PersistentAgentSession session, IExtensionToolInvocationContext invocation, Func<ICodemodeModelRuntime?> models) : ICodemodeHost
+    private sealed class Host(PersistentAgentSession session, IExtensionToolInvocationContext invocation, Func<ICodemodeModelRuntime?> models, ImmutableArray<CodemodePendingNamespace> pending) : ICodemodeHost
     {
-        private readonly Lazy<ImmutableArray<CodemodeNestedTool>> tools = new(() =>
+        private ImmutableArray<CodemodeNestedTool> ReadTools()
         {
             // Tools of a catalog the session took during the run (a server that connected while the script waited) are callable too.
             var callable = invocation.Tools.Concat(session.GetLateNestedToolNames()).ToHashSet(StringComparer.Ordinal);
@@ -101,10 +99,11 @@ internal static class McpCodemode
                     Namespace = row.Tool.Namespace, PromptGuidelines = row.Tool.PromptGuidelines.IsDefault ? [] : row.Tool.PromptGuidelines,
                     OutputSchema = row.Tool.OutputSchema ?? OutputSchema(row.Name, row.Tool.Namespace)
                 })];
-        });
+        }
         private readonly Lazy<ICodemodeModelRuntime?> runtime = new(models);
 
-        public ImmutableArray<CodemodeNestedTool> Tools => tools.Value;
+        public ImmutableArray<CodemodeNestedTool> Tools => ReadTools();
+        public ImmutableArray<CodemodePendingNamespace> PendingNamespaces => pending;
         public ICodemodeModelRuntime? Models => runtime.Value;
         public string? SessionId => session.Snapshot.Log.Header.Id;
 

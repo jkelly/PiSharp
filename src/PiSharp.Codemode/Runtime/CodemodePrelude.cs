@@ -1,4 +1,4 @@
-// Pi 1a6ac0bd5f435e21e35f1f9314ac24765664820d (MIT): packages/codemode/src/runtime/prelude-source.ts.
+// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/codemode/src/runtime/prelude-source.ts.
 using System.Security.Cryptography;
 using System.Text;
 
@@ -9,7 +9,7 @@ namespace PiSharp.Codemode;
 internal static class CodemodePrelude
 {
     /// <summary>SHA-256 of the evaluated upstream PRELUDE_SOURCE (UTF-8, LF line endings).</summary>
-    public const string UpstreamSha256 = "cbc77fea98bc4330df1e846d383ecd0b4799b71996fe787521796ede7bff967c";
+    public const string UpstreamSha256 = "6bc73f41a93dcb2b781043b21ed0dd6833498bf0f4f444af731539c2a1eb6a4b";
 
     private static readonly Lazy<string> Body = new(() =>
     {

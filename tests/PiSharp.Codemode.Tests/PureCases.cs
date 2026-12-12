@@ -185,10 +185,10 @@ internal static partial class Program
         {
             var path = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "PiSharp.Codemode", "Runtime", "codemode-prelude.js");
             var text = File.ReadAllText(path).Replace("\r\n", "\n", StringComparison.Ordinal);
-            Check(text.StartsWith("// Pi 1a6ac0bd5f435e21e35f1f9314ac24765664820d (MIT): packages/codemode/src/runtime/prelude-source.ts", StringComparison.Ordinal), "attribution line");
+            Check(text.StartsWith("// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/codemode/src/runtime/prelude-source.ts", StringComparison.Ordinal), "attribution line");
             var body = text[(text.IndexOf('\n') + 1)..];
-            // Evaluated from Pi v1.9.0 packages/codemode/src/runtime/prelude-source.ts (fn() with globals instead of params).
-            Equal("cbc77fea98bc4330df1e846d383ecd0b4799b71996fe787521796ede7bff967c", Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(body))), "evaluated upstream PRELUDE_SOURCE hash");
+            // Evaluated from Pi v1.10.0 packages/codemode/src/runtime/prelude-source.ts.
+            Equal("6bc73f41a93dcb2b781043b21ed0dd6833498bf0f4f444af731539c2a1eb6a4b", Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(body))), "evaluated upstream PRELUDE_SOURCE hash");
             foreach (var constant in new[] { "262144", "1048576", "16777216", "100000" }) Check(body.Contains(constant, StringComparison.Ordinal), "limit constant " + constant);
             await using var sandbox = new CodemodeSandbox();
             var result = await sandbox.ExecuteAsync("return [typeof tools, typeof ALL_TOOLS, typeof text, typeof image, typeof exit, typeof store, typeof load, typeof console.log, Object.isFrozen(Object.prototype)]");

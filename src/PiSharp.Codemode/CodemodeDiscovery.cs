@@ -1,3 +1,4 @@
+// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/codemode/src/discovery.ts and packages/codemode/src/names.ts
 // Pi 1a6ac0bd5f435e21e35f1f9314ac24765664820d (MIT): packages/codemode/src/discovery.ts.
 using System.Collections.Immutable;
 using System.Text;
@@ -26,6 +27,7 @@ public sealed record CodemodeDiscoveryNamespace(
     string? Description = null,
     string? Instructions = null)
 {
+    public bool Pending { get; init; }
     public ImmutableArray<string> Aliases { get; init; } = [];
 }
 
@@ -153,7 +155,8 @@ public static partial class CodemodeDiscovery
                 : perLine > 1
                     ? $"{whole[..(perLine - 1)].TrimEnd()}\u2026"
                     : "";
-            lines.Add($"- {ns.Name}{(summary.Length > 0 ? $": {summary}" : "")}");
+            var note = ns.Pending && groups[ns.Name].Count == 0 ? $" ({PendingNote})" : "";
+            lines.Add($"- {ns.Name}{note}{(summary.Length > 0 ? $": {summary}" : "")}");
             lines.AddRange(Declarations(groups[ns.Name]));
         }
         return string.Join("\n", lines);
@@ -317,6 +320,27 @@ public static partial class CodemodeDiscovery
         return lower.StartsWith("mcp__", StringComparison.Ordinal) ? lower["mcp__".Length..] : lower;
     }
 
+    private const string PendingNote = "connecting: its tools are not listed yet; a call to one by name waits for it";
+
+    public static string? PendingNamespaceOf(string name, IEnumerable<string> namespaces) =>
+        namespaces.Where(ns => name.StartsWith(ns + "__", StringComparison.Ordinal)).MaxBy(ns => ns.Length);
+
+    public static IEnumerable<string> NamedNamespaces(IEnumerable<CodemodeDiscoveryNamespace> namespaces, string global, JsonElement[] args)
+    {
+        static JsonElement Scope(JsonElement value) => value.ValueKind == JsonValueKind.Object && value.TryGetProperty("namespace", out var scope) ? scope : default;
+        IEnumerable<JsonElement> names = global switch
+        {
+            "api" => args.SelectMany(arg => arg.ValueKind == JsonValueKind.Array ? arg.EnumerateArray().ToArray() : new[] { arg })
+                .Select(arg => arg.ValueKind == JsonValueKind.Object ? Scope(arg) : arg),
+            "searchTools" => [Scope(args.ElementAtOrDefault(1))],
+            "describeNamespace" or "describeTool" => [args.FirstOrDefault()],
+            _ => []
+        };
+        var wanted = names.Where(arg => arg.ValueKind == JsonValueKind.String).Select(arg => LooseName(arg.GetString()!)).ToArray();
+        return namespaces.Where(ns => ns.Aliases.Prepend(ns.Name).Select(LooseName).Any(alias =>
+            wanted.Any(name => name == alias || name.StartsWith(alias + "__", StringComparison.Ordinal)))).Select(ns => ns.Name);
+    }
+
     private static List<CodemodeDiscoveryNamespace> FindNamespaces(CodemodeDiscoveryCatalog catalog, string name)
     {
         var wanted = LooseName(name);
@@ -459,6 +483,9 @@ public static partial class CodemodeDiscovery
                     return;
                 }
             }
+            var connecting = (within ?? catalog.Namespaces).Where(entry => entry.Pending && ToolsOf(catalog, entry).Count == 0).Select(entry => entry.Name);
+            var skipped = string.Join(", ", connecting);
+            if (skipped.Length > 0) Line($"// not searched, still connecting: {skipped}; look again in a later script, or call a tool by name");
             var where = ns is null ? "" : $" in {ns}";
             var found = within is { Count: 0 } || query.Length == 0 ? [] : SearchCatalog(catalog, query, limit, within);
             if (found.Count == 0)
@@ -481,7 +508,9 @@ public static partial class CodemodeDiscovery
         private string Header(string? name)
         {
             if (name is null || !headers.Add(name)) return "";
-            var instructions = catalog.Namespaces.FirstOrDefault(ns => ns.Name == name)?.Instructions;
+            var ns = catalog.Namespaces.FirstOrDefault(entry => entry.Name == name);
+            if (ns is { Pending: true } && ToolsOf(catalog, ns).Count == 0) return $"// {name} ({PendingNote})";
+            var instructions = ns?.Instructions;
             var text = instructions is null ? "" : Js.Trim(WhitespaceRegex().Replace(instructions, " "));
             if (text.Length == 0) return $"// {name}";
             if (text.Length > InstructionsChars) return $"// {name} (instructions: describeNamespace(\"{name}\"))";

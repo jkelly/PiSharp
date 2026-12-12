@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.0.2] - 2026-12-11
+
+- Backported llama.cpp thinking levels and pending tool namespaces from [Pi 1.10.0](https://github.com/earendil-works/pi/tree/23b38e60d3506a7fefc2b31db65e680f4d7a8350). The overall compatibility baseline remains Pi 1.9.0.
+- Loaded and sleeping models advertise their template efforts. Unloaded presets keep the last known mapping without loading the model. Older templates retain the on/off switch.
+- Code mode can call a tool while its MCP server connects. Named lookups wait for the relevant namespace for up to one minute. Broad searches report which namespaces are still connecting.
+- Durable records pending namespaces and structured results across registry changes. Tool task records migrate to version 5. Finish in-flight code mode scripts before upgrading because the sandbox replay format advances to version 3.
+
 ## [1.9.0.1] - 2026-12-11
 
 Adds OpenAI **GPT-6.3 Astra** (`gpt-6.3-astra`) to PiSharp's reviewed model catalog across all 9 supporting providers while preserving the byte-pinned `1.9.0` upstream catalog shards.
