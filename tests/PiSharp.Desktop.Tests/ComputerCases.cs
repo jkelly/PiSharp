@@ -227,7 +227,9 @@ internal static partial class Program
                 ? (200, TaskJson) : ComputerRoutes(request));
             await using var _host = host;
             var editor = Editor(services, new FakeNavigation(), SampleTask());
-            await Until(() => CallsTo(host, "GET", "/v1/desk/computer/tasks/").Count == 1, "an existing task's switch is read");
+            // The request can have reached the fake host before the editor applies its response.
+            await editor.InitialComputerLoad.WaitAsync(TimeSpan.FromSeconds(10));
+            Equal(1, CallsTo(host, "GET", "/v1/desk/computer/tasks/").Count, "an existing task's switch is read");
             Check(!editor.ComputerUse && !editor.IsDirty, "off, and the form is clean");
             editor.ComputerUse = true;
             editor.ComputerMode = editor.ComputerModeOptions.First(option => option.Mode == "auto");

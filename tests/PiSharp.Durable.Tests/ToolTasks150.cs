@@ -1,3 +1,4 @@
+// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/durable/src/harness/tool.ts (pending namespace migration)
 // Pi f9a26365568127461c47a07a37dcb42c140a3ac5 (MIT): packages/durable/src/harness/tool.ts (ToolTask version 3) and
 // packages/durable/src/harness/generation.ts (GenerationTask version 2).
 // Authored Pi v1.5.0 expectations over the Pi v1.2.0 captures (decision 0013: fixtures are not recaptured; area tool-tasks, 1c6928b30). Nothing
@@ -27,7 +28,7 @@ using PiSharp.Durable.Chord;
 internal static class ToolTasks150
 {
     /// <summary>The definitions' versions in v1.6.0, by task kind (3 and 2 in v1.5.0).</summary>
-    private static readonly Dictionary<string, int> Versions = new(StringComparer.Ordinal) { ["pi.tool"] = 4, ["pi.generation"] = 3 };
+    private static readonly Dictionary<string, int> Versions = new(StringComparer.Ordinal) { ["pi.tool"] = 5, ["pi.generation"] = 3 };
 
     /// <summary>What a v1.5.0 run writes where <paramref name="capture"/> holds what v1.2.0's wrote: every pi.tool and pi.generation task
     /// record at the new version.</summary>

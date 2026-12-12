@@ -444,10 +444,16 @@ internal static partial class CompatTests
                         }
                         return mapped;
                     }
+                    // v3 persists the names available for late resolution. This script had no pending namespaces.
                     static JsonObjectValue Codemode190Start(JsonObjectValue start) =>
-                        JsonValue.Object(start.Where(p => p.Key != "namespaces").Select(p => KeyValuePair.Create(p.Key, p.Key == "globals" && p.Value is JsonArrayValue globals
-                            ? (JsonValue)JsonValue.Array([JsonValue.Object([KeyValuePair.Create("name", (JsonValue)"api"), KeyValuePair.Create("spread", (JsonValue)true)]), .. globals])
-                            : p.Value)));
+                        JsonValue.Object(start.Select(p => p.Key switch
+                        {
+                            "version" => KeyValuePair.Create("version", (JsonValue)3),
+                            "namespaces" => KeyValuePair.Create("pendingNamespaces", (JsonValue)JsonArrayValue.Empty),
+                            "globals" when p.Value is JsonArrayValue globals => KeyValuePair.Create("globals",
+                                (JsonValue)JsonValue.Array([JsonValue.Object([KeyValuePair.Create("name", (JsonValue)"api"), KeyValuePair.Create("spread", (JsonValue)true)]), .. globals])),
+                            _ => p
+                        }));
                     static JsonValue Codemode190(JsonValue value) => value switch
                     {
                         JsonArrayValue items => JsonValue.Array(items.Select(Codemode190)),
@@ -479,8 +485,26 @@ internal static partial class CompatTests
                         var updated = Codemode190(parsed).ToJson();
                         return updated == parsed.ToJson() ? text : updated;
                     }
+                    // These captured nested calls executed tools declaring a result schema. The flag describes the
+                    // tool even when its output failed validation. Original fixture files remain byte-for-byte unchanged.
+                    JsonValue StructuredResults(JsonValue value) => value switch
+                    {
+                        JsonArrayValue array => JsonValue.Array(array.Select(StructuredResults)),
+                        JsonObjectValue obj when obj.ContainsKey("isError") && obj.ContainsKey("diagnostics") &&
+                            obj.TryGetValue("taskId", out var id) && id is JsonNumberValue number &&
+                            (scenario.Name, number.Value) is ("nested-tools", 18) or ("structured-output", 24 or 26 or 28) =>
+                            JsonValue.Object(obj.SelectMany(pair => pair.Key == "isError"
+                                ? new[] { KeyValuePair.Create("structured", (JsonValue)true), pair } : [pair])),
+                        JsonObjectValue obj => JsonValue.Object(obj.Select(pair => KeyValuePair.Create(pair.Key, StructuredResults(pair.Value)))),
+                        _ => value
+                    };
                     JsonValue Authored(JsonValue capture) =>
-                        ToolTasks150.Written(runFailure.Authored(ModelRequests150.Authored(ToolsSchema150.Authored(scenario.Name == "codemode" ? Codemode190(capture) : capture))));
+                        ToolTasks150.Written(runFailure.Authored(ModelRequests150.Authored(ToolsSchema150.Authored(scenario.Name switch
+                        {
+                            "codemode" => Codemode190(capture),
+                            "nested-tools" or "structured-output" => StructuredResults(capture),
+                            _ => capture
+                        }))));
                     string AuthoredText(string text) =>
                         live.Text(ToolTasks150.WrittenText(runFailure.AuthoredText(ModelRequests150.AuthoredText(ToolsSchema150.AuthoredText(scenario.Name == "codemode" ? Codemode190Text(text) : text)))));
                     var deferred = DeferredCommits150.For(Path.Combine(root, scenario.Name));

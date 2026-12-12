@@ -74,7 +74,7 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         Globs.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasGlobs));
         SchedulePreview();
         computerMode = ComputerModeOptions[0];
-        _ = LoadComputerAsync();
+        InitialComputerLoad = LoadComputerAsync();
     }
 
     // ---- what ----
@@ -285,6 +285,8 @@ public sealed partial class TaskEditorViewModel : ObservableObject
 
     [ObservableProperty] private bool computerUse;
     [ObservableProperty] private ComputerModeOption? computerMode;
+
+    internal Task InitialComputerLoad { get; }
 
     private string ComputerKey() => ComputerUse + "|" + ComputerMode?.Mode;
 
