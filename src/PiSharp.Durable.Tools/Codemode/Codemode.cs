@@ -186,10 +186,9 @@ internal sealed class DurableCodemodeCall
     private const int MaxTruncationExamples = 5;
     private const int MaxTruncationMessageChars = 2048;
 
-    /// <summary>One tool as the script sees it: <c>tools.&lt;jsName&gt;</c>. <c>Structured</c>: the tool declares a structured output schema,
-    /// so an error result with a value resolves with it. <c>Hidden</c>: an internal tool of this extension, which scripts reach only through a
-    /// global such as <c>models.classify()</c>.</summary>
-    private sealed record DeclaredTool(string Name, string JsName, string Description, bool Structured, bool Hidden);
+    /// <summary>One tool as the script sees it: <c>tools.&lt;jsName&gt;</c>. <c>Hidden</c>: an internal tool of this extension, which scripts
+    /// reach only through a global such as <c>models.classify()</c>.</summary>
+    private sealed record DeclaredTool(string Name, string JsName, string Description, bool Hidden);
 
     /// <summary>What a call starts with; a rerun starts the VM from exactly this (the JSON is upstream's <c>Start</c>).</summary>
     private sealed record StartData(JsonNumberValue Version, double StartedAt, uint Seed, string? Fingerprint, double? Deadline,
@@ -314,7 +313,7 @@ internal sealed class DurableCodemodeCall
         var parsed = CodemodeSource.Parse(source);
         var agent = await api.AgentAsync(context);
         var tools = agent.Callable.Select(tool => new DeclaredTool(tool.Name, CodemodeIdentifier.ToIdentifier(tool.Name), CodemodeDescribe.SampleOf(tool),
-            tool.StructuredOutputSchema is not null, tool.Name.StartsWith(CodemodeModels.InternalPrefix, StringComparison.Ordinal))).ToImmutableArray();
+            tool.Name.StartsWith(CodemodeModels.InternalPrefix, StringComparison.Ordinal))).ToImmutableArray();
         IEnumerable<string> models = options.Models == false ? [] : [.. CodemodeModels.CatalogGlobals, .. CodemodeModels.ModelCallGlobals];
         ImmutableArray<(string Name, bool Spread)> globals =
         [
@@ -435,7 +434,6 @@ internal sealed class DurableCodemodeCall
         KeyValuePair.Create("name", (JsonValue)tool.Name),
         KeyValuePair.Create("jsName", (JsonValue)tool.JsName),
         KeyValuePair.Create("description", (JsonValue)tool.Description),
-        .. tool.Structured ? new[] { KeyValuePair.Create("structured", (JsonValue)true) } : [],
         .. tool.Hidden ? new[] { KeyValuePair.Create("hidden", (JsonValue)true) } : [],
     ]);
 
@@ -450,7 +448,6 @@ internal sealed class DurableCodemodeCall
         OptionalNumber(value, "deadline"),
         [.. ((JsonArrayValue)value["tools"]).Cast<JsonObjectValue>().Select(tool => new DeclaredTool(((JsonStringValue)tool["name"]).Value,
             ((JsonStringValue)tool["jsName"]).Value, ((JsonStringValue)tool["description"]).Value,
-            tool.TryGetValue("structured", out var structured) && structured is JsonBooleanValue { Value: true },
             tool.TryGetValue("hidden", out var hidden) && hidden is JsonBooleanValue { Value: true }))],
         value.TryGetValue("pendingNamespaces", out var pending) ? [.. ((JsonArrayValue)pending).Cast<JsonStringValue>().Select(ns => ns.Value)] : [],
         [.. ((JsonArrayValue)value["globals"]).Cast<JsonObjectValue>().Select(global => (((JsonStringValue)global["name"]).Value,

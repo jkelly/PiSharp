@@ -334,7 +334,7 @@ public abstract partial class TuiBase : Container, ITui
 
     public int FullRedraws => fullRedrawCount;
 
-    public bool ShowHardwareCursor
+    public virtual bool ShowHardwareCursor
     {
         get => showHardwareCursor;
         set
@@ -889,22 +889,28 @@ public abstract partial class TuiBase : Container, ITui
     protected List<string> ResolveFakeCursors(IReadOnlyList<string> lines)
     {
         var result = new List<string>(lines.Count);
-        for (var index = 0; index < lines.Count; index++)
-        {
-            var line = lines[index];
-            if (!line.Contains(FakeCursorStart, StringComparison.Ordinal)) { result.Add(line); continue; }
-            var resolved = showHardwareCursor ? FocusedFakeCursor.Replace(line, "$1$2", 1) : line;
-            result.Add(resolved.Replace(FakeCursorStart, "\u001b[7m", StringComparison.Ordinal).Replace(FakeCursorEnd, "\u001b[27m", StringComparison.Ordinal));
-        }
+        for (var index = 0; index < lines.Count; index++) result.Add(ResolveFakeCursor(lines[index]));
         return result;
+    }
+
+    /// <summary>Resolves fake cursor markers of one line; see <see cref="ResolveFakeCursors"/>.</summary>
+    protected string ResolveFakeCursor(string line)
+    {
+        if (!line.Contains(FakeCursorStart, StringComparison.Ordinal)) return line;
+        var resolved = showHardwareCursor ? FocusedFakeCursor.Replace(line, "$1$2", 1) : line;
+        return resolved.Replace(FakeCursorStart, "\u001b[7m", StringComparison.Ordinal).Replace(FakeCursorEnd, "\u001b[27m", StringComparison.Ordinal);
     }
 
     protected static List<string> ApplyLineResets(List<string> lines)
     {
         for (var i = 0; i < lines.Count; i++)
-            if (!TerminalImage.IsImageLine(lines[i])) lines[i] = TextUtils.NormalizeTerminalOutput(lines[i].Replace(CursorMarker, "", StringComparison.Ordinal)) + SegmentReset;
+            if (!TerminalImage.IsImageLine(lines[i])) lines[i] = PrepareTextLine(lines[i]) + SegmentReset;
         return lines;
     }
+
+    /// <summary>Make a text line ready for the terminal except for the trailing <see cref="SegmentReset"/>: drop cursor markers and normalize it.</summary>
+    protected static string PrepareTextLine(string line) =>
+        TextUtils.NormalizeTerminalOutput(line.Contains(CursorMarker, StringComparison.Ordinal) ? line.Replace(CursorMarker, "", StringComparison.Ordinal) : line);
 
     /// <summary>Composites overlay content into a line at a fixed column.</summary>
     public static string CompositeLine(string baseLine, string overlayLine, int startCol, int overlayWidth, int totalWidth)

@@ -1,4 +1,4 @@
-// Pi fb0fe823539f6d04850f6e34748c01f01f212e1f (MIT): packages/tui/src/tui-main-screen.ts.
+// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/tui/src/tui-main-screen.ts.
 using System.Globalization;
 using System.Text;
 
@@ -37,8 +37,18 @@ public sealed record TuiMainScreenRenderState(List<string> PreviousLines, int Pr
 /// <summary>The regular TUI: renders into the terminal's main screen and scrollback with differential updates.</summary>
 public sealed class TuiMainScreen : TuiBase
 {
+    // Stands for a row whose terminal content is unknown: no rendered line equals it, so the next frame redraws the row.
+    private const string RedrawLine = "\u001b_pi:redraw\u0007";
+    private const string KittySequencePrefix = "\u001b_G";
+
+    private sealed record PreparedFrame(IReadOnlyList<string> RawLines, List<string> Lines, int PureRows, HashSet<int> KittyRows, (int Row, int Col)? CursorPos);
+
     public override TuiMode Mode => TuiMode.Regular;
     private List<string> previousLines = [];
+    // The frame `previousLines` was made from; PrepareFrame() reuses its rows.
+    private IReadOnlyList<string> previousRawLines = [];
+    private int previousPureRows;
+    private HashSet<int> previousKittyRows = [];
     private HashSet<long> previousKittyIds = [];
     private int previousWidth, previousHeight, cursorRow, hardwareCursorRow, maxLinesRendered, previousViewportTop;
     private readonly Func<string, string?> env;
@@ -46,12 +56,26 @@ public sealed class TuiMainScreen : TuiBase
     public TuiMainScreen(ITerminal terminal, UiLoop loop, bool? showHardwareCursor = null, string? logDirectory = null, Func<string, string?>? environment = null)
         : base(terminal, loop, showHardwareCursor, logDirectory) => env = environment ?? Environment.GetEnvironmentVariable;
 
+    /// <summary>The hardware cursor setting changes how fake cursors resolve, so no row's last result stays valid.</summary>
+    public override bool ShowHardwareCursor
+    {
+        get => base.ShowHardwareCursor;
+        set
+        {
+            if (value != base.ShowHardwareCursor) previousPureRows = 0;
+            base.ShowHardwareCursor = value;
+        }
+    }
+
     public TuiMainScreenRenderState CaptureRenderState() =>
         new([.. previousLines], previousWidth, previousHeight, cursorRow, hardwareCursorRow, maxLinesRendered, previousViewportTop);
 
     public void RestoreRenderState(TuiMainScreenRenderState state)
     {
-        previousLines = state.PreviousLines.Select(line => TerminalImage.IsImageLine(line) ? "" : line).ToList();
+        previousLines = state.PreviousLines.Select(line => TerminalImage.IsImageLine(line) ? RedrawLine : line).ToList();
+        previousRawLines = [];
+        previousPureRows = 0;
+        previousKittyRows = [];
         previousKittyIds = [];
         previousWidth = state.PreviousWidth; previousHeight = state.PreviousHeight; cursorRow = state.CursorRow;
         hardwareCursorRow = state.HardwareCursorRow; maxLinesRendered = state.MaxLinesRendered; previousViewportTop = state.PreviousViewportTop;
@@ -59,7 +83,8 @@ public sealed class TuiMainScreen : TuiBase
 
     protected override void ResetRenderState()
     {
-        previousLines = []; previousWidth = -1; previousHeight = -1; cursorRow = 0; hardwareCursorRow = 0; maxLinesRendered = 0; previousViewportTop = 0;
+        previousLines = []; previousRawLines = []; previousPureRows = 0; previousKittyRows = [];
+        previousWidth = -1; previousHeight = -1; cursorRow = 0; hardwareCursorRow = 0; maxLinesRendered = 0; previousViewportTop = 0;
     }
 
     protected override void BeforeTerminalStop(bool preserveScreen)
@@ -88,10 +113,10 @@ public sealed class TuiMainScreen : TuiBase
         return (ids, rows);
     }
 
-    private static HashSet<long> CollectKittyIds(List<string> lines)
+    private static HashSet<long> CollectKittyIds(List<string> lines, IReadOnlySet<int> kittyRows)
     {
         var ids = new HashSet<long>();
-        foreach (var line in lines) foreach (var id in KittyHeader(line).Ids) ids.Add(id);
+        foreach (var row in kittyRows) foreach (var id in KittyHeader(lines[row]).Ids) ids.Add(id);
         return ids;
     }
     private static string DeleteKittyImages(IEnumerable<long> ids) => string.Concat(ids.Select(TerminalImage.DeleteKittyImage));
@@ -112,19 +137,19 @@ public sealed class TuiMainScreen : TuiBase
         return reserved;
     }
 
-    private (int First, int Last) ExpandForKitty(int firstChanged, int lastChanged, List<string> newLines)
+    private (int First, int Last) ExpandForKitty(int firstChanged, int lastChanged, List<string> newLines, IReadOnlySet<int> newKittyRows)
     {
         var first = firstChanged; var last = lastChanged;
-        void Expand(List<string> lines)
+        void Expand(List<string> lines, IReadOnlySet<int> kittyRows)
         {
-            for (var i = 0; i < lines.Count; i++)
+            foreach (var i in kittyRows)
             {
                 if (KittyHeader(lines[i]).Ids.Count == 0) continue;
                 var blockEnd = i + ReservedRows(lines, i) - 1;
                 if (i >= firstChanged || i <= lastChanged && blockEnd >= firstChanged) { first = Math.Min(first, i); last = Math.Max(last, blockEnd); }
             }
         }
-        Expand(previousLines); Expand(newLines);
+        Expand(previousLines, previousKittyRows); Expand(newLines, newKittyRows);
         return (first, last);
     }
 
@@ -134,6 +159,59 @@ public sealed class TuiMainScreen : TuiBase
         var ids = new HashSet<long>();
         for (var i = first; i <= Math.Min(last, previousLines.Count - 1); i++) foreach (var id in KittyHeader(previousLines[i]).Ids) ids.Add(id);
         return DeleteKittyImages(ids);
+    }
+
+    private string PrepareLine(string line, int row, HashSet<int> kittyRows)
+    {
+        if (!TerminalImage.IsImageLine(line)) return PrepareTextLine(line);
+        if (line.Contains(KittySequencePrefix, StringComparison.Ordinal)) kittyRows.Add(row);
+        return line;
+    }
+
+    private PreparedFrame PrepareFrame(int width, int height)
+    {
+        var rawLines = Render(width);
+        var pureRows = Math.Max(0, rawLines.Count - height);
+        var reuseEnd = Math.Min(previousPureRows, pureRows);
+        var lines = new List<string>(rawLines.Count);
+        var kittyRows = new HashSet<int>();
+        for (var i = 0; i < rawLines.Count; i++)
+        {
+            var raw = rawLines[i];
+            if (i < reuseEnd && ReferenceEquals(raw, previousRawLines[i]))
+            {
+                lines.Add(previousLines[i]);
+                if (previousKittyRows.Contains(i)) kittyRows.Add(i);
+                continue;
+            }
+            var stripped = raw.Contains("\u001b]133;", StringComparison.Ordinal) ? LayoutEngine.Osc133ZonePrefix().Replace(raw, "") : raw;
+            var resolved = ResolveFakeCursor(stripped);
+            if (i < pureRows) resolved = PrepareLine(resolved, i, kittyRows);
+            lines.Add(resolved);
+        }
+
+        if (HasOverlayEntries)
+        {
+            var composited = CompositeOverlays(lines, width, height);
+            for (var i = Math.Max(0, pureRows - TerminalImage.GetMaxKittyImageRows()); i < pureRows; i++)
+            {
+                if (!ReferenceEquals(composited[i], lines[i])) { pureRows = i; break; }
+            }
+            lines = composited;
+        }
+
+        var cursorPos = ExtractCursorPosition(lines, height);
+        for (var i = pureRows; i < lines.Count; i++) lines[i] = PrepareLine(lines[i], i, kittyRows);
+        return new(rawLines, lines, pureRows, kittyRows, cursorPos);
+    }
+
+    private void CommitFrame(PreparedFrame frame)
+    {
+        previousLines = frame.Lines;
+        previousRawLines = frame.RawLines;
+        previousPureRows = frame.PureRows;
+        previousKittyRows = frame.KittyRows;
+        previousKittyIds = CollectKittyIds(frame.Lines, frame.KittyRows);
     }
 
     protected override void DoRender()
@@ -148,12 +226,9 @@ public sealed class TuiMainScreen : TuiBase
         var hwRow = hardwareCursorRow;
         int LineDiff(int targetRow) => targetRow - viewportTop - (hwRow - prevViewportTop);
 
-        // Resolve fake cursors before compositing so overlays and line slicing see plain SGR codes
-        // Drop OSC 133 markers: the terminal reads 133;A as a new shell prompt, which ends program status (OSC 7501)
-        var newLines = ResolveFakeCursors(Render(width).Select(line => LayoutEngine.Osc133ZonePrefix().Replace(line, "")).ToList());
-        if (HasOverlayEntries) newLines = CompositeOverlays(newLines, width, height);
-        var cursorPos = ExtractCursorPosition(newLines, height);
-        newLines = ApplyLineResets(newLines);
+        var frame = PrepareFrame(width, height);
+        var newLines = frame.Lines;
+        var cursorPos = frame.CursorPos;
 
         void FullRender(bool clear)
         {
@@ -165,7 +240,8 @@ public sealed class TuiMainScreen : TuiBase
             {
                 if (i > 0) output.Append("\r\n");
                 var line = newLines[i];
-                var reserved = TerminalImage.IsImageLine(line) ? ReservedRows(newLines, i) : 1;
+                var isImage = TerminalImage.IsImageLine(line);
+                var reserved = isImage ? ReservedRows(newLines, i) : 1;
                 if (reserved > 1 && reserved <= height)
                 {
                     for (var row = 1; row < reserved; row++) output.Append("\r\n");
@@ -173,13 +249,14 @@ public sealed class TuiMainScreen : TuiBase
                     i += reserved - 1; continue;
                 }
                 output.Append(line);
+                if (!isImage) output.Append(SegmentReset);
             }
             output.Append("\u001b[?2026l"); output.Flush();
             cursorRow = Math.Max(0, newLines.Count - 1); hardwareCursorRow = cursorRow;
             maxLinesRendered = clear ? newLines.Count : Math.Max(maxLinesRendered, newLines.Count);
             previousViewportTop = Math.Max(0, Math.Max(height, newLines.Count) - height);
             PositionHardwareCursor(cursorPos, newLines.Count);
-            previousLines = newLines; previousKittyIds = CollectKittyIds(newLines); previousWidth = width; previousHeight = height;
+            CommitFrame(frame); previousWidth = width; previousHeight = height;
         }
         void LogRedraw(string reason)
         {
@@ -202,18 +279,22 @@ public sealed class TuiMainScreen : TuiBase
         var maxLines = Math.Max(newLines.Count, previousLines.Count);
         for (var i = 0; i < maxLines; i++)
         {
-            var oldLine = i < previousLines.Count ? previousLines[i] : "";
-            var newLine = i < newLines.Count ? newLines[i] : "";
-            if (!string.Equals(oldLine, newLine, StringComparison.Ordinal)) { if (firstChanged == -1) firstChanged = i; lastChanged = i; }
+            var oldLine = i < previousLines.Count ? previousLines[i] : null;
+            var newLine = i < newLines.Count ? newLines[i] : null;
+            if (!ReferenceEquals(oldLine, newLine) && !string.Equals(oldLine, newLine, StringComparison.Ordinal))
+            {
+                if (firstChanged == -1) firstChanged = i;
+                lastChanged = i;
+            }
         }
         var appended = newLines.Count > previousLines.Count;
-        if (appended) { if (firstChanged == -1) firstChanged = previousLines.Count; lastChanged = newLines.Count - 1; }
-        if (firstChanged != -1) (firstChanged, lastChanged) = ExpandForKitty(firstChanged, lastChanged, newLines);
+        if (firstChanged != -1) (firstChanged, lastChanged) = ExpandForKitty(firstChanged, lastChanged, newLines, frame.KittyRows);
         var appendStart = appended && firstChanged == previousLines.Count && firstChanged > 0;
 
         if (firstChanged == -1)
         {
             PositionHardwareCursor(cursorPos, newLines.Count);
+            CommitFrame(frame);
             previousViewportTop = prevViewportTop; previousHeight = height;
             return;
         }
@@ -241,7 +322,7 @@ public sealed class TuiMainScreen : TuiBase
                 cursorRow = targetRow; hardwareCursorRow = targetRow;
             }
             PositionHardwareCursor(cursorPos, newLines.Count);
-            previousLines = newLines; previousKittyIds = CollectKittyIds(newLines); previousWidth = width; previousHeight = height; previousViewportTop = prevViewportTop;
+            CommitFrame(frame); previousWidth = width; previousHeight = height; previousViewportTop = prevViewportTop;
             return;
         }
 
@@ -298,6 +379,7 @@ public sealed class TuiMainScreen : TuiBase
                     logStatus));
             }
             writer.Append(line);
+            if (!isImage) writer.Append(SegmentReset);
         }
         var finalCursorRow = renderEnd;
         if (previousLines.Count > newLines.Count)
@@ -314,7 +396,7 @@ public sealed class TuiMainScreen : TuiBase
         maxLinesRendered = Math.Max(maxLinesRendered, newLines.Count);
         previousViewportTop = Math.Max(prevViewportTop, finalCursorRow - height + 1);
         PositionHardwareCursor(cursorPos, newLines.Count);
-        previousLines = newLines; previousKittyIds = CollectKittyIds(newLines); previousWidth = width; previousHeight = height;
+        CommitFrame(frame); previousWidth = width; previousHeight = height;
     }
 
     private void PositionHardwareCursor((int Row, int Col)? cursorPos, int totalLines)

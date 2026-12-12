@@ -10,7 +10,8 @@ namespace PiSharp.AI.Catalogs;
 public static class ReviewedModelCatalog
 {
     private static readonly JsonObject[] Bundles = [Load("reviewed-2026-11-08.json"), Load("reviewed-2026-11-10.json")];
-    private static readonly JsonObject[] CurrentReleaseBundles = [Load("reviewed-2026-12-11.json")];
+    // Pi 1.10.0 ships GPT-6.3 Astra natively; post-1.9.0 bundle reviewed-2026-12-11.json is superseded.
+    private static readonly JsonObject[] CurrentReleaseBundles = [];
     public const string UpstreamCommit = CurrentModelCatalog.SourceCommit;
     public const string HistoricalReviewedCommit = "7d073328e44337d3292a7db9b0f0308f679c5e97";
     public static ImmutableArray<string> AdditionalProviders { get; } = ["qwen-token-plan-individual-cn"];

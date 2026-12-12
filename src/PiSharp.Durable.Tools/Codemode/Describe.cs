@@ -1,4 +1,4 @@
-// Pi faac585884ae2c013a6b1400f3e9e77f10b34bac (MIT): packages/durable/src/codemode/describe.ts.
+// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/durable/src/codemode/describe.ts.
 // - renderToolSample and toCodemodeIdentifier are PiSharp.Codemode's CodemodeDeclarations.RenderToolSample and
 //   CodemodeIdentifier.ToIdentifier (ports of pi-codemode's declarations.ts and identifier.ts); a tool's declaration is a CodemodeTool whose
 //   schemas are the registration's JSON.
@@ -70,8 +70,9 @@ internal static class CodemodeDescribe
         return new(tools, declared);
     }
 
-    /// <summary>The namespace of each tool the extensions bring, by tool name: its extension's <see cref="Extension.Namespace"/> (upstream
-    /// <c>namespacesOf</c>). A tool several extensions name belongs to the first one's (with none when the first declares none).</summary>
+    /// <summary>The namespace of each tool the extensions bring, by tool name: its own <see cref="ToolRegistration.Namespace"/>, else
+    /// its extension's <see cref="Extension.Namespace"/> (upstream <c>namespacesOf</c>). A tool several extensions name belongs to the
+    /// first one's (with none when it and the first declare none).</summary>
     public static IReadOnlyDictionary<string, ToolNamespace> NamespacesOf(IEnumerable<Extension> extensions)
     {
         var namespaces = new Dictionary<string, ToolNamespace>(StringComparer.Ordinal);
@@ -85,8 +86,8 @@ internal static class CodemodeDescribe
         return namespaces;
     }
 
-    /// <summary>The namespaces the extensions declare, by name (the first declaration of a name wins), sorted by name (upstream
-    /// <c>declaredNamespaces</c>).</summary>
+    /// <summary>The namespaces the extensions declare, theirs and their tools' own, by name (the first declaration of a name wins),
+    /// sorted by name (upstream <c>declaredNamespaces</c>).</summary>
     public static IReadOnlyList<ToolNamespace> DeclaredNamespaces(IEnumerable<Extension> extensions)
     {
         return ToolNamespace.Declared(extensions);

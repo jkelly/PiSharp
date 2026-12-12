@@ -15,9 +15,10 @@
                       LogicalName="PiSharp.AI.Catalogs.Releases.1.7.0.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Catalogs/Releases/1.7.0/.manifest.json" LogicalName="PiSharp.AI.Catalogs.Releases.1.7.0..manifest.json" />
     <EmbeddedResource Include="Catalogs/Releases/1.8.0/.manifest.json" LogicalName="PiSharp.AI.Catalogs.Releases.1.8.0..manifest.json" />
-    <EmbeddedResource Include="Catalogs/Releases/1.9.0/*.json" Exclude="Catalogs/Releases/1.9.0/.manifest.json"
-                      LogicalName="PiSharp.AI.Catalogs.Releases.1.9.0.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Catalogs/Releases/1.9.0/.manifest.json" LogicalName="PiSharp.AI.Catalogs.Releases.1.9.0..manifest.json" />
+    <EmbeddedResource Include="Catalogs/Releases/1.10.0/*.json" Exclude="Catalogs/Releases/1.10.0/.manifest.json"
+                      LogicalName="PiSharp.AI.Catalogs.Releases.1.10.0.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Catalogs/Releases/1.10.0/.manifest.json" LogicalName="PiSharp.AI.Catalogs.Releases.1.10.0..manifest.json" />
     <EmbeddedResource Include="Catalogs/reviewed-2026-11-10.json" />
     <EmbeddedResource Include="Catalogs/reviewed-2026-12-11.json" />
     <ProjectReference Include="../PiSharp.Contracts/PiSharp.Contracts.csproj" />

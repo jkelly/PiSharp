@@ -381,7 +381,8 @@ internal sealed class PiNodeOwner(PiExtensionHost host, PiLoadedExtension initia
             var custom = snapshot.MessageType == ExtensionBeforeAgentStartMessageType.Custom;
             var result = await EmitAsync(eventName, Event("before_agent_start", ("messageType", custom ? "custom" : "user"),
                 ("message", custom && snapshot.Message is { } started ? Parse(started) : null), ("prompt", custom ? null : snapshot.Prompt),
-                ("images", custom || snapshot.Images is null ? null : Parse(snapshot.Images)), ("systemPrompt", snapshot.SystemPrompt)), context, token, handler).ConfigureAwait(false);
+                ("images", custom || snapshot.Images is null ? null : Parse(snapshot.Images)), ("systemPrompt", snapshot.SystemPrompt),
+                ("systemPromptOptions", host.TryGetSystemPromptOptions(context))), context, token, handler).ConfigureAwait(false);
             if (result is not { ValueKind: JsonValueKind.Object } value) { host.RunSystemPrompt = snapshot.SystemPrompt; return null; }
             PiSharp.Extensions.Events.ExtensionCustomMessage? message = null; string? systemPrompt = null;
             if (value.TryGetProperty("messages", out var messages) && messages.ValueKind == JsonValueKind.Array && messages.GetArrayLength() > 0)

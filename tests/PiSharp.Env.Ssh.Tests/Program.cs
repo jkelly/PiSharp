@@ -114,6 +114,27 @@ internal static class Program
                 await using var ssh = new SshConnection(new() { Host = "fixture", HostKeyAlias = "fixed-alias", KnownHostsFile = Target().KnownHostsFile, Ssh = Target().Ssh, Catalog = catalog });
                 var error = await ThrowsAsync<RemoteError>(() => ssh.Connection.InfoAsync()); Check(error.Message.Contains("version"), "catalog version pinned at handshake");
             });
+            await Case("pi-env-paths-and-cmd-special", () =>
+            {
+                // packages/env/src/paths.ts + ssh.ts cmd.exe metacharacter checks (v1.9.1/v1.10.0).
+                var darwin = PiEnvPaths.PiFoldersOn("darwin", new Dictionary<string, string?>(), "/Users/dev");
+                Check(darwin.Config == "/Users/dev/.config/pi" && darwin.Data == "/Users/dev/Library/Application Support/Pi" &&
+                    darwin.State == "/Users/dev/Library/Logs/Pi" && darwin.Cache == "/Users/dev/Library/Caches/Pi", "darwin pi folders");
+                var darwinEnv = PiEnvPaths.EnvPathsOn("darwin", new Dictionary<string, string?>(), "/Users/dev");
+                Check(darwinEnv.Tools == "/Users/dev/Library/Application Support/Pi/Tools", "darwin tools dir");
+
+                var xdg = PiEnvPaths.PiFoldersOn("linux", new Dictionary<string, string?> { ["XDG_DATA_HOME"] = "/srv/data", ["XDG_CONFIG_HOME"] = "relative" }, "/home/dev");
+                Check(xdg.Config == "/home/dev/.config/pi" && xdg.Data == "/srv/data/pi", "linux XDG folders");
+
+                var win = PiEnvPaths.PiFoldersOn("win32", new Dictionary<string, string?> { ["APPDATA"] = @"D:\Roaming", ["LOCALAPPDATA"] = @"E:\Local" }, @"C:\Users\dev");
+                Check(win.Config == @"D:\Roaming\Pi" && win.Data == @"E:\Local\Pi" && win.State == @"E:\Local\Pi\Logs" && win.Cache == @"E:\Local\Pi\Cache", "windows APPDATA/LOCALAPPDATA");
+                Check(PiEnvPaths.RemoteToolsDir(new("windows", "x64", @"C:\Users\dev", "cmd") { DataHome = @"E:\Data" }) == @"E:\Data\Pi\Tools", "RemoteToolsDir uses DataHome");
+
+                foreach (var bad in new[] { @"C:\a&b\d", @"C:\a|b\d", @"C:\a^b\d", @"C:\a(b)\d", @"C:\a!b\d" })
+                    Throws<ArgumentException>(() => Ssh.LaunchCommand(new("windows", "x64", @"C:\", "cmd"), bad));
+                Check(Ssh.LaunchCommand(new("windows", "x64", @"C:\", "powershell"), @"C:\a&b\d") == @"& 'C:\a&b\d'", "powershell quotes metacharacters");
+                return Task.CompletedTask;
+            });
             Console.WriteLine($"Passed {passed} offline SSH cases.");
         }
         finally { Environment.SetEnvironmentVariable("PISHARP_SSH_FIXTURE", null); Directory.Delete(root, true); }

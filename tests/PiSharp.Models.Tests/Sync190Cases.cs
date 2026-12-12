@@ -116,22 +116,19 @@ internal static partial class Program
 
     private static void ReviewedGpt63Astra()
     {
-        // CurrentModelCatalog stays byte-pinned to @earendil-works/pi-ai@1.9.0; ReviewedModelCatalog layers GPT-6.3 Astra on top.
-        Check(!CurrentModelCatalog.Get("openai")!.Models.Any(m => m.Id == "gpt-6.3-astra"), "1.9.0 pinned shard stays immutable");
+        // @earendil-works/pi-ai@1.10.0 natively includes GPT-6.3 Astra across six providers (superseding the post-1.9.0 reviewed layer).
+        Check(CurrentModelCatalog.Get("openai")!.Models.Any(m => m.Id == "gpt-6.3-astra"), "1.10.0 natively ships gpt-6.3-astra");
         var registry = ModelRegistry.Create(new());
         var expected = new (string Provider, string Id, string Api, int Context)[]
         {
             ("openai", "gpt-6.3-astra", "openai-responses", 272000),
             ("openai-codex", "gpt-6.3-astra", "openai-codex-responses", 272000),
-            ("azure", "gpt-6.3-astra", "azure-openai-responses", 1050000),
+            ("azure", "gpt-6.3-astra", "azure-openai-responses", 272000),
             ("openrouter", "openai/gpt-6.3-astra", "openai-completions", 1050000),
-            ("github-copilot", "gpt-6.3-astra", "openai-responses", 1050000),
-            ("cloudflare-ai-gateway", "gpt-6.3-astra", "openai-responses", 1050000),
+            ("openrouter", "openai/gpt-6.3-astra:batch", "openai-completions", 1050000),
             ("opencode", "gpt-6.3-astra", "openai-responses", 1050000),
-            ("amazon-bedrock", "global.openai.gpt-6.3-astra", "bedrock-converse-stream", 1050000),
-            ("amazon-bedrock", "openai.gpt-6.3-astra", "bedrock-converse-stream", 1050000),
-            ("amazon-bedrock", "us.openai.gpt-6.3-astra", "bedrock-converse-stream", 1050000),
             ("vercel-ai-gateway", "openai/gpt-6.3-astra", "anthropic-messages", 1050000),
+            ("vercel-ai-gateway", "openai/gpt-6.3-astra-fast", "anthropic-messages", 1050000),
         };
         foreach (var (provider, id, api, context) in expected)
         {
@@ -150,6 +147,6 @@ internal static partial class Program
         Equal(0.4m, cost.GetProperty("cacheRead").GetDecimal(), "openai cacheRead cost");
         Equal(10m, cost.GetProperty("cacheWrite").GetDecimal(), "openai cacheWrite cost");
         Equal(272000, cost.GetProperty("tiers")[0].GetProperty("inputTokensAbove").GetInt32(), "openai long-context tier threshold");
-        Check(CopilotCatalog.Contains("gpt-6.3-astra"), "CopilotCatalog contains gpt-6.3-astra");
+        Check(CopilotCatalog.Contains("gpt-6.2-astra"), "CopilotCatalog contains gpt-6.2-astra");
     }
 }

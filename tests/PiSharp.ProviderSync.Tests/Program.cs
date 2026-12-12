@@ -59,6 +59,7 @@ internal static partial class Program
             ("anthropic.mid-effort-input-transformations-diagnostic", MidEffortInputTransformations),
             ("anthropic.input-transformations-unchecked-entries-and-completion-clock", AnthropicInputTransformationsUnchecked),
             ("anthropic.unmanaged-fable-5-and-budget-sonnet-4-5-unchanged", UnmanagedAnthropicModelsUnchanged),
+            ("sync1100.anthropic-oauth-claude-code-tool-names-opt-out", Sync1100OAuthClaudeCodeToolNames),
             ("tiers.names-and-mappings", ServiceTierNames),
             ("tiers.completions-service-tier-per-request-and-configured", ServiceTierCompletions),
             ("tiers.responses-service-tier-per-request", ServiceTierResponses),

@@ -1,4 +1,4 @@
-// Adapted from Pi v1.5.0 packages/env/src/ssh.ts (MIT); native .NET process transport and trusted artifact catalog.
+// Adapted from Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 packages/env/src/ssh.ts (MIT); native .NET process transport and trusted artifact catalog.
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
@@ -32,6 +32,8 @@ public sealed record SshConnectOptions : SshTarget
 
 public sealed record RemotePlatform(string Platform, string Arch, string Home, string? Shell = null)
 {
+    /// <summary>Windows: the folder the user's local data is in (<c>LOCALAPPDATA</c>), when an absolute path cmd.exe can take literally.</summary>
+    public string? DataHome { get; init; }
     public IReadOnlyList<string> Warnings { get; init; } = [];
 }
 
@@ -141,7 +143,7 @@ public static class Ssh
     public static async Task<RemotePlatform> DetectPlatformAsync(SshTarget target, CancellationToken cancellationToken = default)
     {
         string[] probe;
-        async Task<string[]> Windows() => ParseProbe(await RunAsync(target, PowerShell("'PI-ENV-PROBE'; 'Windows'; [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString(); '-'; $HOME; '-'; '-'"), cancellationToken: cancellationToken));
+        async Task<string[]> Windows() => ParseProbe(await RunAsync(target, PowerShell("'PI-ENV-PROBE'; 'Windows'; [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString(); '-'; $HOME; '-'; '-'; if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { '-' }"), cancellationToken: cancellationToken));
         try { probe = ParseProbe(await RunAsync(target, PosixProbe, cancellationToken: cancellationToken)); }
         catch (Exception error) when (error is not HostKeyUnknownException and not HostKeyChangedException and not OperationCanceledException && error is SshException or InvalidDataException)
         { probe = await Windows(); }
@@ -149,7 +151,13 @@ public static class Ssh
         var arch = probe[1].ToLowerInvariant() switch { "x86_64" or "amd64" or "x64" => "x64", "aarch64" or "arm64" => "arm64", _ => throw new PlatformNotSupportedException("Unsupported remote architecture.") };
         SafeText(probe[3]);
         if (probe[3].Length == 0) throw new InvalidDataException("Remote home is empty.");
-        if (probe[0] == "Windows") return new("windows", arch, probe[3], (await RunAsync(target, "echo %OS%", cancellationToken: cancellationToken)).Contains("Windows_NT", StringComparison.Ordinal) ? "cmd" : "powershell");
+        if (probe[0] == "Windows")
+        {
+            if (!PiEnvPaths.IsWin32Absolute(probe[3])) throw new InvalidDataException("Remote home is not an absolute Windows path.");
+            var dataHome = probe.Length > 6 && probe[6] != "-" && PiEnvPaths.IsWin32Absolute(probe[6]) && !HasCmdSpecial(probe[6]) ? probe[6] : null;
+            return new("windows", arch, probe[3], (await RunAsync(target, "echo %OS%", cancellationToken: cancellationToken)).Contains("Windows_NT", StringComparison.Ordinal) ? "cmd" : "powershell") { DataHome = dataHome };
+        }
+        if (!PiEnvPaths.IsPosixAbsolute(probe[3])) throw new InvalidDataException("Remote home is not an absolute POSIX path.");
         if (probe[0] == "Darwin") return new("darwin", arch, probe[3]);
         if (probe[0] == "Linux")
         {
@@ -171,7 +179,8 @@ public static class Ssh
         SafeText(remote.Home);
         var bytes = await catalog.ReadVerifiedAsync(artifact, cancellationToken);
         var hash = artifact.Sha256.ToLowerInvariant();
-        var path = remote.Home.TrimEnd('/', '\\') + (remote.Platform == "windows" ? "\\.pi\\mobile\\tools\\pi-env-" + hash + ".exe" : "/.pi/mobile/tools/pi-env-" + hash);
+        var toolsDir = PiEnvPaths.RemoteToolsDir(remote).TrimEnd('/', '\\');
+        var path = toolsDir + (remote.Platform == "windows" ? "\\pi-env-" + hash + ".exe" : "/pi-env-" + hash);
         var check = remote.Platform == "windows"
             ? PowerShell($"$ErrorActionPreference='Stop'; $f={QuotePowerShell(path)}; if ((Test-Path -LiteralPath $f) -and ((Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash.ToLower() -eq '{hash}')) {{ 'present' }} else {{ 'missing' }}")
             : "sh -c " + QuotePosix($"{HashFunction}; f={QuotePosix(path)}; if [ -f \"$f\" ] && [ \"$(hash \"$f\")\" = {hash} ]; then echo present; elif [ \"$(hash /dev/null)\" = none ]; then echo nohash; else echo missing; fi");
@@ -203,7 +212,7 @@ public static class Ssh
         {
             if (remote.Shell == "powershell") return "& " + QuotePowerShell(path);
             // cmd expands percent/environment variables even inside quotes. Fail closed for unrepresentable paths.
-            if (path.IndexOfAny(['%', '!', '"', '^', '&', '|', '<', '>']) >= 0) throw new ArgumentException("Daemon path cannot be safely represented in cmd.exe.");
+            if (HasCmdSpecial(path)) throw new ArgumentException("Daemon path cannot be safely represented in cmd.exe.");
             return "\"" + path + "\"";
         }
         return loginShell ? "exec \"$SHELL\" -lc 'exec \"$0\" \"$@\"' " + QuotePosix(path) : QuotePosix(path);
@@ -338,8 +347,10 @@ public static class Ssh
     {
         var lines = text.Replace("\r", "").Split('\n'); var index = Array.IndexOf(lines, ProbeMarker);
         if (index < 0 || lines.Length < index + 7) throw new InvalidDataException("Unexpected remote platform probe response.");
-        return lines.Skip(index + 1).Take(6).ToArray();
+        return lines.Skip(index + 1).Take(7).ToArray();
     }
+    private static bool HasCmdSpecial(string value) =>
+        value.IndexOfAny(['&', '<', '>', '(', ')', '@', '^', '|', '%', '!', '"']) >= 0 || value.Any(c => c < 0x20 || c == 0x7f);
     private static string LastLine(string text) => text.Trim().Split('\n')[^1].Trim();
     private static string QuotePosix(string text) => "'" + text.Replace("'", "'\\''") + "'";
     private static string QuotePowerShell(string text) => "'" + text.Replace("'", "''") + "'";
