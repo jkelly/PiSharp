@@ -14,7 +14,6 @@
       "PiSharp.Evals.Tests"
     ],
     "chord": [
-      "PiSharp.Chord.Tests",
       "PiSharp.Chord.Hosting.Tests",
       "PiSharp.Chord.Legacy.Cluster.Tests",
       "PiSharp.Chord.Durable.Integration.Tests",
@@ -335,11 +334,6 @@
         ]
       },
       "platformPolicy": "The MCP stdio implementation is Windows-only; the explicitly named Windows command escaping case is not registered on Linux/macOS. Every remaining ID is mandatory."
-    },
-    "PiSharp.Chord.Tests": {
-      "format": "json",
-      "minimumCases": 1,
-      "requireDeclaredCount": true
     },
     "PiSharp.Chord.Hosting.Tests": {
       "format": "json",

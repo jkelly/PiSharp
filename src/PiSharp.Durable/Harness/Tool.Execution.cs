@@ -1,3 +1,4 @@
+// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/durable/src/harness/tool.ts
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
@@ -100,7 +101,7 @@ internal static partial class ToolPhases
                 ending = Ending.Failed($"Tool {Name(call)} returned an invalid park");
             }
             var settled = await FinalResultAsync(runtime, input, call, tool, returned, attempt.Reported, context).ConfigureAwait(false);
-            await SettleAsync(runtime, input, call, ending, settled, context, measured).ConfigureAwait(false);
+            await SettleAsync(runtime, input, call, ending, settled, context, measured, tool.StructuredOutputSchema is not null).ConfigureAwait(false);
         }
         catch (Exception error)
         {
@@ -156,6 +157,7 @@ internal static partial class ToolPhases
         var checkpoint = park.Checkpoint;
         var parked = new RecordJson.Writer()
             .Add("phase", "parked")
+            .Add("tool", Renamed(input, call))
             .Add("arguments", args)
             .Add("replay", WireName.Of(tool.Replay ?? ToolReplay.Unsafe))
             .Add("checkpoint", checkpoint)
@@ -434,7 +436,7 @@ internal static partial class ToolPhases
     /// <c>pi.live</c>. <c>Control</c> applies only when the task completes.
     /// </summary>
     private static async Task SettleAsync(ITaskRuntime runtime, ToolInput input, JsonObjectValue call, Ending ending,
-        ToolExecutionResult result, DurableContext context, double? measured = null)
+        ToolExecutionResult result, DurableContext context, double? measured = null, bool structured = false)
     {
         // A crash in between leaves the call in `execute`: a safe rerun reattaches to the calls, an interruption ends here. Every live nested
         // call the task owns, also those an earlier attempt made and this one never called again.
@@ -457,7 +459,7 @@ internal static partial class ToolPhases
             JsonObjectValue settled;
             if (input.Nested)
             {
-                var nested = NestedResult(runtime.TaskId, result, durationMs);
+                var nested = NestedResult(runtime.TaskId, result, durationMs, structured);
                 if (nested.Usage is { } usage) await UsageLedger.RecordUsageAsync(tx, conversationId, "tools", name, usage).ConfigureAwait(false);
                 // The caller is never terminal before its owned nested calls, so its document is open; another task in it is a bug, not a race.
                 var state = await tx.DocAsync(HarnessTasks.NestedCallDoc, input.Parent, input.Key, JsonValue.Null).ConfigureAwait(false);
@@ -499,10 +501,11 @@ internal static partial class ToolPhases
 
     /// <summary>A nested call's result, as stored and returned: without <c>output</c>, which only the model reads, and without
     /// <c>control</c>, which only model-issued calls apply (upstream <c>nestedResult</c>).</summary>
-    private static NestedToolExecutionResult NestedResult(TaskId taskId, ToolExecutionResult result, double? durationMs) => new()
+    private static NestedToolExecutionResult NestedResult(TaskId taskId, ToolExecutionResult result, double? durationMs, bool structured) => new()
     {
         TaskId = taskId,
         StructuredOutput = result.StructuredOutput,
+        Structured = structured,
         IsError = result.IsError ?? false,
         Details = result.Details,
         Diagnostics = result.Diagnostics ?? [],
@@ -530,7 +533,7 @@ internal static partial class ToolPhases
     /// when it names the same tool and arguments.
     /// </summary>
     internal static async Task<TaskId> StartNestedCallAsync(ITaskRuntime runtime, string parentCallId, string name, JsonValue args,
-        string key, bool? progress, bool abandonOnRestart, DurableContext context)
+        string key, bool? progress, bool abandonOnRestart, DurableContext context, string? namespaceName = null)
     {
         var call = new RecordJson.Writer()
             .Add("type", "toolCall")
@@ -555,6 +558,7 @@ internal static partial class ToolPhases
                     : (await tx.GetTaskAsync(existingId).ConfigureAwait(false))?.Input as JsonObjectValue;
                 var same = stored is not null && stored.TryGetValue("kind", out var kind) && kind is JsonStringValue { Value: "nested" } &&
                     stored["call"] is JsonObjectValue made && made["name"] is JsonStringValue { Value: var madeName } && madeName == name &&
+                    (RecordJson.Optional(stored, "namespace") as JsonStringValue)?.Value == namespaceName &&
                     JsonValue.DeepEquals(made["arguments"], args);
                 if (!same) throw new InvalidOperationException($"Nested call {parentCallId}/{key} was already made with another tool or other arguments");
                 id = existingId;
@@ -567,6 +571,7 @@ internal static partial class ToolPhases
                 .Add("parentCallId", parentCallId)
                 .Add("key", key)
                 .Add("call", call);
+            if (namespaceName is not null) input.Add("namespace", namespaceName);
             if (progress == false) input.Add("progress", false);
             var created = await tx.CreateTaskAsync(HarnessTasks.ToolTask, input.Build(),
                 new TaskOptions(TaskOwnership.Task(runtime.TaskId)) { AbandonOnRestart = abandonOnRestart }).ConfigureAwait(false);

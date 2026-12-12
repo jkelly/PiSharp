@@ -14,7 +14,7 @@ on:
         required: true
         default: '1.9.0'
       skip_tests:
-        description: Skip the 23 release-list suites (dry runs only; core/Durable validation still runs)
+        description: Skip the release-only suites (dry runs only; core/Durable validation still runs)
         type: boolean
         default: false
       include_standalone:
@@ -24,6 +24,8 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -40,6 +42,9 @@ jobs:
     with:
       source_sha: ${{ github.sha }}
       include_web: false
+
+  custom-validation:
+    uses: ./.github/workflows/custom-agents.yml
 
   gap-validation:
     uses: ./.github/workflows/gap-regressions.yml
@@ -63,6 +68,13 @@ jobs:
   build:
     name: Build, pack and validate
     runs-on: ubuntu-latest
+    env:
+      RELEASE_SUITES: >-
+        PiSharp.AzureResponses.Tests PiSharp.MistralConversations.Tests PiSharp.AnthropicAuthSync.Tests PiSharp.McpSync.Tests
+        PiSharp.ProviderSync.Tests PiSharp.WireSync.Tests PiSharp.ToolSearch.Tests PiSharp.Classifiers.Tests
+        PiSharp.Telemetry.Tests PiSharp.Extensions.AI.Tests PiSharp.Codemode.Tests PiSharp.ProviderApis.Tests
+        PiSharp.CliParity.Tests PiSharp.McpParity.Tests PiSharp.SessionParity.Tests PiSharp.InteractiveParity.Tests
+        PiSharp.ExtensionParity.Tests
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -90,7 +102,7 @@ jobs:
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
-      # 23 explicitly selected suites; core and Durable gates run at this exact SHA.
+      # The other Ubuntu suites are covered by the gap, Durable and custom agent gates.
       - name: Verify historical model catalog evidence
         if: github.event_name == 'push' || !inputs.skip_tests
         run: node tools/ci/ensure-historical-ai-archive.mjs
@@ -110,7 +122,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/release-reports"
           export PISHARP_TEST_DOTNET="$(command -v dotnet)"
-          for t in PiSharp.AzureResponses.Tests PiSharp.MistralConversations.Tests PiSharp.AnthropicAuthSync.Tests PiSharp.McpSync.Tests PiSharp.ProviderSync.Tests PiSharp.WireSync.Tests PiSharp.CliSync.Tests PiSharp.ToolSearch.Tests PiSharp.Classifiers.Tests PiSharp.Models.Tests PiSharp.Schema.Tests PiSharp.Telemetry.Tests PiSharp.Extensions.AI.Tests PiSharp.Codemode.Tests PiSharp.ProviderApis.Tests PiSharp.CliParity.Tests PiSharp.McpParity.Tests PiSharp.SessionParity.Tests PiSharp.InteractiveParity.Tests PiSharp.ExtensionParity.Tests PiSharp.Durable.Tests PiSharp.DurableCli.Tests PiSharp.CustomAgents.Tests; do
+          for t in $RELEASE_SUITES; do
             dotnet run --project "tests/$t/$t.csproj" -c Release \
               -p:RestoreSources=https://api.nuget.org/v3/index.json -p:RestoreLockedMode=false \
               -- --report "$RUNNER_TEMP/release-reports/$t.json"
@@ -121,7 +133,7 @@ jobs:
         shell: bash
         run: |
           reports=()
-          for t in PiSharp.AzureResponses.Tests PiSharp.MistralConversations.Tests PiSharp.AnthropicAuthSync.Tests PiSharp.McpSync.Tests PiSharp.ProviderSync.Tests PiSharp.WireSync.Tests PiSharp.CliSync.Tests PiSharp.ToolSearch.Tests PiSharp.Classifiers.Tests PiSharp.Models.Tests PiSharp.Schema.Tests PiSharp.Telemetry.Tests PiSharp.Extensions.AI.Tests PiSharp.Codemode.Tests PiSharp.ProviderApis.Tests PiSharp.CliParity.Tests PiSharp.McpParity.Tests PiSharp.SessionParity.Tests PiSharp.InteractiveParity.Tests PiSharp.ExtensionParity.Tests PiSharp.Durable.Tests PiSharp.DurableCli.Tests PiSharp.CustomAgents.Tests; do reports+=(--report "$t=$RUNNER_TEMP/release-reports/$t.json"); done
+          for t in $RELEASE_SUITES; do reports+=(--report "$t=$RUNNER_TEMP/release-reports/$t.json"); done
           node tools/ci/write-validation-manifest.mjs "${reports[@]}" --output "$RUNNER_TEMP/release-reports/manifest.json" --prerequisite "dotnet-sdk=$(dotnet --version)" --prerequisite "node=$(node --version); npm and frozen fixtures; no provider keys"
       - uses: actions/upload-artifact@v7
         if: always() && (github.event_name == 'push' || !inputs.skip_tests)
@@ -185,7 +197,7 @@ jobs:
 
   publish:
     name: Publish to NuGet
-    needs: [build, desktop, core-validation, durable-validation, gap-validation, native-env-validation]
+    needs: [build, desktop, core-validation, durable-validation, custom-validation, gap-validation, native-env-validation]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: nuget
@@ -219,7 +231,7 @@ jobs:
 
   release:
     name: Create GitHub release
-    needs: [build, desktop, publish, core-validation, durable-validation, gap-validation, native-env-validation]
+    needs: [build, desktop, publish, core-validation, durable-validation, custom-validation, gap-validation, native-env-validation]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:

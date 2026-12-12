@@ -183,7 +183,7 @@ internal static partial class CompatTests
                         Equal(3, (await harness.GetTaskAsync(id, Context))?.Version, "stored version");
                         harness.Resume();
                         var settled = await harness.WaitForTaskAsync(id, Context);
-                        Equal(4, settled.Version, "version");
+                        Equal(5, settled.Version, "version");
                         MatchJson("""{"status":"completed","result":{"kind":"model"}}""", NestedToolsTests.OutcomeOf(settled), "outcome");
                         Equal(1, echo.Runs, "runs");
                         var result = NestedToolsTests.Results(await AllEntries(reopened))[0];

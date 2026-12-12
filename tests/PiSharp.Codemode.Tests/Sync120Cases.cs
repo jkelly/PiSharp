@@ -183,13 +183,11 @@ internal static partial class Program
             Check(JsonNode.DeepEquals(JsonNode.Parse("""{"content":[{"type":"text","text":"[\n  {\n    \"id\": 1\n  }\n]"}],"details":{"server":"docs","tool":"t"},"structuredContent":{"content":[],"structuredContent":[{"id":1}]}}"""),
                 JsonNode.Parse(converted.ToString())), "converted: " + converted);
         }),
-        // types.ts reachesTools: codemode reaches the words of its script or every tool, tool_search every tool; the registry carries
-        // the function to the session's registered tools (getAllTools, the MCP integration).
         Case("sync120.reaches-tools-on-descriptors-and-registrations", async () =>
         {
             Check(McpCodemode.Create(CodemodeMode.On, null, () => null).Descriptor.ReachesTools is { } codemode &&
-                codemode(Parse("""{"code":"await tools.mcp__docs__search({})"}""")).Words.Contains("tools__mcp__docs__search") &&
-                McpCodemode.ReachesServer(codemode(Parse("""{"code":"await tools.mcp__docs__search({})"}""")), "docs"), "codemode reach");
+                codemode(Parse("""{"code":"await api('docs'); await tools.mcp.docs.search({})"}""")) is { IsAll: false, Words.Length: 0 },
+                "codemode has no pre-execution server wait");
             Check(McpToolSearch.Create().Descriptor.ReachesTools is { } search && search(Parse("""{"query":"x"}""")).IsAll, "tool_search reach");
             Check(ToolReach.Of(["mcp__docsearch__x"]).Reaches("mcp__docs") && !ToolReach.Of(["return", "1"]).Reaches("mcp__docs") && ToolReach.All.Reaches("anything"), "reaches");
             await using var registry = new ExtensionRegistry();

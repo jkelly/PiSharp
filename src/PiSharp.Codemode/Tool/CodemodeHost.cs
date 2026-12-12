@@ -42,11 +42,15 @@ public sealed record CodemodeNestedOutcome(string? ToolCallId, JsonData Result, 
     public JsonData? ScriptValue { get; init; }
 }
 
+/// <summary>Tools in this namespace may join the session after the script starts.</summary>
+public sealed record CodemodePendingNamespace(ToolNamespace Namespace, Task Ready, Func<string?>? Failure = null);
+
 /// <summary>The session as the codemode tool sees it (ExtensionToolContext in the original).</summary>
 public interface ICodemodeHost
 {
     /// <summary>The agent loop's nested tools: active direct tools and every codemode or deferred tool.</summary>
     ImmutableArray<CodemodeNestedTool> Tools { get; }
+    ImmutableArray<CodemodePendingNamespace> PendingNamespaces => [];
     /// <summary>Runs a nested call through the session's tool pipeline (validation, hooks, permissions), with the codemode
     /// call as its parent.</summary>
     ValueTask<CodemodeNestedOutcome> ExecuteToolAsync(string name, JsonData? arguments, CancellationToken cancellationToken);

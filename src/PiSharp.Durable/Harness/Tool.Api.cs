@@ -146,13 +146,14 @@ internal sealed class NestedCalls(ITaskRuntime runtime, ToolReport reported, str
     public bool Resumes { get; } = resumes;
 
     /// <summary>One nested call waiting for its admission commit.</summary>
-    private sealed class Admission(string name, JsonValue args, string key, bool? progress, DurableContext context)
+    private sealed class Admission(string name, JsonValue args, string key, bool? progress, DurableContext context, string? namespaceName)
     {
         public TaskCompletionSource<TaskId> Admitted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public string Name { get; } = name;
         public JsonValue Args { get; } = args;
         public string Key { get; } = key;
         public bool? Progress { get; } = progress;
+        public string? Namespace { get; } = namespaceName;
         public DurableContext Context { get; } = context;
     }
 
@@ -165,7 +166,7 @@ internal sealed class NestedCalls(ITaskRuntime runtime, ToolReport reported, str
             if (options?.Key is null && keyed) throw NeedsKeys(CallId);
             var key = options?.Key ?? (++sequence).ToString(CultureInfo.InvariantCulture);
             if (options?.Key is not null) ToolPhases.CheckKey(options.Key);
-            var admission = new Admission(name, args, key, options?.Progress, context);
+            var admission = new Admission(name, args, key, options?.Progress, context, options?.Namespace);
             lock (gate)
             {
                 admissions.Add(admission.Admitted.Task);
@@ -267,7 +268,7 @@ internal sealed class NestedCalls(ITaskRuntime runtime, ToolReport reported, str
         try
         {
             started = ToolPhases.StartNestedCallAsync(runtime, CallId, admission.Name, admission.Args, admission.Key, admission.Progress,
-                abandonOnRestart: !Resumes, admission.Context);
+                abandonOnRestart: !Resumes, admission.Context, admission.Namespace);
         }
         catch (Exception error)
         {

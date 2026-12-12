@@ -122,12 +122,15 @@ internal static partial class Program
         {
             "/models" => LlamaServer.Json("""{"data":[{"id":"loaded","status":{"value":"loaded"},"meta":{"n_ctx":32768}},{"id":"sleeping","status":{"value":"sleeping"},"meta":{"n_ctx":32768}},{"id":"unloaded","status":{"value":"unloaded"}}]}"""),
             "/props?model=loaded&autoload=false" => LlamaServer.Json("{}"),
+            "/props?model=sleeping&autoload=false" => LlamaServer.Json("""{"chat_template_caps":{"reasoning_effort_levels":["low","xhigh","unknown",42]}}"""),
             _ => LlamaServer.NotFound()
         });
         var publish = new LlamaPublish();
         var first = LlamaCatalog.Detached();
         await LlamaRefresh(first, server.Url, publish);
         Names(["loaded", "sleeping"], first.ChatModels.Select(model => model.Id), "first chat models");
+        Equal("""{"minimal":null,"low":"low","medium":null,"high":null,"xhigh":"xhigh","max":null}""",
+            JsonNode.Parse(first.ChatModels[1].ToJsonString())!["thinkingLevelMap"]!.ToJsonString(), "sleeping template without a none level");
         Names(["\"loaded\" \"openai-completions\"", "\"sleeping\" \"openai-completions\"", "\"loaded\" \"llama-cpp-classify\"", "\"sleeping\" \"llama-cpp-classify\""],
             Rows(publish.Persisted!.Models.OfType<JsonObject>(), "id", "api"), "persisted");
         var requests = server.Seen().Length;
@@ -147,7 +150,7 @@ internal static partial class Program
             "/models" => LlamaServer.Json(loaded
                 ? """{"data":[{"id":"qwen","status":{"value":"loaded"},"source":"preset","meta":{"n_ctx":65536,"n_ctx_train":128000}}]}"""
                 : "{\"data\":[{\"id\":\"qwen\",\"status\":{\"value\":\"unloaded\"" + (unloadedArgs is null ? "" : ",\"args\":" + unloadedArgs) + """},"source":"preset","meta":{"n_ctx_train":128000}}]}"""),
-            "/props?model=qwen&autoload=false" => LlamaServer.Json("{}"),
+            "/props?model=qwen&autoload=false" => LlamaServer.Json("""{"chat_template_caps":{"reasoning_effort_levels":["medium","high"]}}"""),
             "/props" => LlamaServer.Json("""{"role":"router","models_autoload":true}"""),
             _ => LlamaServer.NotFound()
         });
@@ -160,6 +163,9 @@ internal static partial class Program
         await LlamaRefresh(second, server.Url, publish);
         Names(["\"qwen\" 65536"], Rows(second.ChatModels, "id", "contextWindow"), "cached window for the unloaded preset");
         Names(["65536", "65536"], Windows(), "cached windows persisted");
+        var preset = JsonNode.Parse(second.ChatModels.Single().ToJsonString())!;
+        Equal("high", preset["thinkingLevelMap"]!["high"]!.GetValue<string>(), "unloaded preset keeps its levels");
+        Equal("thinking.effort", preset["compat"]!["chatTemplateKwargs"]!["reasoning_effort"]!["$var"]!.GetValue<string>(), "cached effort mapping");
         unloadedArgs = """["llama-server","--ctx-size","32768"]""";
         await LlamaRefresh(second, server.Url, publish);
         Names(["32768", "32768"], Windows(), "configured --ctx-size wins over the cache");

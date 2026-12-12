@@ -1149,6 +1149,32 @@ internal static partial class CodemodeTests
             Contains(ran.Text, "Tool calls made before the failure (they are not undone): echo (ok)", "calls");
         });
 
+        yield return Case(prefix + "pending-tool-wakes-on-registration-and-returns-structured-output-once", async () =>
+        {
+            var chat = new Chat();
+            var ns = new ToolNamespace("mcp__docs", "Docs") { Pending = true };
+            chat.Setup.Registry.Install(Define.Extension(new Extension { Name = "connecting", Namespaces = [ns] }));
+            chat.Setup.Faux.SetResponses(Script("return (await tools.MCP.docs.findPage({ text: 'index' })).page;"), Done);
+            var (harness, root) = await OpenChat(await SqliteStorage.OpenAsync(SqlitePath()), chat.Setup);
+            try
+            {
+                var submission = await root.SubmitAsync(SubmissionDraft.Input("go"), Context);
+                await Eventually(async () => (await NestedToolsTests.ToolTasks(harness)).Any(task =>
+                    NestedToolsTests.IsNested(task) && task.State is SleepingTaskState));
+                var calls = 0;
+                AddTool(chat.Setup.Registry, Tool("mcp__docs__find_page", (args, _, _) =>
+                {
+                    Interlocked.Increment(ref calls);
+                    return Task.FromResult(TextResult("plain") with { StructuredOutput = Obj(("page", TextArg(args)!)) });
+                }) with { Namespace = ns with { Pending = false }, StructuredOutputSchema = O("""{"type":"object"}""") });
+                Equal(SubmissionStatus.Done, (await submission.WaitAsync(Context)).Status, "status");
+                var entry = (await AllEntries(root)).First(item => item.Kind == "pi.tool-result");
+                Contains(ContentText((JsonObjectValue)entry.Model![0]), "index", "resolved structured value");
+                Equal(1, calls, "one invocation");
+            }
+            finally { await harness.CloseAsync(Context); }
+        });
+
         yield return Case(prefix + "finds-tools-with-searchtools-describetool-and-describenamespace-and-lists-them-in-all-tools", async () =>
         {
             var chat = new Chat();

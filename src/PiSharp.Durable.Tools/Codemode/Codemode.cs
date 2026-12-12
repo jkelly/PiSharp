@@ -1,3 +1,4 @@
+// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/durable/src/codemode/codemode.ts
 // Pi faac585884ae2c013a6b1400f3e9e77f10b34bac (MIT): packages/durable/src/codemode/codemode.ts and codemode/index.ts, the
 // `@earendil-works/pi-durable/codemode` entry point. Upstream's CODEMODE_MODULE_VERSION, CODEMODE_TOOL_NAME, createCodemodeTool,
 // createCodemodeExtension, CodemodeStoreDoc, CodemodeRunDoc and CodemodeJournalDoc are DurableCodemode.ModuleVersion, ToolName, CreateTool,
@@ -85,7 +86,7 @@ public static class DurableCodemode
     /// <summary>Version of everything in this module that turns stored results into what a script sees: result mapping, globals, start data
     /// (upstream <c>CODEMODE_MODULE_VERSION</c>). Bumped when that changes, so a call started before an upgrade is not replayed by different
     /// code.</summary>
-    public const int ModuleVersion = 2;
+    public const int ModuleVersion = 3;
 
     /// <summary><c>codemode</c> (upstream <c>CODEMODE_TOOL_NAME</c>).</summary>
     public const string ToolName = "codemode";
@@ -192,7 +193,7 @@ internal sealed class DurableCodemodeCall
 
     /// <summary>What a call starts with; a rerun starts the VM from exactly this (the JSON is upstream's <c>Start</c>).</summary>
     private sealed record StartData(JsonNumberValue Version, double StartedAt, uint Seed, string? Fingerprint, double? Deadline,
-        ImmutableArray<DeclaredTool> Tools, ImmutableArray<(string Name, bool Spread)> Globals,
+        ImmutableArray<DeclaredTool> Tools, ImmutableArray<string> PendingNamespaces, ImmutableArray<(string Name, bool Spread)> Globals,
         long MaxOutputTokens, JsonObjectValue Store);
 
     private sealed record GlobalEntry(string Name, JsonValue? Args, JsonObjectValue Outcome);
@@ -331,6 +332,8 @@ internal sealed class DurableCodemodeCall
         };
         if (parsed.Options.TimeoutMs is { } timeout) startJson.Add(KeyValuePair.Create("deadline", (JsonValue)(now + timeout)));
         startJson.Add(KeyValuePair.Create("tools", (JsonValue)JsonValue.Array(tools.Select(ToolJson))));
+        var pending = ToolNamespace.Declared(agent.Extensions).Where(ns => ns.Pending).Select(ns => (JsonValue)ns.Name);
+        startJson.Add(KeyValuePair.Create("pendingNamespaces", (JsonValue)JsonValue.Array(pending)));
         startJson.Add(KeyValuePair.Create("globals", (JsonValue)JsonValue.Array(globals.Select(global => (JsonValue)JsonValue.Object(
         [
             KeyValuePair.Create("name", (JsonValue)global.Name), KeyValuePair.Create("spread", (JsonValue)global.Spread),
@@ -377,6 +380,7 @@ internal sealed class DurableCodemodeCall
         {
             StartedAt = start.StartedAt,
             Seed = start.Seed,
+            PendingNamespaces = start.PendingNamespaces,
             Tools = [.. start.Tools.Where(tool => !tool.Hidden).Select(tool => new CodemodeDeclaredTool(tool.Name) { JsName = tool.JsName, Description = tool.Description })],
             Globals = [.. start.Globals.Select(global => new CodemodeDeclaredGlobal(global.Name) { Spread = global.Spread })],
             Store = [.. start.Store.Select(entry => KeyValuePair.Create(entry.Key, entry.Value.ToData()))],
@@ -448,6 +452,7 @@ internal sealed class DurableCodemodeCall
             ((JsonStringValue)tool["jsName"]).Value, ((JsonStringValue)tool["description"]).Value,
             tool.TryGetValue("structured", out var structured) && structured is JsonBooleanValue { Value: true },
             tool.TryGetValue("hidden", out var hidden) && hidden is JsonBooleanValue { Value: true }))],
+        value.TryGetValue("pendingNamespaces", out var pending) ? [.. ((JsonArrayValue)pending).Cast<JsonStringValue>().Select(ns => ns.Value)] : [],
         [.. ((JsonArrayValue)value["globals"]).Cast<JsonObjectValue>().Select(global => (((JsonStringValue)global["name"]).Value,
             global["spread"] is JsonBooleanValue { Value: true }))],
         (long)((JsonNumberValue)value["maxOutputTokens"]).Value,
@@ -947,14 +952,15 @@ internal sealed class DurableCodemodeCall
         NestedToolExecutionResult result;
         try
         {
-            result = await ToolExecutionApi.ExecuteToolAsync(api, call.Name, args, context, new NestedCallOptions { Key = $"c{call.Id}" });
+            var ns = start.Tools.Any(tool => tool.Name == call.Name) ? null : CodemodeDiscovery.PendingNamespaceOf(call.Name, start.PendingNamespaces);
+            result = await ToolExecutionApi.ExecuteToolAsync(api, call.Name, args, context, new NestedCallOptions { Key = $"c{call.Id}", Namespace = ns });
         }
         finally
         {
             if (model) ReleaseModelSlot();
         }
         if (call.Name == CodemodeModels.GenerateImagesTool) generatedImages += CountImages(result.StructuredOutput);
-        var structured = start.Tools.FirstOrDefault(tool => tool.Name == call.Name)?.Structured == true;
+        var structured = result.Structured;
         if (!structured && !result.Diagnostics.IsDefaultOrEmpty && !Stopped) NoteTruncation(call, result.Diagnostics);
         var outcome = OutcomeOf(call.Name, structured, result);
         FinishRow(call.Id, outcome, result);

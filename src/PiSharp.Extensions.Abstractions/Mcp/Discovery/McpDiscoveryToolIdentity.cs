@@ -1,7 +1,6 @@
+// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/coding-agent/src/extensions/codemode/tool.ts
 // Pi 06a466935536f8c9bcacb2d5efc0fc021be1bdff (MIT): packages/coding-agent/src/extensions/codemode/tool.ts (codemodeSchema,
 // getScriptReach) and packages/coding-agent/src/extensions/tool-search/tool.ts (toolSearchSchema, reachesTools).
-using System.Text.Json;
-using System.Text.RegularExpressions;
 using PiSharp.Contracts;
 
 namespace PiSharp.Extensions.Mcp.Discovery;
@@ -21,33 +20,11 @@ public static class McpDiscoveryToolIdentity
         {"type":"object","required":["query"],"properties":{"query":{"type":"string","description":"Search query for deferred tools."},"limit":{"type":"number","description":"Maximum number of tools to return. Defaults to 8."}}}
         """);
 
-    /// <summary>Script globals that list or look up tools and namespaces, which the script may then call by any name.</summary>
-    private static readonly Regex DiscoveryGlobals =
-        new("(?<![A-Za-z0-9_])(api\\s*\\(|(?:searchTools|describeNamespace|describeTool|ALL_TOOLS)(?![A-Za-z0-9_]))", RegexOptions.CultureInvariant);
-    /// <summary>Dotted word chains (e.g. <c>tools.mcp.docs.search</c>) normalized to <c>__</c> identifiers, matching <c>\\w+(?:\\s*\\.\\s*\\w+)*</c>.</summary>
-    private static readonly Regex DottedWords = new("[A-Za-z0-9_]+(?:\\s*\\.\\s*[A-Za-z0-9_]+)*", RegexOptions.CultureInvariant);
-    private static readonly Regex DottedSeparator = new("\\s*\\.\\s*", RegexOptions.CultureInvariant);
+    /// <summary>Scripts wait at the individual call or named lookup, never while scanning their source.</summary>
+    public static ToolReach CodemodeReach(JsonData input) => ToolReach.Of([]);
 
-    /// <summary>codemode/tool.ts getScriptReach, codemode's <c>reachesTools</c>: every tool when the script uses a discovery global
-    /// (<c>api()</c>, <c>searchTools</c>, <c>describeNamespace</c>, <c>describeTool</c>, <c>ALL_TOOLS</c>), else the words and
-    /// dotted chains of its source joined with <c>__</c>, so <c>tools.mcp__docs__search</c>, <c>tools.mcp.docs.search</c> and
-    /// <c>tools["mcp__docs__" + name]</c> all name the <c>mcp__docs</c> namespace. Input without a string <c>code</c> reaches nothing.</summary>
-    public static ToolReach CodemodeReach(JsonData input)
-    {
-        ArgumentNullException.ThrowIfNull(input);
-        if (input.Value.ValueKind != JsonValueKind.Object || !input.Value.TryGetProperty("code", out var code) || code.ValueKind != JsonValueKind.String)
-            return ToolReach.Of([]);
-        return ScriptReach(code.GetString()!);
-    }
-
-    /// <summary>The reach of one script's source (see <see cref="CodemodeReach"/>).</summary>
-    public static ToolReach ScriptReach(string source)
-    {
-        ArgumentNullException.ThrowIfNull(source);
-        return DiscoveryGlobals.IsMatch(source)
-            ? ToolReach.All
-            : ToolReach.Of([.. DottedWords.Matches(source).Select(match => DottedSeparator.Replace(match.Value, "__"))]);
-    }
+    /// <summary>Kept for callers of the pre-1.10 discovery API.</summary>
+    public static ToolReach ScriptReach(string source) => ToolReach.Of([]);
 
     /// <summary>tool-search/tool.ts: a query can match any tool that is not declared yet.</summary>
     public static ToolReach ToolSearchReach(JsonData input) => ToolReach.All;

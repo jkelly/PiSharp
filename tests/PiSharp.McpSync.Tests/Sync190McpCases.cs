@@ -1,5 +1,5 @@
 // Pi 1a6ac0bd5f435e21e35f1f9314ac24765664820d (MIT): v1.9.0 MCP declarable schema demotion, ServerSummary heading skip,
-// dotted Codemode reach, McpContent title, and callback 400 response.
+// McpContent title, and callback 400 response.
 using System.Collections.Immutable;
 using System.Net.Sockets;
 using System.Text;
@@ -17,7 +17,6 @@ internal static partial class Program
     [
         ("mcp190.input-schema-declarability-and-demotion", Sync190Declarability),
         ("mcp190.server-summary-skips-heading-lines", Sync190ServerSummary),
-        ("mcp190.dotted-and-api-codemode-reach", Sync190CodemodeReach),
         ("mcp190.result-schema-title-and-callback-bad-request", Sync190ResultAndCallback),
     ];
 
@@ -55,21 +54,6 @@ internal static partial class Program
         Equal("Use queries cleanly.", McpCatalogPlanner.ServerSummary("Azure MCP server usage rules:\nUse queries cleanly.\nMore", null));
         Equal("Only heading:", McpCatalogPlanner.ServerSummary("Only heading:", null));
         Equal("Second line", McpCatalogPlanner.ServerSummary("  ", "Usage:\nSecond line"));
-        return Task.CompletedTask;
-    }
-
-    private static Task Sync190CodemodeReach()
-    {
-        var apiCall = McpDiscoveryToolIdentity.CodemodeReach(JsonData.Parse("""{"code":"return await api('docs');"}"""));
-        Check(apiCall.IsAll, "api() call reaches all tools");
-
-        var dottedCall = McpDiscoveryToolIdentity.CodemodeReach(JsonData.Parse("""{"code":"return await tools.mcp.docs.search({});"}"""));
-        Check(!dottedCall.IsAll, "dotted call without discovery stays scoped");
-        Check(McpCodemode.ReachesServer(dottedCall, "docs"), "tools.mcp.docs.search reaches server docs");
-        Check(!McpCodemode.ReachesServer(dottedCall, "other"), "does not reach unrelated server");
-
-        var casedCall = McpDiscoveryToolIdentity.CodemodeReach(JsonData.Parse("""{"code":"return await tools.MCP_Docs__Search({});"}"""));
-        Check(McpCodemode.ReachesServer(casedCall, "docs"), "case/punctuation normalized in ReachesServer");
         return Task.CompletedTask;
     }
 

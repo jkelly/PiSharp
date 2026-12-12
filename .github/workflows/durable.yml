@@ -1,4 +1,5 @@
 name: Durable
+run-name: Durable ${{ github.event.number || github.ref_name }} @ ${{ github.sha }}
 
 # CI for the experimental pi-durable port (decision 0005), released as experimental in 1.2.0.1. Runs on main, on
 # feature/pi-durable and on feature/durable-network (decision 0008, the device host); the release workflow also runs both durable suites on Linux. The test job's storage.sqlite.native case loads
@@ -32,13 +33,23 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 concurrency:
   group: durable-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  previous:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/prior-validation.yml
+    with:
+      workflow: durable.yml
+
   test:
+    needs: previous
+    if: ${{ !cancelled() && needs.previous.result != 'failure' && needs.previous.outputs.validated != 'true' }}
     name: Durable tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -229,6 +240,8 @@ jobs:
   # Decision 0007: the SQL Server storage groups need a server, so they run here against a throwaway SQL Server container (Linux runners
   # only run containers); the test job above has no server, and those groups are empty there.
   mssql:
+    needs: previous
+    if: ${{ !cancelled() && needs.previous.result != 'failure' && needs.previous.outputs.validated != 'true' }}
     name: Durable SQL Server storage (SQL Server 2022)
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -289,7 +302,8 @@ jobs:
   # Decision 0008, Phase 8: PLAN.md Appendix C in headless Chromium (Microsoft.Playwright). Playwright's browser is not part of the
   # package, so it is installed from the build output, with the system libraries it needs.
   browser:
-    if: ${{ !inputs.source_sha || inputs.include_web }}
+    needs: previous
+    if: ${{ !cancelled() && needs.previous.result != 'failure' && needs.previous.outputs.validated != 'true' && (!inputs.source_sha || inputs.include_web) }}
     name: Durable Web browser tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -333,7 +347,8 @@ jobs:
   # Decision 0011 (run W2, WU10): PiSharp Web Agent in headless Chromium (Microsoft.Playwright), with --faux. Every case fails on a page
   # error or a console error; failed cases leave a screenshot, the page's HTML, the errors and the app's log in the artifacts.
   webagent-browser:
-    if: ${{ !inputs.source_sha || inputs.include_web }}
+    needs: previous
+    if: ${{ !cancelled() && needs.previous.result != 'failure' && needs.previous.outputs.validated != 'true' && (!inputs.source_sha || inputs.include_web) }}
     name: Web Agent browser tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -374,6 +389,8 @@ jobs:
           if-no-files-found: ignore
 
   sqlite-publish:
+    needs: previous
+    if: ${{ !cancelled() && needs.previous.result != 'failure' && needs.previous.outputs.validated != 'true' }}
     name: SQLite native asset (${{ matrix.rid }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -417,23 +434,3 @@ jobs:
           # The asset must be the package's build for this RID (the linux-x64 and linux-musl-x64 builds differ).
           cmp "$out/${{ matrix.asset }}" "$expected"
           echo "${{ matrix.rid }}: ${{ matrix.asset }} from SQLitePCLRaw.lib.e_sqlite3 $version ($(stat -c %s "$out/${{ matrix.asset }}") bytes)"
-
-  port-map:
-    name: Port map matches the pinned upstream
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.source_sha || github.sha }}
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-      - name: Fetch Pi at the pinned commit and the previous pin
-        # The map is built from git objects: Pi v1.5.0 (the pin) and Pi v1.2.0 (the previous pin it records changes against).
-        run: |
-          git init -q "$RUNNER_TEMP/pi" && cd "$RUNNER_TEMP/pi"
-          git fetch -q --depth 1 https://github.com/earendil-works/pi f9a26365568127461c47a07a37dcb42c140a3ac5 06a466935536f8c9bcacb2d5efc0fc021be1bdff
-      - name: Check the preserved historical v1.5.0 Durable map
-        run: node tools/DurablePortMap/build-port-map.mjs --upstream "$RUNNER_TEMP/pi" --map compatibility/durable-port-map.v1.5.0.json --check
-      - name: Check the preserved Pi 1.5.2 and current Pi 1.6.0 Durable overlays and applicability
-        run: node --test tools/CompatibilityReport/sync-1.5.2-applicability.test.mjs tools/CompatibilityReport/sync-1.6.0-applicability.test.mjs

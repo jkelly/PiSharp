@@ -139,7 +139,7 @@ internal static partial class Program
         using var server = new LlamaServer(request => request.Path switch
         {
             "/models" => LlamaServer.Json("""{"data":[{"id":"qwen","status":{"value":"loaded"},"meta":{"n_ctx":4096}}]}"""),
-            "/props" => LlamaServer.Json("""{"chat_template":"{% if enable_thinking %}think{% endif %}"}"""),
+            "/props" => LlamaServer.Json("""{"chat_template":"enable_thinking","chat_template_caps":{"reasoning_effort_levels":["none","low","xhigh"]}}"""),
             _ => LlamaServer.NotFound()
         });
         using var sandbox = new Sandbox("sync160-llama-role");
@@ -154,13 +154,17 @@ internal static partial class Program
                 "data: " + JsonSerializer.Serialize(new { id = "c1", @object = "chat.completion.chunk", created = 1, model = "qwen", choices = new[] { new { index = 0, delta = new { }, finish_reason = "stop" } }, usage = new { prompt_tokens = 5, completion_tokens = 3, total_tokens = 8 } }) + "\n\n" +
                 "data: [DONE]\n\n", Encoding.UTF8, "text/event-stream")
         };
-        foreach (var thinking in new[] { "off", "medium" })
+        foreach (var thinking in new[] { "off", "xhigh" })
         {
             sandbox.Requests.Clear();
             var (code, stdout, stderr) = await sandbox.Run("-p", "--model", "llama.cpp/qwen", "--thinking", thinking, "hi");
             Equal(0, code, thinking + " exit; " + stderr);
             Equal("hello from llama\n", stdout, thinking + " stdout");
             var request = sandbox.Requests.Single();
+            var kwargs = request.Json.GetProperty("chat_template_kwargs");
+            Equal(thinking != "off", kwargs.GetProperty("enable_thinking").GetBoolean(), "explicit template toggle");
+            Equal(thinking == "off" ? "none" : thinking, kwargs.GetProperty("reasoning_effort").GetString(), "template effort");
+            Check(!request.Json.TryGetProperty("reasoning_effort", out _), "no top-level effort");
             Equal(server.Url + "/v1/chat/completions", request.Url, thinking + " route");
             Equal("system", request.Json.GetProperty("messages")[0].GetProperty("role").GetString(), thinking + ": the system prompt keeps the system role");
             Check(!request.Body!.Contains("\"developer\"", StringComparison.Ordinal), thinking + ": no developer role in the request");

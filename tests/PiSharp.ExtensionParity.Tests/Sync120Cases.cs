@@ -63,6 +63,10 @@ internal static partial class Program
         import { appendFileSync } from "node:fs";
         const log = (...items: unknown[]) => appendFileSync(process.cwd() + "/probe.log", JSON.stringify(items) + "\n");
         export default function (pi: any) {
+          const ns = { name: "connecting", description: "Connecting extension" };
+          pi.registerPendingNamespace(ns, Promise.resolve());
+          let settle;
+          pi.registerPendingNamespace(ns, new Promise(resolve => { settle = resolve; }));
           pi.registerTool({
             name: "reacher", label: "Reacher", description: "Reaches other tools",
             parameters: { type: "object", properties: { q: { type: "string" } } },
@@ -81,6 +85,10 @@ internal static partial class Program
             parameters: { type: "object", properties: {} },
             prepareLoadout(loadout: any) { log("loadout", loadout.getNamespace("reacher") ?? null, loadout.getNamespace("probe") ?? null); return undefined; },
             async execute() {
+              const pending = pi.getPendingNamespaces().filter(entry => entry.namespace.name === "connecting");
+              settle();
+              await pending[0].ready;
+              log("pending", pending.length, pi.getPendingNamespaces().some(entry => entry.namespace.name === "connecting"));
               const all = pi.getAllTools();
               const reacher = all.find((t: any) => t.name === "reacher");
               const probe = all.find((t: any) => t.name === "probe");
@@ -102,12 +110,16 @@ internal static partial class Program
         using var sandbox = NodeSandbox("reaches-tools-info");
         var extension = sandbox.Write(Path.Combine(sandbox.Cwd, "reach.ts"), ReachExtension);
         sandbox.Respond = (_, index) => index == 0 ? AnthropicToolCall("probe", new { }) : AnthropicText("done");
-        var (code, stdout, stderr) = await sandbox.Run([.. new[] { "-p" }, .. Model, "-e", extension, "probe it"]);
+        var (code, stdout, stderr) = await sandbox.Run([.. new[] { "-p" }, .. Model, "--tools", "+codemode", "-e", extension, "probe it"]);
         Equal(0, code, "exit; " + stderr);
         Equal("done", stdout.Trim(), "final text; log " + string.Join(" | ", LogLines(sandbox)));
-        // The built-in codemode and tool_search tools reach as upstream's: getScriptReach (the words of the script) and "all".
+        Equal("""["pending",1,false]""", LogRecords(sandbox, "pending").Single().ToJsonString(), "the superseded promise cannot remove its replacement");
+        var entries = File.ReadLines(sandbox.SessionFiles().Single()).Select(line => JsonNode.Parse(line)!);
+        Check(entries.Any(entry => entry["message"]?["sections"]?["codemode"]?.GetValue<string>()
+            .Contains("connecting (connecting:", StringComparison.Ordinal) == true), "pending namespace in code mode prompt");
+        // The built-in codemode and tool_search tools reach as upstream's: no advance wait and "all".
         Equal("""["all","function",["alpha","beta"],"all",{"name":"ns__docs","aliases":["docs"],"description":"Docs tools"},false,"function",""" +
-            """[["codemode",["callFoo","bar"]],["tool_search","all"]]]""", LogRecords(sandbox, "all").Single().ToJsonString(), "getAllTools");
+            """[["codemode",[]],["tool_search","all"]]]""", LogRecords(sandbox, "all").Single().ToJsonString(), "getAllTools");
         Check(LogRecords(sandbox, "loadout").Any(), "prepareLoadout ran; log " + string.Join(" | ", LogLines(sandbox)));
         foreach (var record in LogRecords(sandbox, "loadout"))
             Equal("""["loadout",{"name":"ns__docs","aliases":["docs"],"description":"Docs tools"},null]""", record.ToJsonString(), "ToolLoadout.getNamespace");

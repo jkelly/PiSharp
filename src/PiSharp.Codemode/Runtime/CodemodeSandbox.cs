@@ -1,3 +1,4 @@
+// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/codemode/src/execution.ts
 // Pi f9a26365568127461c47a07a37dcb42c140a3ac5 (MIT): packages/codemode/src/runtime/execution.ts (CodemodeSandboxBase.execute and start, Execution),
 // packages/codemode/src/runtime/host.ts, packages/codemode/src/runtime/worker.ts and packages/codemode/src/runtime/protocol.ts. The QuickJS worker is replaced by a Jint engine in a child process (or a thread)
 // (decision 0003); docs/compatibility/codemode-engine.md lists the differences.
@@ -84,6 +85,8 @@ public sealed class CodemodeSandbox : IAsyncDisposable
                 GlobalsJson(globals.Select(global => (global.Name, global.Spread))), executeOptions?.Store,
                 executeOptions?.TimeoutMs ?? options.TimeoutMs, executeOptions?.AbortMessage ?? AbortedMessage)
             {
+                PendingNamespaces = executeOptions?.PendingNamespaces ?? [],
+                ExecutePending = executeOptions?.ExecutePending,
                 Tools = current.GroupBy(tool => tool.Name, StringComparer.Ordinal).ToImmutableDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal),
                 Globals = globals.ToImmutableDictionary(global => global.Name, StringComparer.Ordinal)
             }, options, cancellationToken);
@@ -137,6 +140,7 @@ public sealed class CodemodeSandbox : IAsyncDisposable
                 runOptions.TimeoutMs ?? double.PositiveInfinity, runOptions.AbortMessage ?? AbortedMessage)
             {
                 Deterministic = new(runOptions.StartedAt, runOptions.Seed),
+                PendingNamespaces = runOptions.PendingNamespaces,
                 Control = runOptions
             }, options, cancellationToken);
             running.Add(execution);
@@ -189,7 +193,9 @@ public sealed class CodemodeSandbox : IAsyncDisposable
     internal sealed record ExecutionPlan(string Code, string ToolsJson, string GlobalsJson, IReadOnlyList<KeyValuePair<string, JsonData>>? Store,
         double? TimeoutMs, string AbortMessage)
     {
-        public ImmutableDictionary<string, CodemodeTool> Tools { get; init; } = ImmutableDictionary<string, CodemodeTool>.Empty;
+        public ImmutableArray<string> PendingNamespaces { get; init; } = [];
+    public Func<string, JsonData?, CancellationToken, ValueTask<JsonData?>>? ExecutePending { get; init; }
+    public ImmutableDictionary<string, CodemodeTool> Tools { get; init; } = ImmutableDictionary<string, CodemodeTool>.Empty;
         public ImmutableDictionary<string, CodemodeTool> Globals { get; init; } = ImmutableDictionary<string, CodemodeTool>.Empty;
         public CodemodeDeterministicStart? Deterministic { get; init; }
         public CodemodeRunOptions? Control { get; init; }
@@ -276,7 +282,7 @@ public sealed class CodemodeSandbox : IAsyncDisposable
             try
             {
                 worker.Start(new(plan.Code, plan.ToolsJson, plan.GlobalsJson, StoreJson(), options.MemoryLimitBytes, options.TotalAllocationLimitBytes, options.RecursionLimit)
-                    { Deterministic = plan.Deterministic, InterruptBudget = options.InterruptBudget },
+                    { PendingJson = Js.Serialize(plan.PendingNamespaces), Deterministic = plan.Deterministic, InterruptBudget = options.InterruptBudget },
                     Received, code => Finish(new(CodemodeErrorKind.Sandbox, $"Worker exited with code {code?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "null"} before the script settled")),
                     error => Finish(error is FormatException format ? Bridge(format.Message) : new(CodemodeErrorKind.Sandbox, $"Sandbox host failed: {error.Message}")));
             }
@@ -412,10 +418,14 @@ public sealed class CodemodeSandbox : IAsyncDisposable
                 bool ok; string? payload;
                 try
                 {
-                    var tool = (isTool ? plan.Tools : plan.Globals).GetValueOrDefault(name)
-                        ?? throw new InvalidOperationException($"Unknown {(isTool ? "tool" : "global")} \"{name}\"");
+                    var tool = (isTool ? plan.Tools : plan.Globals).GetValueOrDefault(name);
                     var arguments = argumentsJson is null ? null : JsonData.Parse(argumentsJson);
-                    var value = tool.Execute is null ? null : await tool.Execute(arguments, call.Cancellation.Token).ConfigureAwait(false);
+                    JsonData? value;
+                    if (tool is not null)
+                        value = tool.Execute is null ? null : await tool.Execute(arguments, call.Cancellation.Token).ConfigureAwait(false);
+                    else if (isTool && plan.ExecutePending is { } execute && CodemodeDiscovery.PendingNamespaceOf(name, plan.PendingNamespaces) is not null)
+                        value = await execute(name, arguments, call.Cancellation.Token).ConfigureAwait(false);
+                    else throw new InvalidOperationException($"Unknown {(isTool ? "tool" : "global")} \"{name}\"");
                     ok = true; payload = value?.ToString();
                 }
                 catch (Exception error) { ok = false; payload = error.Message; }

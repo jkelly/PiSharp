@@ -16,6 +16,23 @@ public sealed class McpServersPromptSource
     private readonly object gate = new();
     private readonly SortedDictionary<long, State> generations = [];
     private IReadOnlySet<string>? lastListedDirectTools;
+    private readonly SortedDictionary<long, Func<ImmutableArray<PiSharp.Codemode.CodemodePendingNamespace>>> pending = [];
+
+    internal void TrackPending(long generation, Func<ImmutableArray<PiSharp.Codemode.CodemodePendingNamespace>> read)
+    {
+        lock (gate)
+        {
+            pending[generation] = read;
+            while (pending.Count > RetainedGenerations) pending.Remove(pending.Keys.First());
+        }
+    }
+
+    internal ImmutableArray<PiSharp.Contracts.ToolNamespace> Pending(long? generation)
+    {
+        Func<ImmutableArray<PiSharp.Codemode.CodemodePendingNamespace>>? read;
+        lock (gate) read = pending.GetValueOrDefault(generation ?? generations.Keys.LastOrDefault());
+        return read is null ? [] : [.. read().Select(entry => entry.Namespace)];
+    }
 
     internal PiSharp.Codemode.CodemodeMode CodemodeMode { get; init; } = PiSharp.Codemode.CodemodeMode.On;
     internal int? CodemodeInlineBudget { get; init; }

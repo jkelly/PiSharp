@@ -129,20 +129,14 @@ internal static partial class Program
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Behaviors["docs"] = (["search"], release.Task, false, null);
-        // Pi 1.2.0: the wait follows codemode's reachesTools (the script's words, or "all" for a discovery global) and reachesServer.
-        static bool Needs(string code, string server) => McpCodemode.ReachesServer(PiSharp.Extensions.Mcp.Discovery.McpDiscoveryToolIdentity.ScriptReach(code), server);
-        Check(Needs("await tools.mcp__dev_tools__search({})", "dev-tools") && Needs("searchTools(\"x\")", "docs") &&
-            Needs("const name = \"search\"; await tools[\"mcp__docs__\" + name]({})", "docs") &&
-            // Words may over-match: mcp__docsearch__x contains mcp__docs.
-            Needs("await tools.mcp__docsearch__x({})", "docs"), "reachesServer");
-        Check(!Needs("return 1", "docs") && !Needs("await tools.mcp__other__search({})", "docs"), "a script that names another server");
         const string Script = "const r = await tools.mcp__docs__search({ query: \"install\" });\ntext(r.content[0].text);\nreturn 1;";
-        var provider = new Endpoint(() => Call("toolu_plain", "codemode", new { code = "return 1 + 1" }), () => Text("plain"),
+        var provider = new Endpoint(() => Call("toolu_plain", "codemode", new { code = "const r = await api({ query: 'search' }); text(r); return 1 + 1" }), () => Text("plain"),
             () => Call("toolu_docs", "codemode", new { code = Script }), () => Text("done"));
         await using (var rpc = new Rpc(Args(fixture.Root, "new-memory"), provider, fixture.Host()))
         {
             await rpc.Prompt("p1", "compute");
-            Equal(0, fixture.Reports.Count, "the plain script did not wait for the connecting server");
+            Equal(0, fixture.Reports.Count, "broad discovery did not wait for the connecting server");
+            Check(ToolResults(provider.Snapshot()[1]).Single().Contains("still connecting: mcp__docs", StringComparison.Ordinal), "reports unsearched namespaces");
             var prompt = rpc.Prompt("p2", "search the docs");
             await Until(() => provider.Snapshot().Length == 3, "the prompt is not held");
             await Task.Delay(300);

@@ -369,6 +369,7 @@ internal sealed partial class PiExtensionHost : IPiNodeHostPeer, IAsyncDisposabl
 
     public async ValueTask DisposeAsync()
     {
+        ClearPendingNamespaces();
         if (_node is { } node) await node.DisposeAsync().ConfigureAwait(false);
     }
 }

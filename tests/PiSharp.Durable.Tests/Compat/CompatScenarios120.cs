@@ -282,9 +282,9 @@ internal static class CompatScenarios120
     private static JsonObjectValue Calls(params (string Name, JsonObjectValue Args, string Id)[] list) =>
         FauxAssistantMessage(list.Select(call => FauxToolCall(call.Name, call.Args, call.Id)), stopReason: "toolUse", timestamp: T);
 
-    /// <summary>scenarios-v1.2.0.mjs <c>nestedResult</c>: a nested call result without its task ID and duration.</summary>
+    /// <summary>scenarios-v1.2.0.mjs <c>nestedResult</c>: the original payload excludes task metadata, including the new schema flag. Events and observed results still check it.</summary>
     private static JsonValue NestedResult(NestedToolExecutionResult result) =>
-        JsonValue.Object(result.ToJson().Where(property => property.Key is not ("taskId" or "durationMs")));
+        JsonValue.Object(result.ToJson().Where(property => property.Key is not ("taskId" or "durationMs" or "structured")));
 
     private static string Text(JsonValue args) =>
         ((JsonObjectValue)args).TryGetValue("text", out var text) && text is JsonStringValue { Value: var value } ? value : "";
@@ -721,8 +721,7 @@ internal static class CompatScenarios120
             return tools.Observed();
         })
         {
-            // Upstream's run recorded QuickJS's fingerprint, which PiSharp's Jint engine never matches (decision 0005): resumed here, the code
-            // mode call refuses to replay and ends with the fingerprint error, without running the script's calls again; the model answers.
+            // The v2 script is rejected before comparing the engine fingerprint. It must not execute again.
             ResumeUpstream = async open =>
             {
                 var tools = new CodemodeTools(block: false);
@@ -735,8 +734,7 @@ internal static class CompatScenarios120
                 Program.Equal(1, results.Count, "tool results");
                 Program.Equal(true, results[0]["isError"] is JsonBooleanValue { Value: true }, "isError");
                 var text = S(((JsonObjectValue)((JsonArrayValue)results[0]["content"])[0])["text"]);
-                Program.Check(text.StartsWith("The script cannot resume: the sandbox changed since it started (quickjs-wasi ", StringComparison.Ordinal) &&
-                    text.Contains(" -> jint ", StringComparison.Ordinal), "fingerprint refusal: " + text);
+                Program.Equal("The script cannot resume: it started under code mode version 2, this is 3.", text, "version refusal");
                 Program.Equal("", string.Join(",", tools.EchoKeys()), "echo runs");
             },
         },

@@ -1,3 +1,4 @@
+// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/coding-agent/src/extensions/llama/provider.ts
 // Pi faac585884ae2c013a6b1400f3e9e77f10b34bac (MIT): packages/coding-agent/src/extensions/llama/provider.ts.
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
@@ -102,12 +103,15 @@ internal sealed class LlamaCatalog
     /// probed, and the selectable models published and persisted.</summary>
     internal async Task RefreshAsync(LlamaRefreshContext context)
     {
+        var cachedThinking = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
         var cachedContextWindows = new Dictionary<string, double>(StringComparer.Ordinal);
         if (context.Stored is { } stored)
         {
             var models = stored.Models.OfType<JsonObject>().Where(model => JsonTree.String(model, "provider") == ProviderId).ToList();
             var restored = models.Where(model => JsonTree.String(model, "type") is null or "chat" && JsonTree.String(model, "api") == "openai-completions").ToList();
             var restoredClassifiers = models.Where(IsLlamaClassifierModel).ToList();
+            foreach (var model in restored)
+                if (JsonTree.String(model, "id") is { } chatId) cachedThinking[chatId] = model;
             foreach (var model in restored.Concat(restoredClassifiers))
                 if (JsonTree.String(model, "id") is { } id && JsonTree.Number(model, "contextWindow") is { } window) cachedContextWindows[id] = window;
             if (!await context.Publish(new(Update: () => Set([.. restored.Select(JsonTree.CloneObject)], [.. restoredClassifiers.Select(JsonTree.CloneObject)])))
@@ -125,12 +129,12 @@ internal sealed class LlamaCatalog
         var routerAutoload = await RouterAutoloadEnabledAsync(client, catalog, token).ConfigureAwait(false);
         if (token.IsCancellationRequested) return;
         var selectable = SelectableEntries(catalog, routerAutoload);
-        // Only loaded models expose their chat template without side effects. Unloaded autoload presets would need to be loaded, while
-        // querying sleeping models may wake them; they stay without thinking support until a later refresh finds them loaded.
+        // Sleeping models answer from cached props. Unloaded presets retain their last capabilities without loading.
         var refreshed = await Task.WhenAll(selectable.Where(entry => IsChatModel(entry.Model)).Select(async entry =>
         {
             double? cached = cachedContextWindows.TryGetValue(entry.Model.Id, out var window) ? window : null;
-            if (entry.Model.Status != "loaded") return ToChatModel(entry, serverUrl, null, cached);
+            if (entry.Model.Status is not ("loaded" or "sleeping"))
+                return ToChatModel(entry, serverUrl, null, cached, cachedThinking.GetValueOrDefault(entry.Model.Id));
             var props = await client.PropsAsync(entry.Model.Id, token).ConfigureAwait(false);
             return ToChatModel(entry, serverUrl, props, cached);
         })).ConfigureAwait(false);
@@ -230,22 +234,37 @@ internal sealed class LlamaCatalog
     private static bool IsLlamaClassifierModel(JsonObject model) =>
         JsonTree.String(model, "type") == "classifier" && JsonTree.String(model, "api") is LlamaClassifyApi or SystemOneApi;
 
-    /// <summary>provider.ts <c>toPiModel</c>: an openai-completions chat model; a chat template that reads <c>enable_thinking</c> makes it
-    /// a reasoning model with the qwen-chat-template thinking format.</summary>
+    /// <summary>Use advertised template efforts before falling back to the legacy enable_thinking switch.</summary>
     internal static JsonObject ToChatModel(LlamaModelInfo model, string serverUrl, LlamaServerProps? props = null, double? cachedContextWindow = null) =>
         ToChatModel(new LlamaCatalogEntry(model, new(LlamaModelKindType.Unknown)), serverUrl, props, cachedContextWindow);
 
-    internal static JsonObject ToChatModel(LlamaCatalogEntry entry, string serverUrl, LlamaServerProps? props = null, double? cachedContextWindow = null)
+    internal static JsonObject ToChatModel(LlamaCatalogEntry entry, string serverUrl, LlamaServerProps? props = null, double? cachedContextWindow = null, JsonObject? stored = null)
     {
         var model = entry.Model;
         var contextWindow = Number(ContextWindowOf(model, cachedContextWindow));
-        var reasoning = props?.ChatTemplate?.Contains("enable_thinking", StringComparison.Ordinal) == true;
+        string[] efforts = ["minimal", "low", "medium", "high", "xhigh", "max"];
+        var levels = props?.EffortLevels ?? [];
+        var hasEfforts = efforts.Any(levels.Contains);
+        var reasoning = stored?["reasoning"]?.GetValue<bool>() ??
+            (hasEfforts || props?.ChatTemplate?.Contains("enable_thinking", StringComparison.Ordinal) == true);
         var json = new JsonObject
         {
             ["id"] = model.Id, ["name"] = model.Id, ["api"] = "openai-completions", ["provider"] = ProviderId, ["baseUrl"] = LlamaClient.InferenceUrl(serverUrl),
             ["reasoning"] = reasoning
         };
-        if (reasoning)
+        if (stored is not null)
+        {
+            if (stored["thinkingLevelMap"] is { } map) json["thinkingLevelMap"] = map.DeepClone();
+        }
+        else if (hasEfforts)
+        {
+            var map = new JsonObject();
+            // An explicit null would hide off. Leave it unmapped unless the template renders "none".
+            if (levels.Contains("none")) map["off"] = "none";
+            foreach (var level in efforts) map[level] = levels.Contains(level) ? level : null;
+            json["thinkingLevelMap"] = map;
+        }
+        else if (reasoning)
             json["thinkingLevelMap"] = new JsonObject { ["off"] = "off", ["minimal"] = null, ["low"] = null, ["medium"] = "medium", ["high"] = null, ["xhigh"] = null };
         json["input"] = model.InputModality("image") ? new JsonArray("text", "image") : new JsonArray("text");
         json["cost"] = FreeCost();
@@ -258,7 +277,22 @@ internal sealed class LlamaCatalog
             ["supportsStore"] = false, ["supportsReasoningEffort"] = false, ["supportsUsageInStreaming"] = true,
             ["supportsStrictMode"] = false, ["maxTokensField"] = "max_tokens"
         };
-        if (reasoning) compat["thinkingFormat"] = "qwen-chat-template";
+        if (stored is not null)
+        {
+            if (stored["compat"] is JsonObject previous)
+                foreach (var key in new[] { "supportsReasoningEffort", "thinkingFormat", "chatTemplateKwargs" })
+                    if (previous[key] is { } value) compat[key] = value.DeepClone();
+        }
+        else if (hasEfforts)
+        {
+            compat["thinkingFormat"] = "chat-template";
+            compat["chatTemplateKwargs"] = new JsonObject
+            {
+                ["enable_thinking"] = new JsonObject { ["$var"] = "thinking.enabled" },
+                ["reasoning_effort"] = new JsonObject { ["$var"] = "thinking.effort" }
+            };
+        }
+        else if (reasoning) compat["thinkingFormat"] = "qwen-chat-template";
         json["compat"] = compat;
         return json;
     }

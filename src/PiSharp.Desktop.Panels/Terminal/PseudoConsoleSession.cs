@@ -262,7 +262,13 @@ public sealed class PseudoConsoleSession : IDisposable
 
     private void OnExited()
     {
-        var code = process is { IsInvalid: false } handle && Native.GetExitCodeProcess(handle, out var value) ? unchecked((int)value) : -1;
+        int code;
+        // Unregister does not drain an already queued callback. Release completes the exit task during disposal.
+        lock (gate)
+        {
+            if (Volatile.Read(ref disposed) != 0 || exited.Task.IsCompleted) return;
+            code = process is { IsInvalid: false } handle && Native.GetExitCodeProcess(handle, out var value) ? unchecked((int)value) : -1;
+        }
         if (!exited.TrySetResult(code)) return;
         Exited?.Invoke(this, code);
         // The shell is gone; closing the pseudo console ends the reader (its pipe breaks).
@@ -290,7 +296,7 @@ public sealed class PseudoConsoleSession : IDisposable
             Native.TerminateProcess(handle, 1);
         if (process is not null && !exited.Task.IsCompleted)
             exited.TrySetResult(Native.GetExitCodeProcess(process, out var last) ? unchecked((int)last) : -1);
-        process?.Dispose();
+        lock (gate) process?.Dispose();
         inputWrite?.Dispose();
         outputRead?.Dispose();
     }

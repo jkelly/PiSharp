@@ -134,12 +134,13 @@ internal sealed partial class OfflineSessionProfile
                     var exposures = allTools.ToDictionary(t => t.Declaration.Value.GetProperty("name").GetString()!, t => t.Exposure, StringComparer.Ordinal);
                     var mode = promptSource?.CodemodeMode ?? PiSharp.Codemode.CodemodeMode.On;
                     var budget = promptSource?.CodemodeInlineBudget ?? PiSharp.Codemode.CodemodeToolDefinition.DefaultInlineBudget;
-                    codemodeSection = PiSharp.Codemode.CodemodeToolDefinition.CreateCodemodeSection(nested, active, mode, budget, name => exposures[name]);
+                    var pending = promptSource?.Pending(expected?.Generation) ?? [];
+                    codemodeSection = PiSharp.Codemode.CodemodeToolDefinition.CreateCodemodeSection(nested, active, mode, budget, name => exposures[name], pending: pending);
                     if (codemodeSection is not null)
                     {
                         codemodeListedNamespaces = allTools
                             .Where(tool => tool.Exposure is PiSharp.Contracts.ToolExposure.Codemode or PiSharp.Contracts.ToolExposure.Deferred && tool.Namespace is not null)
-                            .Select(tool => tool.Namespace!.Name)
+                            .Select(tool => tool.Namespace!.Name).Concat(pending.Select(ns => ns.Name))
                             .ToHashSet(StringComparer.Ordinal);
                     }
                 }

@@ -39,6 +39,7 @@ internal sealed partial class PiExtensionHost
         if (RefreshModelOperations is { } refreshModels) await refreshModels(token).ConfigureAwait(false);
         lock (_providers) _providers.Clear();
         lock (_virtualModels) _virtualModels.Clear();
+        ClearPendingNamespaces();
         lock (_mcpServers) _mcpServers.Clear();
         var nodePaths = paths.Where(path => !PiNativeExtension.IsManifest(path)).ToList();
         if (_node is null && nodePaths.Count > 0) await StartNodeAsync(token).ConfigureAwait(false);
