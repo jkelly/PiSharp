@@ -201,9 +201,13 @@ internal sealed partial class LocalLlamaManager : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(next);
         if (next.EvictionPolicy is not (LocalLlamaGlobalSettings.EvictAutoIdle or LocalLlamaGlobalSettings.EvictNever))
             throw new ArgumentException($"EvictionPolicy must be {LocalLlamaGlobalSettings.EvictAutoIdle} or {LocalLlamaGlobalSettings.EvictNever}.");
+        // The host runs only this path, so it is a full path: a relative one would resolve against the host's current folder.
+        var binaryPath = next.ServerBinaryPath?.Trim().Trim('"') ?? "";
+        if (binaryPath.Length > 0 && !Path.IsPathFullyQualified(binaryPath))
+            throw new ArgumentException("serverBinaryPath must be a full path to llama-server, or blank.");
         var sanitized = next with
         {
-            ServerBinaryPath = next.ServerBinaryPath?.Trim() ?? "",
+            ServerBinaryPath = binaryPath,
             VramReserveMiB = Math.Clamp(next.VramReserveMiB, 0, 65536),
             IdleUnloadMinutes = Math.Clamp(next.IdleUnloadMinutes, 0, 1440),
             StartupTimeoutSeconds = Math.Clamp(next.StartupTimeoutSeconds <= 0 ? 120 : next.StartupTimeoutSeconds, 10, 600),

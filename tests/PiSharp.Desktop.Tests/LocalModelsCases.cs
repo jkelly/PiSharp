@@ -230,6 +230,41 @@ internal static partial class Program
             await WaitUntilAsync(() => Task.FromResult(loads > loadsBefore), "local-llama SSE event triggers refresh", TimeSpan.FromSeconds(5));
         }),
 
+        // Security review 2026-12-17 (follow-up): the host never runs a llama-server it only found; the page offers it, and "Use it" saves it.
+        Case("local-models.found-llama-server-is-offered-and-saved-when-chosen", async () =>
+        {
+            await using var host = await FakeHost.StartAsync();
+            const string detected = "C:\\Users\\me\\llama.cpp\\llama-server.exe";
+            var snapshot = JsonNode.Parse(InitialLocalModelsJson)!.AsObject();
+            snapshot["settings"]!["serverBinaryPath"] = "";
+            snapshot["binary"] = new JsonObject
+            {
+                ["found"] = false, ["detected"] = detected,
+                ["error"] = $"Found llama-server at {detected}. Choose it to use it: PiSharp only runs a llama-server you picked.",
+            };
+            host.Respond = req =>
+            {
+                if (req.Method == "GET" && req.Path == "/v1/desk/local-models") return (200, snapshot.ToJsonString());
+                if (req.Method == "GET" && req.Path == "/v1/desk/models") return (200, """{"providers":[]}""");
+                return (200, "{}");
+            };
+
+            var connected = await host.ServicesAsync();
+            var services = new AppServices { Host = connected.Host, Ui = connected.Ui, Shell = new NullShell() };
+            var page = new SettingsViewModel(services, new DeskModelCatalog(), _ => { }).LocalModelsPage;
+            await page.LoadAsync();
+            Check(!page.BinaryFound && page.HasDetectedBinary, "found but not chosen");
+            Equal(detected, page.DetectedBinaryPath, "the found path is offered");
+            Equal("Not chosen", page.BinaryBadge, "the badge");
+            Check(page.BinarySummary.Contains(detected, StringComparison.Ordinal), "the status line names the path: " + page.BinarySummary);
+            Equal(0, host.Calls.Count(call => call.Method == "PUT"), "nothing is saved until it is chosen");
+
+            await page.UseDetectedBinaryCommand.ExecuteAsync(null);
+            var put = host.Calls.Single(call => call.Method == "PUT" && call.Path == "/v1/desk/local-models/settings");
+            Equal(detected, (string?)put.Body!["serverBinaryPath"], "Use it saves the found path");
+            Equal("auto-evict-idle", (string?)put.Body!["evictionPolicy"], "the other settings are kept");
+        }),
+
         Case("local-models.xaml-views-load-with-zero-binding-errors", () => OnSta(() =>
         {
             var services = new AppServices { Host = new HostConnection(new HostConnectionOptions { DataDirectory = Temp("lm-xaml") }), Ui = new InlineDispatcher(), Shell = new NullShell() };

@@ -46,7 +46,16 @@ internal sealed class LlamaServerProcessRunner : ILlamaServerRunner
     {
         var resolved = ResolveBinaryPath(configuredPath);
         if (resolved is null)
-            return new LocalLlamaBinaryInfo(false, null, null, "llama-server executable not found on PATH or standard folders. Browse to pick llama-server.exe.");
+        {
+            // A llama-server found on PATH or in a standard folder is only offered: it runs once the user picks it.
+            var detected = DetectBinaryPath();
+            var error = !string.IsNullOrWhiteSpace(configuredPath)
+                ? $"llama-server was not found at {configuredPath.Trim()}. Pick it again: the path must be a full path to the file."
+                : detected is not null
+                    ? $"Found llama-server at {detected}. Choose it to use it: PiSharp only runs a llama-server you picked."
+                    : "Pick llama-server.exe in Engine settings. PiSharp only runs a llama-server you picked.";
+            return new LocalLlamaBinaryInfo(false, null, null, error, detected);
+        }
 
         try
         {
@@ -81,7 +90,9 @@ internal sealed class LlamaServerProcessRunner : ILlamaServerRunner
         long estimatedVramMiB, Action<string> onProgress, CancellationToken cancellationToken = default)
     {
         var binary = ResolveBinaryPath(settings.ServerBinaryPath)
-            ?? throw new InvalidOperationException("llama-server executable not found. Configure the llama-server.exe path in Settings › Local models.");
+            ?? throw new InvalidOperationException(DetectBinaryPath() is { } detected
+                ? $"Choose llama-server in Settings › Local models first (found {detected}). PiSharp only runs a llama-server you picked."
+                : "Pick llama-server.exe in Settings › Local models first. PiSharp only runs a llama-server you picked.");
         if (!File.Exists(config.ModelPath))
             throw new FileNotFoundException($"GGUF model file not found: {config.ModelPath}", config.ModelPath);
 
@@ -263,17 +274,27 @@ internal sealed class LlamaServerProcessRunner : ILlamaServerRunner
         throw new TimeoutException($"llama-server did not report healthy within {timeoutSeconds}s.");
     }
 
+    /// <summary>The llama-server this host runs: only the full path the user saved in Settings › Local models (the settings route needs
+    /// the app session key). Null when none is saved or the file is gone.</summary>
+    /// <remarks>Security review 2026-12-17 (follow-up): a blank path used to auto-detect llama-server from PATH and the profile's folders
+    /// and run it, for <c>--version</c> on every status read and as the model server. Any program that can write to one of those
+    /// folders (an agent among them) could plant one there. <see cref="DetectBinaryPath"/> now only offers what it finds.</remarks>
     public static string? ResolveBinaryPath(string? configuredPath)
     {
-        if (!string.IsNullOrWhiteSpace(configuredPath))
-        {
-            var trimmed = configuredPath.Trim().Trim('"');
-            return File.Exists(trimmed) ? Path.GetFullPath(trimmed) : null;
-        }
+        if (string.IsNullOrWhiteSpace(configuredPath)) return null;
+        var trimmed = configuredPath.Trim().Trim('"');
+        return Path.IsPathFullyQualified(trimmed) && File.Exists(trimmed) ? Path.GetFullPath(trimmed) : null;
+    }
+
+    /// <summary>A llama-server found on PATH (full folder paths only) or in a standard install folder, offered for the user to pick.
+    /// Never run.</summary>
+    public static string? DetectBinaryPath()
+    {
         var exeName = OperatingSystem.IsWindows() ? "llama-server.exe" : "llama-server";
         var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
         foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
+            if (!Path.IsPathFullyQualified(dir)) continue;
             var candidate = Path.Combine(dir, exeName);
             if (File.Exists(candidate)) return Path.GetFullPath(candidate);
         }

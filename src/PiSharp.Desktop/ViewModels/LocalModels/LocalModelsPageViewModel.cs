@@ -219,6 +219,9 @@ public sealed partial class LocalModelsPageViewModel : ObservableObject
     [ObservableProperty] private string binaryBadge = "Checking";
     [ObservableProperty] private string binarySummary = "Checking llama-server…";
     [ObservableProperty] private string binaryTone = "";
+    /// <summary>A llama-server found on PATH or in a standard folder, offered with "Use it"; the host runs only a picked one.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasDetectedBinary))] private string? detectedBinaryPath;
+    public bool HasDetectedBinary => !string.IsNullOrWhiteSpace(DetectedBinaryPath);
 
     // Global settings inputs
     [ObservableProperty] private string serverBinaryPath = "";
@@ -278,13 +281,14 @@ public sealed partial class LocalModelsPageViewModel : ObservableObject
 
         // Binary status
         BinaryFound = snap.Binary.Found;
-        BinaryBadge = snap.Binary.Found ? "Ready" : "Missing";
+        DetectedBinaryPath = snap.Binary.Found ? null : snap.Binary.Detected;
+        BinaryBadge = snap.Binary.Found ? "Ready" : HasDetectedBinary ? "Not chosen" : "Missing";
         BinaryTone = snap.Binary.Found ? "ok" : "warn";
         BinarySummary = snap.Binary.Found
             ? string.IsNullOrWhiteSpace(snap.Binary.Version)
                 ? $"llama-server found: {snap.Binary.Path}"
                 : $"llama-server ready ({snap.Binary.Version}) · {snap.Binary.Path}"
-            : snap.Binary.Error ?? "llama-server.exe not found on PATH. Pick its path in Engine settings below.";
+            : snap.Binary.Error ?? "Pick llama-server.exe in Engine settings below. PiSharp only runs a llama-server you picked.";
         if (!snap.Binary.Found && !Loaded) ShowGlobalSettings = true;
 
         // GPU cards
@@ -334,6 +338,15 @@ public sealed partial class LocalModelsPageViewModel : ObservableObject
             : null;
         var picked = services.Shell.PickFile("Select llama-server executable", "llama-server (*.exe)|*.exe|All files (*.*)|*.*", initialDir);
         if (!string.IsNullOrWhiteSpace(picked)) ServerBinaryPath = picked;
+    }
+
+    /// <summary>Picks the llama-server the host found (shown in full in the status line) and saves it: from then on the host runs it.</summary>
+    [RelayCommand]
+    private async Task UseDetectedBinaryAsync()
+    {
+        if (DetectedBinaryPath is not { Length: > 0 } detected) return;
+        ServerBinaryPath = detected;
+        await SaveSettingsAsync().ConfigureAwait(true);
     }
 
     [RelayCommand]
