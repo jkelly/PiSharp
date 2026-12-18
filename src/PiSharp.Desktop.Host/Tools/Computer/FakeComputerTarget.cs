@@ -2,7 +2,8 @@
 // only; it never touches the real mouse, keyboard or screen). The file is read at every call, so a test changes the foreground window or the
 // person's last input by rewriting it: { displays: [{x, y, width, height}], windows: [{handle, app, title, x, y, width, height, foreground?,
 // fullScreen?, elevated?, minimized?}], lastInputMsAgo }. Each action is appended to <file>.log as one JSON line ({action, ...}), and a
-// screenshot is a plain grey PNG of the requested size.
+// screenshot is a plain grey PNG of the requested size. For typing (security review 2026-12-17, L8): foregroundAfterType: <handle> brings that
+// window to the front after the first type action, and inputAfterType: true makes the person's last input "now" after it.
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using PiSharp.Desktop.Computer;
@@ -15,6 +16,8 @@ internal sealed class FakeComputerTarget(string file) : IComputerTarget
     public const string Variable = "PISHARP_DESKTOP_COMPUTER_FAKE";
 
     private readonly Lock gate = new();
+    private long? foregroundAfterType;
+    private DateTimeOffset? inputAfterType;
 
     public string Kind => "fake";
 
@@ -33,7 +36,9 @@ internal sealed class FakeComputerTarget(string file) : IComputerTarget
 
     public IReadOnlyList<WindowInfo> Windows() => [.. (Read()["windows"] as JsonArray ?? []).OfType<JsonObject>().Select(item => new WindowInfo(
         (long?)item["handle"] ?? 0, ComputerSettings.App((string?)item["app"]), (int?)item["processId"] ?? 100, (string?)item["title"] ?? "",
-        Rect(item), (bool?)item["minimized"] ?? false, (bool?)item["foreground"] ?? false, (bool?)item["fullScreen"] ?? false, (bool?)item["elevated"] ?? false))];
+        Rect(item), (bool?)item["minimized"] ?? false,
+        foregroundAfterType is { } switched ? (long?)item["handle"] == switched : (bool?)item["foreground"] ?? false,
+        (bool?)item["fullScreen"] ?? false, (bool?)item["elevated"] ?? false))];
 
     public WindowInfo? Foreground() => Windows().FirstOrDefault(window => window.Foreground);
 
@@ -65,12 +70,18 @@ internal sealed class FakeComputerTarget(string file) : IComputerTarget
     public Task ScrollAsync(int x, int y, int dx, int dy, CancellationToken cancellationToken) =>
         Act(new JsonObject { ["action"] = "scroll", ["x"] = x, ["y"] = y, ["dx"] = dx, ["dy"] = dy });
 
-    public Task TypeAsync(string text, CancellationToken cancellationToken) => Act(new JsonObject { ["action"] = "type", ["text"] = text });
+    public async Task TypeAsync(string text, CancellationToken cancellationToken)
+    {
+        await Act(new JsonObject { ["action"] = "type", ["text"] = text }).ConfigureAwait(false);
+        var file = Read();
+        if ((long?)file["foregroundAfterType"] is { } handle) foregroundAfterType = handle;
+        if ((bool?)file["inputAfterType"] == true) inputAfterType = DateTimeOffset.UtcNow;
+    }
 
     public Task KeyAsync(KeyChord chord, CancellationToken cancellationToken) => Act(new JsonObject { ["action"] = "key", ["keys"] = chord.Text });
 
     public DateTimeOffset LastPersonInputAt() =>
-        DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds((double?)Read()["lastInputMsAgo"] ?? 3_600_000);
+        inputAfterType ?? DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds((double?)Read()["lastInputMsAgo"] ?? 3_600_000);
 
     private Task Act(JsonObject entry)
     {

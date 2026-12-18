@@ -116,7 +116,7 @@ internal static partial class Program
         if (!PiCommand.IsTruthyEnvFlag(Environment.GetEnvironmentVariable("PISHARP_TEST_INSTALL_PI_RUNTIME"))) return null;
         if (NodeVersion.Value is null || NpmVersion.Value is null) return null;
         var (modules, fallback) = await PiSharp.Cli.Extensions.Pi.PiNodeRuntime.EnsureAsync(SharedPiRuntimeDirectory,
-            name => name == "PISHARP_PI_RUNTIME_DIR" ? SharedPiRuntimeRoot : null, Console.Error, null, null, CancellationToken.None);
+            name => name == "PISHARP_PI_RUNTIME_DIR" ? SharedPiRuntimeRoot : null, Console.Error, null, CancellationToken.None);
         if (fallback is not null) Console.Error.WriteLine("ExtensionParity: " + fallback);
         return modules;
     });

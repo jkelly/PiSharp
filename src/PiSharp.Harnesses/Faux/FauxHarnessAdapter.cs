@@ -19,6 +19,15 @@ public sealed class FauxHarnessAdapter(string id, string displayName, string pro
             ThinkingLevels: []),
     ];
 
+    /// <summary>The shell tool name the real harness uses in its permission prompts: Claude Code's <c>Bash</c>, ACP's <c>execute</c> kind,
+    /// or Codex's <c>bash</c>, so hosts see the same prompts as with the real CLIs.</summary>
+    public string ShellToolName => Id switch
+    {
+        HarnessIds.Claude => "Bash",
+        HarnessIds.Antigravity => "execute",
+        _ => "bash",
+    };
+
     public Task<HarnessProbeResult> ProbeAsync(HarnessOverrideConfig? config, CancellationToken cancellationToken)
     {
         var enabled = config?.Enabled ?? true;
@@ -137,16 +146,11 @@ public sealed class FauxHarnessAdapter(string id, string displayName, string pro
                         ["planFilePath"] = Path.Join(options.WorkingDirectory, "plan.md"),
                     };
                     channel.Writer.TryWrite(new HarnessToolStartedEvent(callId, "ExitPlanMode", args));
-                    var allowed = true;
-                    string? denyReason = null;
-                    if (options.OnPermissionRequest is { } ask)
-                    {
-                        var response = await ask(
-                            new HarnessPermissionRequest(callId, "ExitPlanMode", args, "Exit plan mode", RequiresUserInteraction: true),
-                            token).ConfigureAwait(false);
-                        allowed = response.Allowed;
-                        denyReason = response.Reason;
-                    }
+                    var response = await HarnessPermissions.AskAsync(options,
+                        new HarnessPermissionRequest(callId, "ExitPlanMode", args, "Exit plan mode", RequiresUserInteraction: true),
+                        token).ConfigureAwait(false);
+                    var allowed = response.Allowed;
+                    var denyReason = response.Reason;
                     if (!allowed)
                     {
                         channel.Writer.TryWrite(new HarnessToolCompletedEvent(callId, "ExitPlanMode", denyReason ?? "Keep planning.", IsError: true));
@@ -160,28 +164,33 @@ public sealed class FauxHarnessAdapter(string id, string displayName, string pro
                         channel.Writer.TryWrite(new HarnessTextDeltaEvent($"[{adapter.DisplayName}] Plan approved; implementing now."));
                     }
                 }
-                else if (content.Contains("[[tool]]", StringComparison.OrdinalIgnoreCase))
+                else if (content.Contains("[[tool]]", StringComparison.OrdinalIgnoreCase) || ToolCommand(content) is not null || EditPath(content) is not null || Marker(content, "[[grant:") is not null)
                 {
+                    // "[[tool]]" runs echo hello-from-faux; "[[tool:<command>]]" asks to run <command> (the output stays hello-from-faux).
+                    // "[[edit:<path>]]" asks to edit <path> as Claude Code's Edit does; "[[edit]]" asks for a file change that names no file, as
+                    // Codex's item/fileChange/requestApproval does; "[[grant:<folder>]]" asks for one that names only the folder to write in.
                     var callId = "call_" + Guid.NewGuid().ToString("N")[..8];
-                    var args = new JsonObject { ["command"] = "echo hello-from-faux" };
-                    channel.Writer.TryWrite(new HarnessToolStartedEvent(callId, "bash", args));
-                    var allowed = true;
-                    string? denyReason = null;
-                    if (options.OnPermissionRequest is { } ask)
-                    {
-                        var response = await ask(new HarnessPermissionRequest(callId, "bash", args, "Run bash command"), token).ConfigureAwait(false);
-                        allowed = response.Allowed;
-                        denyReason = response.Reason;
-                    }
+                    var grantRoot = Marker(content, "[[grant:");
+                    var editPath = grantRoot is not null ? "" : EditPath(content);
+                    var tool = editPath is null ? adapter.ShellToolName : editPath.Length > 0 ? "Edit" : "edit";
+                    var args = editPath is null ? new JsonObject { ["command"] = ToolCommand(content) ?? "echo hello-from-faux" }
+                        : editPath.Length > 0 ? new JsonObject { ["file_path"] = editPath, ["old_string"] = "a", ["new_string"] = "b" }
+                        : grantRoot is not null ? new JsonObject { ["reason"] = "write outside the workspace", ["grantRoot"] = grantRoot }
+                        : new JsonObject { ["reason"] = "write outside the workspace" };
+                    channel.Writer.TryWrite(new HarnessToolStartedEvent(callId, tool, args));
+                    var response = await HarnessPermissions.AskAsync(options, new HarnessPermissionRequest(callId, tool, args, "Run bash command"), token)
+                        .ConfigureAwait(false);
+                    var allowed = response.Allowed;
+                    var denyReason = response.Reason;
                     if (!allowed)
                     {
-                        channel.Writer.TryWrite(new HarnessToolCompletedEvent(callId, "bash", denyReason ?? "Denied by user.", IsError: true));
+                        channel.Writer.TryWrite(new HarnessToolCompletedEvent(callId, tool, denyReason ?? "Denied by user.", IsError: true));
                         channel.Writer.TryWrite(new HarnessTextDeltaEvent($"Tool call denied ({denyReason ?? "denied"})."));
                     }
                     else
                     {
                         channel.Writer.TryWrite(new HarnessToolUpdatedEvent(callId, "running", "hello-from-faux\n"));
-                        channel.Writer.TryWrite(new HarnessToolCompletedEvent(callId, "bash", "hello-from-faux", IsError: false));
+                        channel.Writer.TryWrite(new HarnessToolCompletedEvent(callId, tool, "hello-from-faux", IsError: false));
                         channel.Writer.TryWrite(new HarnessTextDeltaEvent($"[{adapter.DisplayName}] Ran bash tool and received: hello-from-faux."));
                     }
                 }
@@ -203,6 +212,34 @@ public sealed class FauxHarnessAdapter(string id, string displayName, string pro
             {
                 channel.Writer.TryWrite(new HarnessTurnCompletedEvent(turnId, "error", error.Message));
             }
+        }
+
+        /// <summary>The path of a <c>[[edit:&lt;path&gt;]]</c> marker in <paramref name="content"/>, "" for <c>[[edit]]</c>, or null.</summary>
+        private static string? EditPath(string content)
+        {
+            if (content.Contains("[[edit]]", StringComparison.OrdinalIgnoreCase)) return "";
+            return Marker(content, "[[edit:");
+        }
+
+        /// <summary>The text of a <c>&lt;marker&gt;&lt;text&gt;]]</c> marker in <paramref name="content"/>, or null.</summary>
+        private static string? Marker(string content, string marker)
+        {
+            var start = content.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (start < 0) return null;
+            start += marker.Length;
+            var end = content.IndexOf("]]", start, StringComparison.Ordinal);
+            return end > start ? content[start..end] : null;
+        }
+
+        /// <summary>The command of a <c>[[tool:&lt;command&gt;]]</c> marker in <paramref name="content"/>, or null.</summary>
+        private static string? ToolCommand(string content)
+        {
+            const string Marker = "[[tool:";
+            var start = content.IndexOf(Marker, StringComparison.OrdinalIgnoreCase);
+            if (start < 0) return null;
+            start += Marker.Length;
+            var end = content.IndexOf("]]", start, StringComparison.Ordinal);
+            return end > start ? content[start..end] : null;
         }
 
         public ValueTask DisposeAsync()

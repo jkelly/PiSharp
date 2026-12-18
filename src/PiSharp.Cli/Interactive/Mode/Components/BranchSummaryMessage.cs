@@ -58,7 +58,8 @@ internal sealed class BranchSummaryMessageComponent : Box
         {
             var header = "**Branch Summary**\n\n";
             var transform = MarkdownTransform.CreateMarkdownTransform(MarkdownMessageType.Summary, () => false, markdownTransformers, messageId, timestamp);
-            content.AddChild(new Markdown((message["summary"]?.ToString() ?? "undefined"), 0, 0, markdownTheme,
+            // Security review 2026-12-17 (M10): the summary is model text; its control characters do not reach the terminal.
+            content.AddChild(new Markdown(TextUtils.SanitizeUntrustedText(message["summary"]?.ToString() ?? "undefined"), 0, 0, markdownTheme,
                 new DefaultTextStyle(Color: text => theme.Fg("customMessageText", text)),
                 new MarkdownOptions(Transform: (markdown, width) => header + transform(markdown, width))));
         }

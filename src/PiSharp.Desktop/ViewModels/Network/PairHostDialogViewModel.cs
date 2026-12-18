@@ -10,10 +10,11 @@ public sealed partial class PairHostDialogViewModel(AppServices services, string
 {
     public string CertFingerprint { get; } = certFingerprint;
 
+    // Security review 2026-12-17 (M3): a new pairing may only look until the person ticks more.
     [ObservableProperty] private bool scopeObserve = true;
-    [ObservableProperty] private bool scopeControl = true;
-    [ObservableProperty] private bool scopeDelegate = true;
-    [ObservableProperty] private bool scopeGpu = true;
+    [ObservableProperty] private bool scopeControl;
+    [ObservableProperty] private bool scopeDelegate;
+    [ObservableProperty] private bool scopeGpu;
 
     [ObservableProperty] private string codeDisplay = "—";
     [ObservableProperty] private string rawCode = "";

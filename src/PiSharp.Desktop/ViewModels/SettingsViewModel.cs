@@ -121,7 +121,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [
         new("ask", "Ask", "Every tool that changes something asks first."),
         new("allowList", "Allow list", "Rules below run without asking; anything else asks."),
-        new("auto", "Auto", "Nothing asks. The command guard still blocks destructive commands."),
+        new("auto", "Auto", "Nothing asks. The command guard catches common destructive commands, as a guard against accidents rather than a security boundary."),
     ];
 
     [ObservableProperty] private string section = "Accounts";

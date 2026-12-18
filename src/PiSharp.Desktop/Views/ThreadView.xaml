@@ -143,13 +143,20 @@
               </Border>
               <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
             </DockPanel>
+            <!-- Security review 2026-12-17 (H3, M6): why this call asks whatever the access mode; (L2) the detail is shown in full, with
+                 hidden and direction-changing characters as [U+XXXX] marks. -->
+            <TextBlock Text="{Binding Notice}" FontSize="12" Foreground="{DynamicResource Warn}" TextWrapping="Wrap" Margin="0,0,0,8"
+                       Visibility="{Binding Notice, Converter={StaticResource Present}}" />
             <Border Style="{StaticResource CodeBox}" Margin="0,0,0,10">
               <TextBox Text="{Binding Detail, Mode=OneWay}" IsReadOnly="True" FontFamily="{StaticResource FontMono}" FontSize="12.5" TextWrapping="Wrap"
                        Foreground="{DynamicResource Text2}" Template="{StaticResource PlainText}" />
             </Border>
+            <TextBlock Text="This call holds hidden or direction-changing characters, shown as [U+…] marks." FontSize="12" Foreground="{DynamicResource Warn}"
+                       TextWrapping="Wrap" Margin="0,-4,0,8" Visibility="{Binding HasHiddenCharacters, Converter={StaticResource Vis}}" />
             <WrapPanel>
               <Button Style="{StaticResource BtnSmPrimary}" Content="Allow once" Command="{Binding AllowOnceCommand}" Margin="0,0,8,4" />
-              <Button Style="{StaticResource BtnSm}" Content="{Binding AlwaysLabel}" Command="{Binding AllowAlwaysCommand}" Margin="0,0,8,4" />
+              <Button Style="{StaticResource BtnSm}" Content="{Binding AlwaysLabel}" Command="{Binding AllowAlwaysCommand}" Margin="0,0,8,4"
+                      Visibility="{Binding CanAlways, Converter={StaticResource Vis}}" />
               <Button Style="{StaticResource BtnSmDanger}" Content="Deny" Command="{Binding DenyCommand}" Margin="0,0,12,4" />
               <TextBox Style="{StaticResource Input}" MinHeight="26" Height="26" Padding="8,2" Width="260" FontSize="12" Margin="0,0,0,4"
                        c:Ui.Placeholder="Tell the agent instead…" Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}" ToolTip="Sent with Deny" />
@@ -221,7 +228,9 @@
             <TextBox Style="{StaticResource Input}" MinHeight="26" Height="26" Padding="8,2" Width="280" FontSize="12" Margin="0,0,0,4"
                      c:Ui.Placeholder="What should change? (sent with Keep planning)" Text="{Binding Feedback, UpdateSourceTrigger=PropertyChanged}" />
           </WrapPanel>
-          <TextBlock Style="{StaticResource FaintText}" Text="Plan mode is on: the agent can only read until you approve." />
+          <!-- Security review 2026-12-17 (M6): plan mode keeps its shells (it has no other way to search), so every command asks instead. -->
+          <TextBlock Style="{StaticResource FaintText}" TextWrapping="Wrap"
+                     Text="Plan mode is on until you approve: the agent reads and writes only its plan, and every command it runs asks first, even in Auto." />
           <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12" TextWrapping="Wrap"
                      Visibility="{Binding Error, Converter={StaticResource Present}}" />
         </StackPanel>

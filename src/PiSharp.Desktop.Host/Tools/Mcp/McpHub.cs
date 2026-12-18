@@ -58,6 +58,11 @@ internal sealed partial class McpHub : IAsyncDisposable
         this.desk = desk;
         State = new McpStateStore(Path.Join(desk.Folder.Root, "mcp-state.json"));
         Secrets = new McpSecrets(Path.Join(desk.Folder.Root, "mcp-secrets.json"));
+        try { SeedUserTrust(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            desk.Log.LogWarning(error, "The user MCP servers' trust could not be saved.");
+        }
     }
 
     public McpStateStore State { get; }
@@ -112,10 +117,29 @@ internal sealed partial class McpHub : IAsyncDisposable
         lock (gate) files.Remove(path);
     }
 
-    /// <summary>Whether <paramref name="definition"/> may connect: user servers are trusted; project servers when their config's hash is
-    /// the trusted one.</summary>
-    public bool Trusted(McpDefinition definition) =>
-        definition.Scope == McpDefinition.User || State.TrustedHash(definition.Key) == definition.Hash;
+    /// <summary>Whether <paramref name="definition"/> may connect: when its config's hash is the trusted one. Security review 2026-12-17
+    /// (H3): user servers too, since an allowed write could add one to <c>&lt;data&gt;\mcp.json</c>. The desk trusts a user server the
+    /// person adds, imports or edits through it (Add, Replace, Import, the always-asking desk tools); one that appears in the file
+    /// otherwise waits for Trust. The user servers there when this version first starts are trusted once (<see cref="SeedUserTrust"/>).</summary>
+    public bool Trusted(McpDefinition definition) => State.TrustedHash(definition.Key) == definition.Hash;
+
+    /// <summary>Once per data folder: trusts the user servers as they are (until this version every user server was trusted).</summary>
+    public void SeedUserTrust()
+    {
+        if (State.UserTrustSeeded) return;
+        var (servers, error) = Read(UserFile, null);
+        if (error is not null && File.Exists(UserFile)) return; // Unreadable now: seed once it can be read.
+        State.SeedUserTrust(servers.Select(server => (server.Key, server.Hash)));
+    }
+
+    /// <summary>Trusts user server <paramref name="name"/> as it is now (a change the person made through the desk).</summary>
+    private void TrustUserServer(string name, string? projectId)
+    {
+        if (projectId is not null) return;
+        Forget(UserFile);
+        var definition = Find(name, null);
+        State.SetTrust(definition.Key, definition.Hash);
+    }
 
     private bool Usable(McpDefinition definition) => definition.Entry is not null && definition.Enabled && Trusted(definition);
 
@@ -211,6 +235,7 @@ internal sealed partial class McpHub : IAsyncDisposable
             if (servers.ContainsKey(name!)) throw new DeskException("conflict", $"The MCP server \"{name}\" already exists in that scope.");
             servers[name!] = raw.DeepClone();
         });
+        TrustUserServer(name!, project);
         return Changed(path, name!, project);
     }
 
@@ -235,6 +260,7 @@ internal sealed partial class McpHub : IAsyncDisposable
                 : throw new DeskException("invalid", $"oauth.clientSecret is \"{Mask}\" but has no stored value.");
         Validate(name, raw, projectId, existing.Source);
         McpConfigFiles.Edit(existing.Source, servers => servers[name] = raw);
+        TrustUserServer(name, projectId);
         return Changed(existing.Source, name, projectId);
     }
 
@@ -242,8 +268,6 @@ internal sealed partial class McpHub : IAsyncDisposable
     public McpServerView Patch(string name, string? projectId, bool? enabled, bool? trusted, IReadOnlyDictionary<string, string?>? policies)
     {
         var existing = Find(name, projectId);
-        if (trusted is not null && existing.Scope == McpDefinition.User)
-            throw new DeskException("invalid", "User MCP servers are always trusted.");
         foreach (var (tool, policy) in policies ?? new Dictionary<string, string?>())
             if (policy is not (null or "allow" or "ask" or "deny"))
                 throw new DeskException("invalid", $"The policy of \"{tool}\" must be allow, ask, deny or null.");

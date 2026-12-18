@@ -63,6 +63,14 @@ internal sealed record PairedClientRecord
     public long CreatedAt { get; init; }
     public long? LastSeenAt { get; init; }
     public bool Revoked { get; init; }
+    /// <summary>Sessions (and desk threads) this client started, newest last; unpairing it archives them, which stops their work (security
+    /// review 2026-12-17, M3). A peer with only the delegate scope may message only these.</summary>
+    public IReadOnlyList<string> CreatedSessions { get; init; } = [];
+    /// <summary>The certificate fingerprint the client's pairing proof was bound to (compact hex); null for clients paired before M4.</summary>
+    public string? ClientFingerprint { get; init; }
+
+    /// <summary>How many <see cref="CreatedSessions"/> are kept.</summary>
+    public const int MaxCreatedSessions = 500;
 }
 
 /// <summary>Safe API view of an inbound paired client (omits TokenHash).</summary>

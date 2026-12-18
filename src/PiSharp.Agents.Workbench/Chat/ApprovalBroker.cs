@@ -25,6 +25,27 @@ public sealed record ApprovalRequest(string SessionId, long AgentId, long TaskId
 
     /// <summary>The command of a bash or powershell call, else null.</summary>
     public string? Command => ToolAllowList.CommandOf(Tool, Arguments);
+
+    /// <summary>Which of the session's grants may answer this call while it waits (<see cref="ApprovalBroker.GrantAsync"/>). Security
+    /// review 2026-12-17 (H3, M6): a call that asks every time (the host's data folder) takes none; a shell call in plan mode only a
+    /// command rule.</summary>
+    public ApprovalGrantable Grantable { get; init; } = ApprovalGrantable.Any;
+
+    /// <summary>Why this call asks whatever the mode, for the approval card; null for an ordinary call.</summary>
+    public string? Notice { get; init; }
+}
+
+/// <summary>Which grants may answer a waiting call.</summary>
+public enum ApprovalGrantable
+{
+    /// <summary>Any grant that allows the call.</summary>
+    Any,
+
+    /// <summary>Only a grant with a command pattern (not a whole-tool grant).</summary>
+    CommandRules,
+
+    /// <summary>None: only a person's decision on this call.</summary>
+    Never,
 }
 
 /// <summary>A pending approval as the pages list it.</summary>
@@ -210,13 +231,27 @@ public sealed class ApprovalBroker(TimeProvider? time = null)
             var list = grants.TryGetValue(sessionId, out var current) ? current : [];
             foreach (var rule in rules) if (!list.Contains(rule)) list = list.Add(rule);
             grants[sessionId] = list;
-            covered = [.. pending.Values.Where(waiter => waiter.Request.SessionId == sessionId && ToolAllowList.Allows(list, waiter.Request.Tool, waiter.Request.Arguments))
+            covered = [.. pending.Values.Where(waiter => waiter.Request.SessionId == sessionId && Covers(list, waiter.Request))
                 .Select(waiter => new PendingApproval(waiter.Request, waiter.Since))];
         }
         Changed?.Invoke(sessionId);
         foreach (var approval in covered)
             await DecideAsync(sessionId, approval.Request.TaskId, new ApprovalDecision(ApprovalChoice.AllowOnce, "Allowed by this chat's grant."), cancellationToken)
                 .ConfigureAwait(false);
+    }
+
+    /// <summary>Whether <paramref name="rules"/> answer the waiting <paramref name="request"/>, as its <see cref="ApprovalRequest.Grantable"/>
+    /// allows.</summary>
+    public static bool Covers(IEnumerable<ToolAllowRule> rules, ApprovalRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        ArgumentNullException.ThrowIfNull(request);
+        return request.Grantable switch
+        {
+            ApprovalGrantable.Never => false,
+            ApprovalGrantable.CommandRules => ToolAllowList.Allows(rules.Where(rule => rule?.Command is not null), request.Tool, request.Arguments),
+            _ => ToolAllowList.Allows(rules, request.Tool, request.Arguments),
+        };
     }
 
     /// <summary>Removes a grant; false when the chat did not have it.</summary>

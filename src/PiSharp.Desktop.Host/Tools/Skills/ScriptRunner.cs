@@ -42,6 +42,9 @@ internal static class ScriptRunner
         info.Environment["PISHARP_TOOL_ARGS"] = argumentsJson;
         info.Environment["PISHARP_SESSION_CWD"] = sessionCwd;
         info.Environment["PISHARP_TOOL_DIR"] = toolDir;
+        // Security review 2026-12-17 (M7): trust covers every file in the tool's folder, so Python must not write __pycache__ there (that
+        // would untrust the tool after its first run).
+        info.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
 
         Process process;
         try { process = Process.Start(info) ?? throw new InvalidOperationException("The process did not start."); }

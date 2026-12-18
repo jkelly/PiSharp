@@ -191,8 +191,13 @@ public sealed record TaskChain(string AfterTaskId, string On)
 }
 
 /// <summary>A tool call a task's approval policy names: a tool, and for <c>bash</c> the command prefix it allows (the Workbench <c>ToolAllowRule</c>, whose
-/// <c>Command</c> is <see cref="Prefix"/>). JSON <c>{tool, prefix?}</c>; <c>command</c> is read as another name for <c>prefix</c>.</summary>
-public sealed record TaskToolRule(string Tool, string? Prefix = null);
+/// <c>Command</c> is <see cref="Prefix"/>). JSON <c>{tool, prefix?, exact?}</c>; <c>command</c> is read as another name for <c>prefix</c>.</summary>
+public sealed record TaskToolRule(string Tool, string? Prefix = null)
+{
+    /// <summary>Security review 2026-12-17 (L1): <see cref="Prefix"/> is the whole command, with no arguments after it ("Always" on one
+    /// call stores the call's exact command, so it allows that command and nothing longer). JSON <c>exact: true</c>, left out when false.</summary>
+    public bool Exact { get; init; }
+}
 
 /// <summary>How an unattended run's tool calls are approved. The device stores and exposes it; the host process enforces it through its
 /// approval extension (<see cref="DurableDeviceHost.TaskRunForSession"/> finds the run, and its task, of a session).</summary>
@@ -207,7 +212,9 @@ public sealed record TaskApprovalPolicy(string Mode, IReadOnlyList<TaskToolRule>
     {
         ["mode"] = Mode,
         ["allow"] = new JsonArray([.. Allow.Select(rule => (JsonNode)(rule.Prefix is null
-            ? new JsonObject { ["tool"] = rule.Tool } : new JsonObject { ["tool"] = rule.Tool, ["prefix"] = rule.Prefix }))]),
+            ? new JsonObject { ["tool"] = rule.Tool }
+            : rule.Exact ? new JsonObject { ["tool"] = rule.Tool, ["prefix"] = rule.Prefix, ["exact"] = true }
+            : new JsonObject { ["tool"] = rule.Tool, ["prefix"] = rule.Prefix }))]),
     };
 
     internal static TaskApprovalPolicy Read(JsonNode? node)
@@ -225,7 +232,11 @@ public sealed record TaskApprovalPolicy(string Mode, IReadOnlyList<TaskToolRule>
                 // "command" (the Workbench ToolAllowRule's name) is accepted for "prefix".
                 var command = TaskJson.String(item, "prefix", $"approvals.allow[{index}].prefix") ?? TaskJson.String(item, "command", $"approvals.allow[{index}].command");
                 if (tool.Length is 0 or > 100 || command is { Length: > 1000 }) throw new HostInvalidException($"approvals.allow[{index}] is too long or blank.");
-                return new TaskToolRule(tool, string.IsNullOrWhiteSpace(command) ? null : command.Trim());
+                var blank = string.IsNullOrWhiteSpace(command);
+                return new TaskToolRule(tool, blank ? null : command!.Trim())
+                {
+                    Exact = !blank && TaskJson.Bool(item, "exact", $"approvals.allow[{index}].exact") == true,
+                };
             }).Distinct().ToList(),
             _ => throw new HostInvalidException("approvals.allow must be an array of at most 100 rules."),
         };

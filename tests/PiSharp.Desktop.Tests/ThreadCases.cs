@@ -193,7 +193,7 @@ internal static partial class Program
             var approval = thread.Rows.OfType<ApprovalRow>().Single();
             Equal("Allow this command?", approval.Title, "a command's title");
             Equal("dotnet add package Foo", approval.Detail, "the command");
-            Equal("Always allow dotnet add … here", approval.AlwaysLabel, "the always label");
+            Equal("Always allow dotnet add … exactly here", approval.AlwaysLabel, "the always label (an exact command, security review 2026-12-17 L1)");
             var plan = thread.Rows.OfType<PlanReviewRow>().Single();
             Equal("1. Do it", plan.Plan, "the plan");
             Equal("plan.md", plan.PlanFile, "the plan file");
@@ -230,6 +230,26 @@ internal static partial class Program
             await late.AllowOnceCommand.ExecuteAsync(null);
             Check(late.Resolved is null, "not resolved");
             Check(late.Error?.Contains("Already decided", StringComparison.Ordinal) == true, "the host's message on the card: " + late.Error);
+        }),
+
+        // Security review 2026-12-17 (L2, H3): the card marks hidden and direction-changing characters and offers no "Always" on a call that
+        // asks every time.
+        Case("thread.approval-card-marks-hidden-characters-and-every-time", () =>
+        {
+            var tricky = new ApprovalRow(Approval(Session, 31, "bash", new JsonObject { ["command"] = "echo safe\u202E;txt.exe\u200B\rrm -rf x" }), null!);
+            Equal("echo safe[U+202E];txt.exe[U+200B][U+000D]rm -rf x", tricky.Detail, "bidi, zero-width and a lone carriage return are marked");
+            Check(tricky.HasHiddenCharacters, "the card says so");
+            Equal("a\r\nb\tc", VisibleText.Of("a\r\nb\tc"), "line breaks and tabs stay");
+            Equal("x[U+E0041]", VisibleText.Of("x\U000E0041"), "a tag character is marked whole");
+            var plain = new ApprovalRow(Approval(Session, 32, "bash", new JsonObject { ["command"] = "ls -la" }), null!);
+            Check(!plain.HasHiddenCharacters && plain.CanAlways && plain.Notice is null, "a plain call");
+            var guarded = new ApprovalRow(Approval(Session, 33, "write", new JsonObject { ["path"] = "C:\\Users\\x\\AppData\\Local\\PiSharpDesktop\\token" }) with
+            {
+                EveryTime = true, Notice = "This call reaches PiSharp Desktop's data folder",
+            }, null!);
+            Check(!guarded.CanAlways && guarded.IsAlwaysAsk, "no Always for a call that asks every time");
+            Equal("This call reaches PiSharp Desktop's data folder", guarded.Notice, "the host's notice");
+            return Task.CompletedTask;
         }),
 
         Case("thread.question-and-plan-answers-call-interactions", async () =>

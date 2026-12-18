@@ -13,10 +13,11 @@
 //   WebApproval per-session override in Ask mode whose workspace root never exists, so every writer is judged): auto-allow lets the allow
 //   rules through and asks for anything else; ask asks for every writer (the allow list is not used); deny lets the allow rules through and
 //   refuses anything else without waiting for anyone (the approval is denied as soon as it appears). A rule's prefix matches that command and
-//   any arguments after it (the Workbench pattern "<prefix> *", the prefix's stars literal); a rule without a prefix allows the whole tool.
+//   any arguments after it (the Workbench pattern "<prefix> *", the prefix's stars literal); an exact rule (exact: true) matches that command
+//   alone; a rule without a prefix allows the whole tool.
 // - Approvals of an active run have source {kind: "task-run", agentTaskId, runId}. "Always" on one adds the approved call to the task's
-//   allow list (UpdateTaskAsync, so every later run has it; a command becomes a prefix rule of that exact command); on an ask task, whose
-//   list is not used, it grants the call to this run's thread only. Threads of run sessions carry taskRunId and agentTaskId (and the task's
+//   allow list (UpdateTaskAsync, so every later run has it; a command becomes an exact rule of that command, security review 2026-12-17
+//   L1); on an ask task, whose list is not used, it grants the call to this run's thread only. Threads of run sessions carry taskRunId and agentTaskId (and the task's
 //   projectId) after the run ends too; after it ends, the thread is judged as any other thread.
 // - budgetUsd: TaskBudget counts each run's model spend and stops the run at its cap (TaskRunStop: "budget reached"); it is also the run's
 //   costUsd (TaskRunCost).
@@ -144,13 +145,19 @@ internal static partial class DeskTasks
         return new TaskPolicy(mode, [.. task.Approvals.Allow.Select(ToAllowRule)], run.Cwd ?? task.Cwd);
     }
 
-    /// <summary>A task's allow rule as a Workbench rule: the prefix's command with any arguments after it.</summary>
+    /// <summary>A task's allow rule as a Workbench rule: the prefix's command with any arguments after it, or (an exact rule) that command
+    /// alone.</summary>
     private static ToolAllowRule ToAllowRule(TaskToolRule rule) =>
-        new(rule.Tool, rule.Prefix is { Length: > 0 } prefix ? ToolAllowList.ExactPattern(prefix.Trim()) + " *" : null);
+        new(rule.Tool, rule.Prefix is { Length: > 0 } prefix
+            ? ToolAllowList.ExactPattern(prefix.Trim()) + (rule.Exact ? "" : " *")
+            : null);
 
-    /// <summary>A rule "Always" made (an exact command, its stars written <c>\*</c>, or a whole tool) as a task rule.</summary>
-    private static TaskToolRule ToTaskRule(ToolAllowRule rule) =>
-        new(rule.Tool, rule.Command is { Length: > 0 } command ? command.Replace(@"\*", "*", StringComparison.Ordinal) : null);
+    /// <summary>A rule "Always" made (an exact command, its stars written <c>\*</c>, or a whole tool) as a task rule. Security review
+    /// 2026-12-17 (L1): it stays exact. It was stored as a prefix, so "Always" on <c>rm -rf build</c> let later runs run
+    /// <c>rm -rf build /</c> without asking.</summary>
+    private static TaskToolRule ToTaskRule(ToolAllowRule rule) => rule.Command is { Length: > 0 } command
+        ? new TaskToolRule(rule.Tool, command.Replace(@"\*", "*", StringComparison.Ordinal)) { Exact = true }
+        : new TaskToolRule(rule.Tool);
 
     private static async Task<bool> AddRulesAsync(AgentTaskDefinition task, IReadOnlyList<ToolAllowRule> rules)
     {

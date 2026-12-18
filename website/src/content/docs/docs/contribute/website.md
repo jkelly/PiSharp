@@ -125,7 +125,7 @@ npm run dev
 
 [`website.yml`](https://github.com/jkelly/PiSharp/blob/main/.github/workflows/website.yml) builds and verifies the site on pull requests and pushes to `main` that touch `website/**`, `compatibility/**`, `samples/agents/catalog.json` or the workflow itself, and deploys to GitHub Pages on `main` pushes and manual runs. It installs the packages with Node.js 22, runs `npm run build` and `npm run check`, and deploys `website/dist`.
 
-The workflow runs `npm install`, not `npm ci`, because `package-lock.json` is generated on Windows and leaves out Linux-only optional dependencies that `npm ci` would reject.
+The workflow installs with `npm ci --ignore-scripts`, exactly as `package-lock.json` pins, and only its deploy job may write to Pages. The lock file must list every platform's optional native packages, such as `@rolldown/binding-linux-x64-gnu`. One written by a fresh `npm install` on Windows does; if a Linux build reports a missing native binding, delete `node_modules` and `package-lock.json` and run `npm install` again. The weekly [security audit](https://github.com/jkelly/PiSharp/blob/main/.github/workflows/security-audit.yml) runs `npm audit` on the lock file, and Dependabot proposes updates.
 
 :::note[PR checks & live deploys]
 Pull requests run the full Astro build and `npm run check` (internal links, `#anchor` targets, `\{{PISHARP_VERSION}}` token substitution, `/llms.txt` + `/llms-full.txt`, and all 62 `catalog.json` samples) without deploying. Merging to `main` publishes `website/dist` to GitHub Pages immediately.

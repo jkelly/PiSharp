@@ -19,10 +19,10 @@ namespace PiSharp.Desktop.ViewModels.Tasks;
 /// <summary>A preview fire time: "Sun Nov 29" and "03:00".</summary>
 public sealed record PreviewTime(string Day, string Clock);
 
-/// <summary>An approval allow rule: a tool and, for a shell, a command prefix.</summary>
-public sealed record TaskRuleRow(string Tool, string? Prefix)
+/// <summary>An approval allow rule: a tool and, for a shell, a command prefix (or, <see cref="Exact"/>, the whole command).</summary>
+public sealed record TaskRuleRow(string Tool, string? Prefix, bool Exact = false)
 {
-    public string Label => Prefix is { Length: > 0 } prefix ? (Tool is "bash" ? prefix : $"{Tool}: {prefix}") : Tool;
+    public string Label => Prefix is { Length: > 0 } prefix ? (Tool is "bash" ? prefix : $"{Tool}: {prefix}") + (Exact ? " (exactly)" : "") : Tool;
 }
 
 /// <summary>A <c>{{…}}</c> variable a prompt can use.</summary>
@@ -405,7 +405,8 @@ public sealed partial class TaskEditorViewModel : ObservableObject
             ChainOn = ChainOnChoices.FirstOrDefault(choice => choice.Value == chain.On) ?? ChainOnChoices[0];
         }
         ApprovalMode = task.Approvals?.Mode ?? "ask";
-        foreach (var rule in task.Approvals?.Allow ?? []) Rules.Add(new TaskRuleRow(rule.Tool, rule.Prefix));
+        // Security review 2026-12-17 (L1): an exact rule ("Always") stays exact when the task is saved again.
+        foreach (var rule in task.Approvals?.Allow ?? []) Rules.Add(new TaskRuleRow(rule.Tool, rule.Prefix, rule.Exact && rule.Prefix is { Length: > 0 }));
         Overlap = task.Overlap ?? "skip";
         Missed = task.Missed ?? "run-once";
         TimeoutMinutes = task.TimeoutMinutes?.ToString(CultureInfo.InvariantCulture) ?? "";
@@ -441,7 +442,8 @@ public sealed partial class TaskEditorViewModel : ObservableObject
         {
             ["mode"] = ApprovalMode,
             ["allow"] = new JsonArray([.. Rules.Select(rule => (JsonNode)(rule.Prefix is { Length: > 0 } prefix
-                ? new JsonObject { ["tool"] = rule.Tool, ["prefix"] = prefix } : new JsonObject { ["tool"] = rule.Tool }))]),
+                ? rule.Exact ? new JsonObject { ["tool"] = rule.Tool, ["prefix"] = prefix, ["exact"] = true } : new JsonObject { ["tool"] = rule.Tool, ["prefix"] = prefix }
+                : new JsonObject { ["tool"] = rule.Tool }))]),
         },
         ["overlap"] = Overlap,
         ["missed"] = Missed,

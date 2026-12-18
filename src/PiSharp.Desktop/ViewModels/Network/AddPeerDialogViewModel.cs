@@ -21,6 +21,8 @@ public sealed partial class AddPeerDialogViewModel : OverlayViewModel
             Title = $"Pair with {discovered.Name}";
             var addr = discovered.Addresses.Count > 0 ? discovered.Addresses[0] : discovered.HostName;
             urlOrPairString = $"https://{addr}:{discovered.HttpsPort}";
+            // Security review 2026-12-17 (M4): the beacon's fingerprint is only a hint. Pairing proves the code over this fingerprint, so a
+            // spoofed beacon fails the pairing instead of pinning someone else's certificate.
             certFingerprint = discovered.CertFingerprint;
             displayName = discovered.Name;
         }

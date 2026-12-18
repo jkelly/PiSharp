@@ -51,7 +51,8 @@ public static class McpChannels
     /// <summary>
     /// A stdio server's channel: the inherited environment plus the entry's <c>env</c> (each value through <paramref name="resolve"/>), its
     /// <c>command</c> and <c>args</c> with <c>~</c> expanded, run in its <c>cwd</c> (relative to <paramref name="cwd"/>) and resolved as
-    /// cross-spawn does on Windows. Each acquisition starts a new process; <paramref name="leased"/> sees each lease (its stderr capture).
+    /// cross-spawn does on Windows, except that a bare command is looked up on PATH only (<see cref="WindowsCommand.Which"/>). Each
+    /// acquisition resolves the command and starts a new process; <paramref name="leased"/> sees each lease (its stderr capture).
     /// </summary>
     public static McpAdmittedChannelFactory Stdio(McpServerEntry entry, string cwd, string home, Dictionary<string, string> inherited,
         McpConfigValueResolver resolve, McpNotificationHandler? notification = null, Action<McpNativeDuplexLease>? leased = null)
@@ -68,11 +69,13 @@ public static class McpChannels
         var arguments = raw.TryGetProperty("args", out var args) && args.ValueKind == JsonValueKind.Array
             ? args.EnumerateArray().Select(arg => ExpandHome(arg.GetString() ?? "", home)).ToImmutableArray() : [];
         var directory = Path.GetFullPath(ExpandHome(raw.TryGetProperty("cwd", out var configured) ? configured.GetString() ?? "." : ".", home), cwd);
-        var admission = WindowsCommand.Resolve(command, arguments, directory, environment);
         return (actual, token) =>
         {
             token.ThrowIfCancellationRequested();
             if (!McpConfigurationReader.SameConnection(actual, entry)) throw new InvalidOperationException("MCP admission belongs to the exact configured server entry.");
+            // Resolved on PATH only, never in the session folder (security review 2026-12-17, H2); a missing command fails this
+            // connection attempt with "spawn <command> ENOENT".
+            var admission = WindowsCommand.Resolve(command, arguments, directory, environment);
             var lease = new McpNativeDuplexLease(admission);
             leased?.Invoke(lease);
             return ValueTask.FromResult<IMcpAdmittedRequestChannel>(new McpJsonRpcRequestChannel(new McpStdioTransport(lease), notification: notification));

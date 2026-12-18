@@ -192,5 +192,22 @@ internal static partial class Program
             Equal("Claude (allow): inspect diff", text, "claude reply");
             Equal(0.012, cost, "claude cost");
         });
+
+        // Security review 2026-12-17 (L1): a session without a permission callback denies, it no longer allows.
+        yield return Case("claude.missing-permission-callback-denies", async () =>
+        {
+            var (exe, prefix) = SelfMock("claude");
+            await using var session = ClaudeCliSession.Start(exe, prefix, new HarnessSessionOptions { WorkingDirectory = Path.GetTempPath() });
+            await session.SendPromptAsync("inspect diff", CancellationToken.None).ConfigureAwait(false);
+            var text = "";
+            var done = false;
+            while (!done && await session.Events.WaitToReadAsync(CancellationToken.None).ConfigureAwait(false))
+                while (session.Events.TryRead(out var ev))
+                {
+                    if (ev is HarnessTextDeltaEvent d) text += d.Delta;
+                    if (ev is HarnessTurnCompletedEvent) done = true;
+                }
+            Equal("Claude (deny): inspect diff", text, "no callback means deny");
+        });
     }
 }

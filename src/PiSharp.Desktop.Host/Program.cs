@@ -80,6 +80,9 @@ internal static class HostProgram
         folder.EnsureDirectories();
         var fileLog = new FileLogProvider(folder.Logs);
         var token = folder.EnsureToken();
+        // Security review 2026-12-17 (M2): the app that starts the host hands it the app session key on standard input, never in a file.
+        var appSession = new AppSession();
+        if (arguments.AppKeyFromStdin && AppSession.ReadLaunchKey(Console.In, TimeSpan.FromSeconds(10)) is { } launchKey) appSession.Set(launchKey);
 
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory, Args = [] });
         var bootNetEnabled = false;
@@ -112,6 +115,7 @@ internal static class HostProgram
         builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
         builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Information);
         AddServices(builder.Services, arguments, folder, options);
+        builder.Services.AddSingleton(appSession);
 
         await using var app = builder.Build();
         var log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("PiSharp.Desktop.Host");
@@ -129,6 +133,9 @@ internal static class HostProgram
         try
         {
             var lifetime = app.Services.GetRequiredService<IHostApplicationLifetime>();
+            // Security review 2026-12-17 (M2, M3): before every endpoint, the root token is refused on the network listener and the routes
+            // that widen what an agent may do need the app session key (HostSecurity.cs).
+            app.UseHostGate(token, appSession, desk);
             app.MapDurableDeviceApi(desk.Host, new DurableDeviceServerOptions
             {
                 Token = token,

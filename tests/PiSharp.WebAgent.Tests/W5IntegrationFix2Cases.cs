@@ -98,6 +98,9 @@ internal static partial class Program
                 await WaitUntilAsync(async () =>
                 {
                     if (run.IsCompleted) throw new InvalidOperationException("The app exited before it answered: " + (await run).Output);
+                    // Security review 2026-12-17 (M1): the app's token, from access.json in the (fresh) data folder once it listens.
+                    if (PiSharp.Web.Common.LocalAccess.ReadToken(Path.Join(data, "access.json")) is not { } token) return false;
+                    http.DefaultRequestHeaders.Authorization ??= new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
                     try { return (await http.GetAsync(origin + "/api/health")).IsSuccessStatusCode; }
                     catch (HttpRequestException) { return false; }
                 }, "the app answers /api/health", TimeSpan.FromSeconds(60));

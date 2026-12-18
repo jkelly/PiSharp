@@ -1,8 +1,10 @@
 // Called only by the gated tag-push release job, after validated packages reach NuGet.
 // This helper never creates a Git tag; a prepared draft is published only after asset upload succeeds.
 import { spawn } from 'node:child_process';
-import { lstat, readdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { lstat, readdir, readFile } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export function runGh(args, { cwd } = {}) {
@@ -59,6 +61,53 @@ export async function desktopAssets(directory, version, required = false) {
   return found;
 }
 
+const sha256File = path => new Promise((resolveDigest, reject) => {
+  const hash = createHash('sha256');
+  createReadStream(path).on('error', reject).on('data', chunk => hash.update(chunk)).on('end', () => resolveDigest(hash.digest('hex')));
+});
+
+// Security review 2026-12-17 (M13): the release metadata written by the release's provenance job, the CycloneDX SBOM
+// PiSharp-<version>.cdx.json and SHA256SUMS, nothing else. SHA256SUMS must list every other asset of the release, the SBOM
+// included, by file name with its exact SHA-256, and nothing more, so the published checksums and the attested digests
+// always describe the published bytes. The directory is optional unless required; when it exists, both files must be in it.
+export async function metadataAssets(directory, version, otherAssets, required = false) {
+  let stat;
+  try { stat = await lstat(directory); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  if (!stat) {
+    if (required) throw new Error('The release SBOM and SHA256SUMS are required but no metadata directory was supplied');
+    return [];
+  }
+  if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Release metadata must be in a regular directory');
+  const sbomName = `PiSharp-${version}.cdx.json`;
+  const names = (await readdir(directory)).sort();
+  for (const name of names) {
+    if (name !== sbomName && name !== 'SHA256SUMS') throw new Error(`Unexpected file in the release metadata directory: ${name}`);
+    if (!(await regularFile(join(directory, name)))?.size) throw new Error('Release metadata must be nonempty regular files');
+  }
+  if (!names.includes(sbomName)) throw new Error(`${sbomName} is required but was not supplied`);
+  if (!names.includes('SHA256SUMS')) throw new Error('SHA256SUMS is required but was not supplied');
+  const sbom = join(directory, sbomName), sums = join(directory, 'SHA256SUMS');
+  const listed = new Map();
+  for (const line of (await readFile(sums, 'utf8')).split('\n')) {
+    if (line === '') continue;
+    const match = /^([0-9a-f]{64}) [ *]([A-Za-z0-9_.+-]+)$/.exec(line);
+    if (!match) throw new Error('SHA256SUMS has a malformed line');
+    if (listed.has(match[2])) throw new Error(`SHA256SUMS lists ${match[2]} twice`);
+    listed.set(match[2], match[1]);
+  }
+  const assets = [...otherAssets, sbom];
+  const byName = new Map(assets.map(path => [basename(path), path]));
+  if (byName.size !== assets.length) throw new Error('Two release assets share a file name');
+  for (const name of listed.keys())
+    if (!byName.has(name)) throw new Error(`SHA256SUMS lists ${name}, which is not a release asset`);
+  for (const [name, path] of byName) {
+    if (!listed.has(name)) throw new Error(`SHA256SUMS does not list ${name}`);
+    if (listed.get(name) !== await sha256File(path)) throw new Error(`SHA256SUMS does not match ${name}`);
+  }
+  return [sbom, sums];
+}
+
 export async function publishGitHubRelease(options, { gh = runGh } = {}) {
   const { repo, version, tag, expectedSourceSha, eventName, refType } = options;
   if (eventName !== 'push' || refType !== 'tag') throw new Error('Release publication requires a tag push');
@@ -81,6 +130,8 @@ export async function publishGitHubRelease(options, { gh = runGh } = {}) {
   }
   if (!assets.length) throw new Error('No validated release packages were supplied');
   assets.push(...await desktopAssets(resolve(cwd, options.desktopDirectory ?? 'artifacts/desktop'), version, options.requireDesktop));
+  assets.push(...await metadataAssets(resolve(cwd, options.metadataDirectory ?? 'artifacts/release-metadata'), version, [...assets],
+    options.requireMetadata));
   const notes = resolve(cwd, options.notesDirectory ?? 'docs/release-notes', `${version}.md`);
   const hasNotes = Boolean(await regularFile(notes));
   const prerelease = version.includes('-');
@@ -184,6 +235,6 @@ export async function publishGitHubRelease(options, { gh = runGh } = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const result = await publishGitHubRelease({ repo: process.env.GITHUB_REPOSITORY, version: process.env.VERSION,
     tag: process.env.GITHUB_REF_NAME, expectedSourceSha: process.env.GITHUB_SHA,
-    eventName: process.env.GITHUB_EVENT_NAME, refType: process.env.GITHUB_REF_TYPE, requireDesktop: true });
+    eventName: process.env.GITHUB_EVENT_NAME, refType: process.env.GITHUB_REF_TYPE, requireDesktop: true, requireMetadata: true });
   console.log(JSON.stringify(result));
 }

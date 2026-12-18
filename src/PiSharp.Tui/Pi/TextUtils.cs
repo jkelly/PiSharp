@@ -220,6 +220,60 @@ public static partial class TextUtils
         return true;
     }
 
+    /// <summary>Whether <paramref name="c"/> is a control character a terminal may act on: C0 other than tab and newline (ESC, BEL,
+    /// carriage return, backspace, ...), DEL, or C1 (CSI U+009B, OSC U+009D, DCS U+0090, APC U+009F, ...).</summary>
+    public static bool IsTerminalControl(char c) => c < '\u0020' && c is not ('\n' or '\t') || c is >= '\u007f' and <= '\u009f';
+
+    /// <summary>Whether <paramref name="str"/> holds any C0, DEL or C1 control character, newline and tab included.</summary>
+    public static bool HasControlCharacters(string str)
+    {
+        foreach (var c in str) if (c < '\u0020' || c is >= '\u007f' and <= '\u009f') return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Security review 2026-12-17 (M10): model- and tool-derived text with every terminal control character removed (see
+    /// <see cref="IsTerminalControl"/>); newlines and tabs are kept. Text written to the terminal otherwise carries OSC 52 clipboard
+    /// writes, cursor moves that overwrite what is on screen, OSC 8 links and image protocol commands. Apply it to the untrusted text
+    /// before any styling is added, never to a styled line. Text without control characters is returned as is.
+    /// </summary>
+    public static string SanitizeUntrustedText(string str)
+    {
+        ArgumentNullException.ThrowIfNull(str);
+        var first = -1;
+        for (var i = 0; i < str.Length; i++) if (IsTerminalControl(str[i])) { first = i; break; }
+        if (first < 0) return str;
+        var result = new StringBuilder(str.Length).Append(str, 0, first);
+        for (var i = first; i < str.Length; i++) if (!IsTerminalControl(str[i])) result.Append(str[i]);
+        return result.ToString();
+    }
+
+    private static bool IsHiddenFormat(char c) => c is '\u061c' or '\u200b' or '\u200e' or '\u200f' or (>= '\u202a' and <= '\u202e') or
+        (>= '\u2066' and <= '\u2069') or '\ufeff';
+
+    /// <summary>
+    /// Security review 2026-12-17 (M10): text shown for review (tool-call arguments such as a bash command, permission prompts) with
+    /// every terminal control character and every invisible direction or zero-width mark written as a visible <c>\uXXXX</c> escape,
+    /// so the text cannot move the cursor, overwrite itself or reorder what is shown. A CRLF pair becomes a newline; newlines and
+    /// tabs are kept. Text without such characters is returned as is.
+    /// </summary>
+    public static string EscapeControlCharacters(string str)
+    {
+        ArgumentNullException.ThrowIfNull(str);
+        var first = -1;
+        for (var i = 0; i < str.Length; i++) if (IsTerminalControl(str[i]) || IsHiddenFormat(str[i])) { first = i; break; }
+        if (first < 0) return str;
+        var result = new StringBuilder(str.Length + 16).Append(str, 0, first);
+        for (var i = first; i < str.Length; i++)
+        {
+            var c = str[i];
+            if (c == '\r' && i + 1 < str.Length && str[i + 1] == '\n') continue;
+            if (IsTerminalControl(c) || IsHiddenFormat(c)) result.Append("\\u").Append(((int)c).ToString("x4", System.Globalization.CultureInfo.InvariantCulture));
+            else result.Append(c);
+        }
+        return result.ToString();
+    }
+
     [GeneratedRegex(@"[\u0000-\u001f\u007f-\u009f]+", RegexOptions.CultureInvariant)] private static partial Regex ControlCharacters();
     /// <summary>Replaces each run of C0 and C1 control characters (ESC, BEL, newlines, ...) with one space (<c>replaceControlCharacters</c>).</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("PISHARP_TUI001")]

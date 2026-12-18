@@ -159,6 +159,7 @@ internal static partial class Program
                 OpenAIAuthBaseUrl = FakeOAuth.AuthBase, CodexCallbackPort = FreePort(),
             });
             builder.Services.AddWebAgentCore(options);
+            builder.Services.Configure<PiSharp.Web.Common.LocalAccessOptions>(access => access.Print = _ => { });
             builder.Services.AddCredentialsArea(options);
             var web = builder.Build();
             web.UseWebAgentCore();
@@ -166,7 +167,9 @@ internal static partial class Program
             await web.StartAsync();
             try
             {
+                // Security review 2026-12-17 (M1): signed in with the app's token.
                 using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+                client.DefaultRequestHeaders.Authorization = new("Bearer", web.Services.GetRequiredService<PiSharp.Web.Common.LocalAccess>().Token);
                 var answers = new StringBuilder();
                 async Task<JsonNode> Send(HttpMethod method, string path, JsonNode? body = null, int status = 200)
                 {

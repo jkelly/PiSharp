@@ -82,7 +82,13 @@ public sealed partial class DeviceRegistry : IDisposable
         catch (System.Security.Cryptography.CryptographicException) { return null; }
     }
 
-    /// <summary>Adds a device, or replaces one from the same source.</summary>
+    // Security review 2026-12-17 (M1): a stored token belongs to the address it was checked against. Editing a device's address (PATCH
+    // /api/devices/{id}) or importing a file that moves it used to keep the old token, so whoever could change the address had the hub send
+    // the token to them. A new address now forgets the stored token along with the identity, unless a new token comes with it (the API
+    // checks that one against the new address first); the device then shows as needing its token again.
+
+    /// <summary>Adds a device, or replaces one from the same source. A new address drops the stored token unless <paramref name="token"/>
+    /// replaces it.</summary>
     /// <exception cref="ArgumentException">An invalid id or address, or an id another source uses.</exception>
     public void Upsert(string id, string name, string kind, string url, string source, string? token)
     {
@@ -95,7 +101,7 @@ public sealed partial class DeviceRegistry : IDisposable
             Execute("""
                 INSERT INTO devices (id, name, kind, url, source, token, created_at) VALUES ($id, $name, $kind, $url, $source, $token, $now)
                 ON CONFLICT(id) DO UPDATE SET name = excluded.name, kind = excluded.kind, url = excluded.url,
-                  token = COALESCE(excluded.token, devices.token),
+                  token = CASE WHEN devices.url = excluded.url THEN COALESCE(excluded.token, devices.token) ELSE excluded.token END,
                   device_uid = CASE WHEN devices.url = excluded.url THEN devices.device_uid ELSE NULL END;
                 """,
                 ("$id", id), ("$name", string.IsNullOrWhiteSpace(name) ? id : name.Trim()), ("$kind", kind), ("$url", address), ("$source", source),
@@ -104,15 +110,16 @@ public sealed partial class DeviceRegistry : IDisposable
         Changed?.Invoke(id);
     }
 
-    /// <summary>Edits a UI device's address or token; null keeps a value. A new address forgets the device's identity.</summary>
+    /// <summary>Edits a UI device's address or token; null keeps a value. A new address forgets the device's identity and its stored token,
+    /// unless <paramref name="token"/> replaces it.</summary>
     public void Update(string id, string? url, string? token)
     {
         var device = Get(id) ?? throw new KeyNotFoundException($"No device {id}.");
         if (device.Source != "ui" && url is not null) throw new InvalidOperationException($"{id} comes from {SourceText(device.Source)}; edit it there.");
         lock (gate)
         {
-            if (url is not null)
-                Execute("UPDATE devices SET url = $url, device_uid = NULL WHERE id = $id;", ("$id", id), ("$url", NormalizeUrl(url)));
+            if (url is not null && NormalizeUrl(url) is var address && address != device.Url)
+                Execute("UPDATE devices SET url = $url, device_uid = NULL, token = NULL WHERE id = $id;", ("$id", id), ("$url", address));
             if (token is not null) Execute("UPDATE devices SET token = $token WHERE id = $id;", ("$id", id), ("$token", protector.Protect(token)));
         }
         Changed?.Invoke(id);

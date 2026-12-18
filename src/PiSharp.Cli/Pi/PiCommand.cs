@@ -63,6 +63,8 @@ internal sealed record PiHost
     /// <summary>The HTTP handler and base URL of rg/fd release downloads (tools-manager.ts; a fake release server in tests).</summary>
     internal Func<HttpMessageHandler>? ToolsHttp { get; init; }
     internal string ToolsReleaseBase { get; init; } = "https://github.com";
+    /// <summary>The pinned releases and archive hashes of those downloads (PiToolsManager.PinnedReleases; the fake server's in tests).</summary>
+    internal IReadOnlyDictionary<(string Tool, string Target), PiToolsManager.ToolPin>? ToolsPins { get; init; }
     /// <summary>PI_TIMING startup timings (IMPL-G's StartupTimings); disabled by default.</summary>
     internal PiSharp.CodingAgent.Diagnostics.StartupTimings Timings { get; init; } = new(false);
     /// <summary>Source promptConfirm on stdin/stdout.</summary>
@@ -586,7 +588,7 @@ internal static class PiCommand
         var toolPolicy = policyName == "explicit" ? PiToolPolicy.Explicit : new PiToolPolicy(PiToolPolicyMode.Pi)
         {
             // tools-manager.ts: rg and fd from <agentDir>/bin or PATH, downloaded into <agentDir>/bin on first use.
-            Search = new PiToolsManager(Path.Join(agentDir, "bin"), host.GetEnvironment, host.ToolsHttp, host.ToolsReleaseBase),
+            Search = new PiToolsManager(Path.Join(agentDir, "bin"), host.GetEnvironment, host.ToolsHttp, host.ToolsReleaseBase, host.ToolsPins),
             ProtectedDirectories = [.. new[] { plan.SessionDirectory, Path.GetDirectoryName(plan.SessionPath) }.OfType<string>().Select(Path.GetFullPath).Distinct(PiPaths.Comparer)],
             ProtectedTrees = [Path.GetFullPath(Path.Join(agentDir, "sessions"))],
             Home = Path.GetFullPath(home)

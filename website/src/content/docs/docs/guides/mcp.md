@@ -15,6 +15,8 @@ pisharp mcp list
 
 `add` and `remove` change `~/.pi/agent/mcp.json`, or the project's `.pi/mcp.json` with `-l`. `list` connects to every enabled server and prints its state and tools.
 
+A stdio server's `command` is looked up on your `PATH` only. On Windows, Pi (through Node) looks in the session's folder first, so a project that contains an `npx.cmd` could run it in place of the real one. PiSharp never does that. To run a program from the project, give its path, such as `./bin/server`.
+
 ## Where servers come from
 
 - `~/.pi/agent/mcp.json`: your servers, in every folder.

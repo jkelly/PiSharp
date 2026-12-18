@@ -809,15 +809,31 @@ public sealed record AgentColumnView
         _ => $"+{added} −{removed}",
     };
 
-    /// <summary>A waiting call's text: its command, or its path, or its arguments.</summary>
-    public static string CallText(ApprovalRequest request)
+    /// <summary>A waiting call's whole text: its command, or its path, or its arguments.</summary>
+    public static string CallSource(ApprovalRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Command is { Length: > 0 } command) return command;
         foreach (var name in new[] { "path", "file_path", "file" })
             if (request.Arguments[name] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue<string>(out var path) && path.Length > 0) return path;
-        var json = request.Arguments.ToJsonString();
-        return json.Length > 2000 ? json[..1999] + "…" : json;
+        return request.Arguments.ToJsonString();
+    }
+
+    /// <summary>A waiting call's text as a prompt shows it. Security review 2026-12-17 (L2): hidden and direction-changing characters show
+    /// as <c>[U+XXXX]</c> marks, and a text longer than <paramref name="length"/> says how much was cut (it was cut with an ellipsis).</summary>
+    public static string CallText(ApprovalRequest request, int length = ApprovalDisplay.FullLength)
+    {
+        var (head, rest) = ApprovalDisplay.Head(CallSource(request), length);
+        return ApprovalDisplay.Visible(head) + (rest > 0 ? $"… [{rest:N0} more characters not shown]" : "");
+    }
+
+    /// <summary>The first <see cref="ApprovalDisplay.PreviewLength"/> characters of a waiting call's text as <see cref="CallText"/> shows
+    /// them, how many are left, and whether the text holds hidden or direction-changing characters.</summary>
+    public static (string Text, int Left, bool Marked) CallPreview(ApprovalRequest request)
+    {
+        var source = CallSource(request);
+        var (head, rest) = ApprovalDisplay.Head(source, ApprovalDisplay.PreviewLength);
+        return (ApprovalDisplay.Visible(head), rest, ApprovalDisplay.HasHidden(source));
     }
 }
 

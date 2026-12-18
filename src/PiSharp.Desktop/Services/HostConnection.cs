@@ -1,8 +1,19 @@
 // Decision 0019 (PiSharp Desktop): finds or starts the background host (docs/desktop-host-api.md section 1). 1. Read host.json and token.
-// 2. GET /healthz. 3. If that fails, start PiSharp.Desktop.Host.exe from the app's own folder, detached, and poll host.json and /healthz for
-// up to 15 s. A connected host gives the app a DurableDeviceClient (threads), a DeskClient (/v1/desk) and a TaskClient (/v1/tasks).
+// 2. Have the host prove it holds the token. 3. If that fails, start PiSharp.Desktop.Host.exe from the app's own folder, detached, and poll
+// host.json and the proof for up to 15 s. A connected host gives the app a DurableDeviceClient (threads), a DeskClient (/v1/desk) and a
+// TaskClient (/v1/tasks).
+//
+// Security review 2026-12-17 (M5): the token goes only to a host that proved it holds it. Whatever answers at host.json's address gets a
+// random nonce (POST /v1/desk/host-proof, no token) and must answer HMAC-SHA256(token, "pisharp-desktop-host-proof/v1\n" + nonce + "\n" +
+// port); /healthz never gets the token. (M2) The app also makes an app session key, kept only in memory: it hands it to a host it starts on
+// standard input (--app-key-stdin) and claims a session with it on a host it finds running (POST /v1/desk/app-session), then sends it in
+// X-PiSharp-App-Key with every request. The host answers approvals and access-mode changes only with that key (the host's HostSecurity.cs).
 using System.Diagnostics;
-using System.Net.Http.Headers;
+using System.Globalization;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
 using PiSharp.Durable.Client;
 
 namespace PiSharp.Desktop.Services;
@@ -12,7 +23,7 @@ public enum HostState
 {
     /// <summary>Not tried yet.</summary>
     Idle,
-    /// <summary>Reading host.json and checking /healthz.</summary>
+    /// <summary>Reading host.json and checking that the host proves it holds the token.</summary>
     Connecting,
     /// <summary>The host was started and the app waits for it.</summary>
     Starting,
@@ -42,7 +53,14 @@ public sealed record HostConnectionOptions
 /// <summary>The app's connection to its host.</summary>
 public sealed class HostConnection : IDisposable
 {
+    /// <summary>The header that carries the app session key.</summary>
+    public const string AppKeyHeader = "X-PiSharp-App-Key";
+
     private readonly HostConnectionOptions options;
+    // The app session key (M2): random per app run, in memory only.
+    private readonly string appKey = Base64Url(RandomNumberGenerator.GetBytes(32));
+    private string? attachProblem;
+    private HttpMessageHandler? localHandler;
     private DeskClient? localDesk;
     private DurableDeviceClient? localDevice;
     private DeskClient? remoteDesk;
@@ -124,16 +142,16 @@ public sealed class HostConnection : IDisposable
             await Task.Delay(options.PollInterval, cancellationToken).ConfigureAwait(false);
             if (await TryAttachAsync(cancellationToken).ConfigureAwait(false)) return true;
         }
-        Set(HostState.Unreachable, $"The host did not answer within {options.StartTimeout.TotalSeconds:0} s.");
+        Set(HostState.Unreachable, $"The host did not answer within {options.StartTimeout.TotalSeconds:0} s." + (attachProblem is null ? "" : " " + attachProblem));
         return false;
     }
 
     /// <summary>Marks the host as gone (the event stream broke and a health check failed).</summary>
     public void MarkUnreachable(string message) => Set(HostState.Unreachable, message);
 
-    /// <summary>GET /healthz on the connected local host.</summary>
+    /// <summary>Whether the connected local host still answers and still proves it holds the token (M5).</summary>
     public Task<bool> CheckHealthAsync(CancellationToken cancellationToken = default) =>
-        Info is { } info && localDevice is not null ? HealthyAsync(info.Url, token ?? "", cancellationToken) : Task.FromResult(false);
+        Info is { } info && localDevice is not null ? ProvenAsync(info.Url, token ?? "", cancellationToken) : Task.FromResult(false);
 
     /// <summary>Switches the active workspace target to a paired peer (proxied via LocalDesk) or back to the local PC (peerId = null).</summary>
     public void SwitchTarget(string? peerId, string? name = null, string? kind = null)
@@ -152,7 +170,8 @@ public sealed class HostConnection : IDisposable
         var inner = options.Handler is null
             ? (HttpMessageHandler)new SocketsHttpHandler { PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30) }
             : new DeskClient.NonDisposingHandler(options.Handler);
-        remoteHandler = new PeerProxyPrefixHandler(prefix, inner);
+        // The local host lets the app write through the proxy only with the app key (M2); it never forwards the key to the peer.
+        remoteHandler = new PeerProxyPrefixHandler(prefix, new AppKeyHandler(appKey, inner));
         remoteDevice = new DurableDeviceClient(Info.Url, token, new DeskClient.NonDisposingHandler(remoteHandler));
         remoteDesk = new DeskClient(Info.Url, token, remoteHandler);
         ActivePeerId = peerId;
@@ -167,7 +186,7 @@ public sealed class HostConnection : IDisposable
     {
         if (HostDiscovery.TryRead(DataDirectory) is not { } found) return false;
         if (Info is { } info && found.Info.Url == info.Url && string.Equals(found.Token, token, StringComparison.Ordinal)) return false;
-        return await HealthyAsync(found.Info.Url, found.Token, cancellationToken).ConfigureAwait(false);
+        return await ProvenAsync(found.Info.Url, found.Token, cancellationToken).ConfigureAwait(false);
     }
 
     private string? token;
@@ -183,14 +202,17 @@ public sealed class HostConnection : IDisposable
     private async Task<bool> TryAttachAsync(CancellationToken cancellationToken)
     {
         if (HostDiscovery.TryRead(DataDirectory) is not { } found) return false;
-        if (!await HealthyAsync(found.Info.Url, found.Token, cancellationToken).ConfigureAwait(false)) return false;
+        if (!await ProvenAsync(found.Info.Url, found.Token, cancellationToken).ConfigureAwait(false)) return false;
+        await ClaimSessionAsync(found.Info.Url, found.Token, cancellationToken).ConfigureAwait(false);
         DisposeRemote();
         localDesk?.Dispose();
         localDevice?.Dispose();
+        localHandler?.Dispose();
         Info = found.Info;
         token = found.Token;
-        localDevice = new DurableDeviceClient(found.Info.Url, found.Token, options.Handler is null ? null : new DeskClient.NonDisposingHandler(options.Handler));
-        localDesk = new DeskClient(found.Info.Url, found.Token, options.Handler);
+        localHandler = new AppKeyHandler(appKey, Inner());
+        localDevice = new DurableDeviceClient(found.Info.Url, found.Token, localHandler);
+        localDesk = new DeskClient(found.Info.Url, found.Token, localHandler);
         var priorPeer = ActivePeerId;
         var priorName = ActiveHostName;
         var priorKind = ActiveHostKind;
@@ -206,36 +228,80 @@ public sealed class HostConnection : IDisposable
         return true;
     }
 
-    private async Task<bool> HealthyAsync(Uri url, string bearer, CancellationToken cancellationToken)
+    // M5: POST /v1/desk/host-proof with a fresh nonce and no token; true when the answer is the HMAC only a holder of the token can make.
+    private async Task<bool> ProvenAsync(Uri url, string bearer, CancellationToken cancellationToken)
     {
+        if (string.IsNullOrEmpty(bearer)) return false;
         using var http = options.Handler is null ? new HttpClient() : new HttpClient(new DeskClient.NonDisposingHandler(options.Handler), true);
         http.Timeout = TimeSpan.FromSeconds(3);
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(url, "healthz"));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+        var nonce = Base64Url(RandomNumberGenerator.GetBytes(32));
         try
         {
-            using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            return response.IsSuccessStatusCode;
+            using var response = await http.PostAsJsonAsync(new Uri(url, "v1/desk/host-proof"), new { nonce }, cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                attachProblem = response.StatusCode == System.Net.HttpStatusCode.NotFound
+                    ? "The host running for this data folder is an older version; stop PiSharp.Desktop.Host.exe (Task Manager) and open the app again."
+                    : null;
+                return false;
+            }
+            var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)) as JsonObject;
+            var proof = body?["proof"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+            var expected = HostProof(bearer, nonce, url.Port);
+            var ok = proof is not null && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(proof), Encoding.UTF8.GetBytes(expected));
+            attachProblem = ok ? null : $"Whatever answers at {url.Authority} could not prove it is this data folder's host, so the app did not send it the token.";
+            return ok;
         }
-        catch (Exception failure) when (failure is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        catch (Exception failure) when (failure is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException && !cancellationToken.IsCancellationRequested)
         {
             return false;
         }
     }
 
-    private static void LaunchDetached(string exe, string dataDirectory)
+    /// <summary>The proof a host holding <paramref name="secret"/> gives for <paramref name="nonce"/> on <paramref name="port"/> (M5).</summary>
+    public static string HostProof(string secret, string nonce, int port) =>
+        Base64Url(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret),
+            Encoding.UTF8.GetBytes($"pisharp-desktop-host-proof/v1\n{nonce}\n{port.ToString(CultureInfo.InvariantCulture)}")));
+
+    // M2: tells a proven host the app session key. A host the app started has it from standard input already; one that was running (autostart)
+    // accepts the claim only from PiSharp.Desktop.exe beside it. A refusal is not an error: approvals then say to restart the host.
+    private async Task ClaimSessionAsync(Uri url, string bearer, CancellationToken cancellationToken)
+    {
+        using var http = options.Handler is null ? new HttpClient() : new HttpClient(new DeskClient.NonDisposingHandler(options.Handler), true);
+        http.Timeout = TimeSpan.FromSeconds(3);
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(url, "v1/desk/app-session")) { Content = JsonContent.Create(new { key = appKey }) };
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", bearer);
+        try
+        {
+            using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested) { }
+    }
+
+    private HttpMessageHandler Inner() => options.Handler is null
+        ? new SocketsHttpHandler { PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30) }
+        : new DeskClient.NonDisposingHandler(options.Handler);
+
+    private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    private void LaunchDetached(string exe, string dataDirectory)
     {
         var start = new ProcessStartInfo(exe)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = Path.GetDirectoryName(exe) ?? AppContext.BaseDirectory,
+            RedirectStandardInput = true,
         };
         start.ArgumentList.Add("--data");
         start.ArgumentList.Add(dataDirectory);
+        // M2: the app session key on standard input, never on the command line or in a file.
+        start.ArgumentList.Add("--app-key-stdin");
         using var process = Process.Start(start);
+        if (process is null) return;
+        process.StandardInput.WriteLine(appKey);
+        process.StandardInput.Close();
     }
-
     private void Set(HostState state, string message)
     {
         State = state;
@@ -258,6 +324,18 @@ public sealed class HostConnection : IDisposable
         DisposeRemote();
         localDesk?.Dispose();
         localDevice?.Dispose();
+        localHandler?.Dispose();
+    }
+
+    /// <summary>Adds the app session key to every request (M2).</summary>
+    private sealed class AppKeyHandler(string key, HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            request.Headers.Remove(AppKeyHeader);
+            request.Headers.TryAddWithoutValidation(AppKeyHeader, key);
+            return base.SendAsync(request, cancellationToken);
+        }
     }
 
     /// <summary>Rewrites root-relative /v1/... requests onto /v1/desk/network/peers/{id}/proxy/v1/... so every existing client works unchanged.</summary>

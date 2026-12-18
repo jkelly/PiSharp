@@ -101,6 +101,48 @@ internal static partial class Program
             }
         }),
 
+        // Security review 2026-12-17 (H4): the workspace check resolves a path as the durable write tool does (Path.GetFullPath(path, cwd),
+        // after converting a file: URL), and refuses what it can't place: a rooted path without a drive, a drive-relative one, a file: URL.
+        Case("agent-compare.override-resolves-paths-as-the-write-tool-does", () =>
+        {
+            var root = Temp("ac-resolve");
+            try
+            {
+                var workspace = Path.Join(root, "ws", "a");
+                var project = Path.Join(workspace, "project");
+                Directory.CreateDirectory(Path.Join(project, "src"));
+                var ask = new ApprovalOverride(ToolApprovalMode.Ask, workspace, project);
+                var settings = new ToolsSettings(root, ToolApprovalMode.Auto, []);
+                bool Needs(string path) => WebApproval.NeedsApproval(ask, settings, [], "write", new JsonObject { ["path"] = path });
+
+                Check(!WebApproval.IsInside(ask, "file:///home/u/.bashrc"), "a file: URL is not inside");
+                Check(Needs("file:///home/u/.bashrc"), "a write to a file: URL asks");
+                Check(!WebApproval.IsInside(ask, new Uri(Path.Join(project, "src", "a.txt")).AbsoluteUri), "even one that names a file inside");
+                Check(!WebApproval.IsInside(ask, "FILE:" + new Uri(Path.Join(project, "a.txt")).AbsoluteUri[5..]), "in any case");
+                Check(WebApproval.IsInside(ask, "src/a.txt") && WebApproval.IsInside(ask, "@src/a.txt"), "a relative path inside still is");
+                Check(!WebApproval.IsInside(ask, "~/x.txt") && !WebApproval.IsInside(ask, "~"), "a home path is not");
+                if (OperatingSystem.IsWindows())
+                {
+                    const string startup = @"\Users\x\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\x.cmd";
+                    Check(!WebApproval.IsInside(ask, startup), "a rooted path without a drive is not inside (the tool writes it on the drive's root)");
+                    Check(Needs(startup), "and a write to it asks");
+                    Check(!WebApproval.IsInside(ask, "/Users/x/evil.cmd"), "with forward slashes too");
+                    var drive = Path.GetPathRoot(project)![..2];
+                    Check(!WebApproval.IsInside(ask, drive + "evil.cmd"), "a drive-relative path (C:evil.cmd) is not inside");
+                    Check(Needs(drive + "evil.cmd"), "and a write to it asks");
+                }
+                else
+                {
+                    Check(!WebApproval.IsInside(ask, "/home/u/.bashrc"), "an absolute path outside is not inside");
+                }
+                Check(!WebApproval.IsInside(ask with { WorkingDirectory = "relative" }, "src/a.txt"), "a working directory that is not absolute places nothing");
+            }
+            finally
+            {
+                DeleteTemp(root);
+            }
+        }),
+
         Case("agent-compare.override-asks-before-a-write-to-git-metadata", () =>
         {
             // A worktree's .git file names the repository git uses there; Ask must not let a model rewrite it (or any .git folder) unasked.

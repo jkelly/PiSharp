@@ -168,7 +168,7 @@ Entries are sorted, folders end with `/`, and dot files are included.
 
 ## ripgrep and fd
 
-`grep` and `find` use `rg` and `fd` from `<agentDir>/bin` or your `PATH`. If one is missing, PiSharp downloads it from its GitHub releases into `<agentDir>/bin` the first time it's needed, as Pi does. `PI_OFFLINE=1` or `--offline` stops the download. Downloads exist only for x64 and arm64; on other architectures, such as 32-bit ARM, PiSharp warns and you install `rg` and `fd` with your package manager.
+`grep` and `find` use `rg` and `fd` from `<agentDir>/bin` or your `PATH`. If one is missing, PiSharp downloads it from its GitHub releases into `<agentDir>/bin` the first time it's needed. Pi takes the latest release; PiSharp downloads a fixed release (ripgrep 16.0.0, fd 10.5.2, or fd 10.3.0 on Intel macOS) and refuses an archive whose SHA-256 differs from the one it ships with. `PI_OFFLINE=1` or `--offline` stops the download. Downloads exist only for x64 and arm64; on other architectures, such as 32-bit ARM, PiSharp warns and you install `rg` and `fd` with your package manager.
 
 ## tool_search
 

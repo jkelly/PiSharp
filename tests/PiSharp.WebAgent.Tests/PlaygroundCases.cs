@@ -397,6 +397,8 @@ internal static partial class Program
                 Check(code.Provider is not null && code.CSharp.Contains("JsonValue.Parse(\"\"\"\n", StringComparison.Ordinal), "the parts that were joined with \"\\n\" are there too");
                 Equal(2, code.Curl.Split('\n').Count(line => line.EndsWith('\\')), "two continuation lines, each \"\\\" right before its LF: " + code.Curl);
                 Check(code.Curl.Contains("/api/runs \\\n  -H \"content-type: application/json\" \\\n  --data-binary @run.json", StringComparison.Ordinal), "one curl command over three lines: " + code.Curl);
+                // Security review 2026-12-17 (M1): the app needs its token, so both commands send it (never the token itself).
+                Equal(2, code.Curl.Split("-H \"authorization: Bearer $PISHARP_WEBAGENT_TOKEN\"").Length - 1, "both commands send the bearer header: " + code.Curl);
                 Check(code.InspectorUrl is null, "no run named: no \"Open last run in inspector\"");
                 Check(pages.Code(spec, "http://127.0.0.1:5180", "no-such-run").InspectorUrl is null, "a run runs.db does not have: no link");
             }

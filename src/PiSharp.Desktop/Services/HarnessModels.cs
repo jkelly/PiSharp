@@ -52,3 +52,13 @@ public sealed record DeskHarnessesSettings
 {
     public Dictionary<string, DeskHarnessOverride> Harnesses { get; init; } = new(StringComparer.Ordinal);
 }
+
+/// <summary><c>GET/PUT /v1/desk/harnesses/trust/{projectId}</c>: whether external harnesses may start in a project's folder, and the
+/// agent configuration the folder holds (security review 2026-12-17, M8).</summary>
+public sealed record DeskHarnessFolderTrust
+{
+    public string? ProjectId { get; init; }
+    public string Path { get; init; } = "";
+    public bool Trusted { get; init; }
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}

@@ -148,6 +148,44 @@ internal static partial class Program
             Check(File.Exists(Path.Join((string)project["path"]!, "always.txt")), "it wrote");
         });
 
+        // Security review 2026-12-17 (L1): "Always" on a command stores that exact command, not a prefix that allows anything after it.
+        yield return Case("tasks.always-command-rule-is-exact", async () =>
+        {
+            await using var app = await HostApp.StartAsync("task-always-exact");
+            var project = await app.ProjectAsync();
+            var task = await NewTaskAsync(app, project, "Learn a command", "tool: bash {\"command\":\"echo exact-rule\"}", extra: new JsonObject
+            {
+                ["approvals"] = new JsonObject { ["mode"] = "auto-allow", ["allow"] = new JsonArray() },
+            });
+            var taskId = (string)task["id"]!;
+            var first = (string)(await app.Expect(200, HttpMethod.Post, $"/v1/tasks/{taskId}/run"))["id"]!;
+            JsonObject? approval = null;
+            await WaitUntilAsync(async () =>
+                (approval = (await app.Expect(200, HttpMethod.Get, "/v1/desk/approvals")).AsArray().FirstOrDefault()?.AsObject()) is not null, "the command asks");
+            Equal(204, (await app.SendAsync(HttpMethod.Post, "/v1/desk/approvals/" + (string)approval!["id"]!, new JsonObject { ["choice"] = "always" })).Status, "always");
+            var allow = (await app.Expect(200, HttpMethod.Get, "/v1/tasks/" + taskId))["approvals"]!["allow"]!.AsArray();
+            Equal(1, allow.Count, "one rule: " + allow.ToJsonString());
+            Equal("bash", (string)allow[0]!["tool"]!, "the rule's tool");
+            Equal("echo exact-rule", (string)allow[0]!["prefix"]!, "the rule's command");
+            Equal(true, (bool?)allow[0]!["exact"], "the rule is exact: " + allow.ToJsonString());
+            await RunEndsAsync(app, first);
+
+            // The same rule on a task whose command adds arguments: it is not covered, so the call asks.
+            var longer = await NewTaskAsync(app, project, "Longer command", "tool: bash {\"command\":\"echo exact-rule and-more\"}", extra: new JsonObject
+            {
+                ["approvals"] = new JsonObject { ["mode"] = "auto-allow", ["allow"] = allow.DeepClone() },
+            });
+            Equal(true, (bool?)longer["approvals"]!["allow"]![0]!["exact"], "exact is kept when a task is written");
+            var second = (string)(await app.Expect(200, HttpMethod.Post, $"/v1/tasks/{(string)longer["id"]!}/run"))["id"]!;
+            approval = null;
+            await WaitUntilAsync(async () =>
+                (approval = (await app.Expect(200, HttpMethod.Get, "/v1/desk/approvals")).AsArray().FirstOrDefault()?.AsObject()) is not null,
+                "a longer command than the exact rule asks");
+            Equal("echo exact-rule and-more", (string)approval!["arguments"]!["command"]!, "the asking call");
+            Equal(204, (await app.SendAsync(HttpMethod.Post, "/v1/desk/approvals/" + (string)approval["id"]!, new JsonObject { ["choice"] = "deny" })).Status, "deny");
+            await RunEndsAsync(app, second);
+        });
+
         yield return Case("tasks.chain-previous-summary", async () =>
         {
             await using var app = await HostApp.StartAsync("task-chain");

@@ -55,6 +55,7 @@ internal static partial class Program
         builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
         builder.Services.AddSingleton(credentials);
         builder.Services.AddWebAgentCore(options);
+        builder.Services.Configure<LocalAccessOptions>(access => access.Print = _ => { });
         // The entry assembly is this test runner, so the app's controllers and views are added as parts, as RenderHost does.
         builder.Services.AddControllersWithViews().ConfigureApplicationPartManager(parts =>
         {
@@ -244,7 +245,9 @@ internal static partial class Program
             await web.StartAsync();
             try
             {
+                // Security review 2026-12-17 (M1): signed in with the app's token.
                 using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+                client.DefaultRequestHeaders.Authorization = new("Bearer", web.Services.GetRequiredService<PiSharp.Web.Common.LocalAccess>().Token);
                 var answers = new StringBuilder();
                 async Task<(int Status, string Text, HttpResponseMessage Response)> Send(HttpMethod method, string path, string? json = null)
                 {

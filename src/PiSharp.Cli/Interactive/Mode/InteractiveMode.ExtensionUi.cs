@@ -167,8 +167,15 @@ internal sealed partial class InteractiveMode : IRpcExtensionUiPresentationObser
             RemoveExtensionDialog(selector);
             result.TrySetResult(option);
         }
-        selector = new ExtensionSelectorComponent(title, options, option => Finish(option), () => Finish(null),
-            new ExtensionSelectorOptions(ui, timeout, ToggleToolOutputExpansion, description));
+        // Security review 2026-12-17 (M10): the title, description and options come from extensions and often quote model text (a
+        // permission prompt shows the bash command to approve), so control characters and invisible direction marks are drawn as
+        // visible escapes: the prompt cannot move the cursor or hide part of the command. The chosen option is returned as given.
+        var shownOptions = options.Select(TextUtils.EscapeControlCharacters).ToList();
+        var originals = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var index = 0; index < options.Count; index++) originals.TryAdd(shownOptions[index], options[index]);
+        selector = new ExtensionSelectorComponent(TextUtils.EscapeControlCharacters(title), shownOptions,
+            option => Finish(originals.GetValueOrDefault(option, option)), () => Finish(null),
+            new ExtensionSelectorOptions(ui, timeout, ToggleToolOutputExpansion, description is null ? null : TextUtils.EscapeControlCharacters(description)));
         PushExtensionDialog(selector, blocked ?? BlockedStatus.ForDialog(ProgramBlockedKind.Question, title), selector.Dispose);
         registration = signal.Register(() => context.Loop.Post(() => Finish(null)));
         return result.Task;
@@ -197,7 +204,8 @@ internal sealed partial class InteractiveMode : IRpcExtensionUiPresentationObser
             RemoveExtensionDialog(input);
             result.TrySetResult(value);
         }
-        input = new ExtensionInputComponent(title, placeholder, value => Finish(value), () => Finish(null), new ExtensionInputOptions(ui, timeout));
+        input = new ExtensionInputComponent(TextUtils.EscapeControlCharacters(title), placeholder is null ? null : TextUtils.EscapeControlCharacters(placeholder),
+            value => Finish(value), () => Finish(null), new ExtensionInputOptions(ui, timeout)); // Security review 2026-12-17 (M10)
         PushExtensionDialog(input, blocked ?? BlockedStatus.ForDialog(ProgramBlockedKind.Question, title), input.Dispose);
         registration = signal.Register(() => context.Loop.Post(() => Finish(null)));
         return result.Task;
@@ -220,8 +228,8 @@ internal sealed partial class InteractiveMode : IRpcExtensionUiPresentationObser
             RemoveExtensionDialog(dialog!);
             result.TrySetResult(value);
         }
-        dialog = new ExtensionEditorComponent(ui, keybindings.Manager, title, prefill, value => Finish(value), () => Finish(null),
-            description is null ? null : new ExtensionEditorOptions(Description: description), settings.ExternalEditorCommand);
+        dialog = new ExtensionEditorComponent(ui, keybindings.Manager, TextUtils.EscapeControlCharacters(title), prefill, value => Finish(value), () => Finish(null),
+            description is null ? null : new ExtensionEditorOptions(Description: TextUtils.EscapeControlCharacters(description)), settings.ExternalEditorCommand);
         PushExtensionDialog(dialog, BlockedStatus.ForDialog(ProgramBlockedKind.Question, title));
         registration = signal.Register(() => context.Loop.Post(() => Finish(null)));
         return result.Task;

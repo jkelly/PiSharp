@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using PiSharp.Desktop.Host.Network;
 using PiSharp.Durable.Client;
 
@@ -22,7 +23,14 @@ internal static class DeskNetwork
             return await next(context).ConfigureAwait(false);
         });
 
-        group.MapGet("", () => Json(desk.Network.Snapshot()));
+        // Security review 2026-12-17 (round 3): the open offer's code only to the app (an agent can read the root token).
+        group.MapGet("", (HttpContext http) =>
+        {
+            var snapshot = desk.Network.Snapshot();
+            if (snapshot.Pairing is { } offer && !http.RequestServices.GetRequiredService<AppSession>().Verify(http))
+                snapshot = snapshot with { Pairing = offer with { Code = "", PairString = "" } };
+            return Json(snapshot);
+        });
 
         group.MapPut("/settings", async Task<IResult> (HttpContext http) =>
         {
@@ -48,12 +56,22 @@ internal static class DeskNetwork
         // Pairing public handshake (allowed without bearer token by DeskRoutes filter; guarded by single-use 6-digit code).
         group.MapPost("/pair", async Task<IResult> (HttpContext http) =>
         {
+            // Security review 2026-12-17 (round 3): only on the HTTPS network listener, never the loopback one (PairingService.Redeem).
+            if (!http.Request.IsHttps)
+                throw new DeskException(DurableErrorCodes.Forbidden, "Pairing is accepted only on this host's network listener (HTTPS).");
             var body = await DeskRoutes.ReadBodyAsync(http).ConfigureAwait(false);
-            var code = ReadString(body, "code") ?? throw new DeskException(DurableErrorCodes.Invalid, "code is required.");
-            var clientName = ReadString(body, "clientName") ?? "Remote PiSharp";
-            var deviceId = ReadString(body, "deviceId");
-            var requestedScopes = (body["requestedScopes"] as JsonArray)?.Select(n => n?.GetValue<string>() ?? "").Where(s => s.Length > 0).ToList();
-            return Json(desk.Network.RedeemPairing(code, clientName, deviceId, requestedScopes));
+            // Security review 2026-12-17 (M4): a proof bound to both certificates, not the plain code an older PiSharp sends.
+            if (ReadString(body, "proof") is not { } proof)
+                throw new DeskException(DurableErrorCodes.Invalid,
+                    "This host needs a pairing proof, not the plain code. Update PiSharp Desktop on the other PC, then pair again.");
+            var request = new PairingRequest(
+                ReadString(body, "nonce") ?? throw new DeskException(DurableErrorCodes.Invalid, "nonce is required."),
+                ReadString(body, "clientFingerprint") ?? throw new DeskException(DurableErrorCodes.Invalid, "clientFingerprint is required."),
+                proof,
+                ReadString(body, "clientName") ?? "Remote PiSharp",
+                ReadString(body, "deviceId"),
+                (body["requestedScopes"] as JsonArray)?.Select(n => n?.GetValue<string>() ?? "").Where(s => s.Length > 0).ToList());
+            return Json(desk.Network.RedeemPairing(request, http.Request.IsHttps));
         });
 
         // Inbound paired clients.
@@ -64,14 +82,15 @@ internal static class DeskNetwork
                 ?? throw new DeskException(DurableErrorCodes.Invalid, "scopes array is required.");
             return Json(desk.Network.UpdateClientScopes(id, scopes));
         });
-        group.MapPost("/clients/{id}/revoke", (string id) =>
+        // Security review 2026-12-17 (M3): unpairing archives what the client started, which stops its agents and drops their approvals.
+        group.MapPost("/clients/{id}/revoke", async Task<IResult> (HttpContext http, string id) =>
         {
-            desk.Network.RevokeClient(id);
+            await StopClientSessionsAsync(desk, desk.Network.RevokeClient(id), http.RequestAborted).ConfigureAwait(false);
             return Results.NoContent();
         });
-        group.MapDelete("/clients/{id}", (string id) =>
+        group.MapDelete("/clients/{id}", async Task<IResult> (HttpContext http, string id) =>
         {
-            desk.Network.DeleteClient(id);
+            await StopClientSessionsAsync(desk, desk.Network.DeleteClient(id), http.RequestAborted).ConfigureAwait(false);
             return Results.NoContent();
         });
 
@@ -120,6 +139,20 @@ internal static class DeskNetwork
         // Multi-host HTTP + SSE proxy (root-token only; uses DPAPI-stored peer token & pinned TLS).
         group.Map("/peers/{id}/proxy/{**rest}", async Task<IResult> (HttpContext http, string id, string? rest) =>
             await PeerProxy.ForwardAsync(desk.Network, id, rest ?? "", http).ConfigureAwait(false));
+    }
+
+    // Archives each session a client started (Desk.SetThreadStateAsync stops its busy agents and drops its approvals). A session the owner
+    // deleted meanwhile is skipped.
+    private static async Task StopClientSessionsAsync(Desk desk, IReadOnlyList<string> sessionIds, CancellationToken cancellationToken)
+    {
+        foreach (var sessionId in sessionIds)
+        {
+            try
+            {
+                await desk.SetThreadStateAsync(sessionId, settled: null, archived: true, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is DeskException or PiSharp.Durable.Hosting.DurableHostException or InvalidOperationException) { /* Gone. */ }
+        }
     }
 
     private static string? ReadString(JsonObject body, string name) =>

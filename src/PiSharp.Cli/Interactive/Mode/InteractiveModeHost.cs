@@ -202,12 +202,12 @@ internal static class InteractiveModeHost
     private static string ImportSessionFile(string path, InteractiveStartup startup)
     {
         var directory = startup.Host.CurrentSession?.Path is { } current ? Path.GetDirectoryName(current)! : startup.SessionDir ?? Path.GetDirectoryName(path)!;
-        Directory.CreateDirectory(directory);
+        PiSharp.Cli.Pi.PiOwnerOnly.CreateDirectory(directory); // Security review 2026-12-17 (L12)
         var target = Path.Join(directory, Path.GetFileName(path));
         // agent-session-runtime.ts: a file already in the session directory (with any casing on Windows) is not copied onto itself.
         var alreadyStored = PiPaths.PathsEqual(target, path);
         if (!alreadyStored && File.Exists(target)) target = Path.Join(directory, $"{Path.GetFileNameWithoutExtension(path)}-{Guid.NewGuid():N}.jsonl");
-        if (!alreadyStored) { File.Copy(path, target); startup.Host.TrackImport(target, path); }
+        if (!alreadyStored) { File.Copy(path, target); PiSharp.Cli.Pi.PiOwnerOnly.Restrict(target); startup.Host.TrackImport(target, path); }
         return target;
     }
 

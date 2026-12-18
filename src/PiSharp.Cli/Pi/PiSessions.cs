@@ -77,7 +77,7 @@ internal static partial class PiSessions
     internal static string DefaultSessionDirectory(string cwd, string agentDir)
     {
         var directory = DefaultSessionDirectoryPath(cwd, agentDir);
-        Directory.CreateDirectory(directory);
+        PiOwnerOnly.CreateDirectory(directory); // Security review 2026-12-17 (L12): agent and session folders are created 0700 on Unix.
         return directory;
     }
 
@@ -311,7 +311,7 @@ internal static partial class PiSessions
         if (entries.Count == 0 || Text(entries[0], "type") != "session" || entries[0]["id"] is not JsonValue)
             throw new PiSessionException($"Cannot fork: source session file is empty or invalid: {source}");
         var dir = sessionDir ?? DefaultSessionDirectory(target, agentDir);
-        Directory.CreateDirectory(dir);
+        PiOwnerOnly.CreateDirectory(dir);
         if (id is not null) AssertValidSessionId(id);
         var (file, sessionId, timestamp) = NewSessionFile(dir, id, now);
         var header = new JsonObject
@@ -321,7 +321,7 @@ internal static partial class PiSessions
         };
         var text = new StringBuilder(PiJson.Stringify(header)).Append('\n');
         foreach (var entry in entries.Where(entry => Text(entry, "type") != "session")) text.Append(PiJson.Stringify(entry)).Append('\n');
-        using (var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write))
+        using (var stream = new FileStream(file, PiOwnerOnly.CreateOptions(FileMode.CreateNew)))
         using (var writer = new StreamWriter(stream, new UTF8Encoding(false))) writer.Write(text.ToString());
         return file;
     }

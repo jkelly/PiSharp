@@ -29,6 +29,8 @@ internal sealed class ToolExecutionComponent : Container, IDisposableComponent
     private readonly string toolName;
     private readonly string toolCallId;
     private JsonNode? args;
+    /// <summary><see cref="DisplayArgs"/> of <see cref="args"/> for the current display update.</summary>
+    private JsonNode? shownArgs;
     private bool expanded;
     private bool showImages;
     private int imageWidthCells;
@@ -88,9 +90,61 @@ internal sealed class ToolExecutionComponent : Container, IDisposableComponent
     private bool HasRendererDefinition() => toolDefinition is not null;
     private ToolRenderShell GetRenderShell() => toolDefinition?.RenderShell ?? ToolRenderShell.Default;
 
+    /// <summary>
+    /// Security review 2026-12-17 (M10): tool-call arguments come from the model, so renderers get a copy whose strings have every
+    /// terminal control and invisible direction mark written as a visible <c>\uXXXX</c> escape (<see cref="TextUtils.EscapeControlCharacters"/>):
+    /// a bash command or a file path cannot move the cursor, overwrite itself or send OSC sequences. The original is returned when
+    /// nothing needs escaping; <see cref="ToolRenderContext.RawArgs"/> keeps the arguments as sent for work that is not display.
+    /// </summary>
+    internal static JsonNode? DisplayArgs(JsonNode? args) => Cleaned(args, TextUtils.EscapeControlCharacters) ?? args;
+
+    /// <summary>Security review 2026-12-17 (M10): tool output and details (diffs, plans) for renderers: ANSI sequences removed whole,
+    /// then any other control character (C1 included) removed. Newlines and tabs are kept.</summary>
+    internal static string CleanResultText(string text) => TextUtils.SanitizeUntrustedText(PiSharp.Tools.Processes.ShellAnsiText.StripAnsi(text));
+
+    /// <summary>A copy of <paramref name="node"/> with <paramref name="clean"/> applied to every string and property name, or null when
+    /// none changes.</summary>
+    internal static JsonNode? Cleaned(JsonNode? node, Func<string, string> clean)
+    {
+        switch (node)
+        {
+            case JsonValue value when value.GetValueKind() == System.Text.Json.JsonValueKind.String:
+            {
+                var text = value.GetValue<string>(); var cleaned = clean(text);
+                return string.Equals(cleaned, text, StringComparison.Ordinal) ? null : JsonValue.Create(cleaned);
+            }
+            case JsonObject obj:
+            {
+                var changed = false; var entries = new List<(string Key, JsonNode? Value, bool Replaced)>(obj.Count);
+                foreach (var (key, child) in obj)
+                {
+                    var cleanKey = clean(key); var replaced = Cleaned(child, clean);
+                    changed |= replaced is not null || !string.Equals(cleanKey, key, StringComparison.Ordinal);
+                    entries.Add((cleanKey, replaced ?? child, replaced is not null));
+                }
+                if (!changed) return null;
+                var copy = new JsonObject();
+                foreach (var (key, value, replaced) in entries) copy[key] = replaced ? value : value?.DeepClone();
+                return copy;
+            }
+            case JsonArray array:
+            {
+                JsonNode?[]? items = null;
+                for (var index = 0; index < array.Count; index++)
+                    if (Cleaned(array[index], clean) is { } replaced) (items ??= new JsonNode?[array.Count])[index] = replaced;
+                if (items is null) return null;
+                var copy = new JsonArray();
+                for (var index = 0; index < array.Count; index++) copy.Add(items[index] ?? array[index]?.DeepClone());
+                return copy;
+            }
+            default: return null;
+        }
+    }
+
     private ToolRenderContext GetRenderContext(IComponent? lastComponent) => new()
     {
-        Args = args,
+        Args = shownArgs,
+        RawArgs = args,
         ToolCallId = toolCallId,
         ToolName = toolName,
         Invalidate = () =>
@@ -111,7 +165,7 @@ internal sealed class ToolExecutionComponent : Container, IDisposableComponent
         OutputPad = outputPad,
     };
 
-    private IComponent CreateCallFallback() => new Text(RenderUtils.FormatToolCallWithArgs(toolName, args, theme, expanded), 0, 0);
+    private IComponent CreateCallFallback() => new Text(RenderUtils.FormatToolCallWithArgs(TextUtils.EscapeControlCharacters(toolName), shownArgs, theme, expanded), 0, 0);
 
     private IComponent? CreateResultFallback()
     {
@@ -166,10 +220,11 @@ internal sealed class ToolExecutionComponent : Container, IDisposableComponent
     {
         if (disposed) return;
         this.result = result;
+        // Security review 2026-12-17 (M10): renderers draw output and details (diffs, plans) without escape sequences.
         resultForRenderer = new JsonObject
         {
-            ["content"] = result["content"]?.DeepClone() ?? new JsonArray(),
-            ["details"] = result["details"]?.DeepClone(),
+            ["content"] = Cleaned(result["content"], CleanResultText) ?? result["content"]?.DeepClone() ?? new JsonArray(),
+            ["details"] = Cleaned(result["details"], CleanResultText) ?? result["details"]?.DeepClone(),
         };
         this.isPartial = isPartial;
         UpdateDisplay();
@@ -250,6 +305,7 @@ internal sealed class ToolExecutionComponent : Container, IDisposableComponent
         var previousCall = callRendererComponent;
         var previousResult = resultRendererComponent;
         argsPending = false;
+        shownArgs = DisplayArgs(args);
         Func<string, string> bgFn = isPartial
             ? text => theme.Bg("toolPendingBg", text)
             : result is not null && ToolJson.Truthy(result["isError"])
@@ -280,7 +336,7 @@ internal sealed class ToolExecutionComponent : Container, IDisposableComponent
             {
                 try
                 {
-                    var component = callRenderer(args, theme, GetRenderContext(callRendererComponent));
+                    var component = callRenderer(shownArgs, theme, GetRenderContext(callRendererComponent));
                     callRendererComponent = component;
                     addChild(CreateResultRegion(component));
                     hasContent = true;
@@ -405,7 +461,7 @@ internal sealed class ToolExecutionComponent : Container, IDisposableComponent
         disposed = true;
         var call = callRendererComponent; var resultView = resultRendererComponent;
         callRendererComponent = null; resultRendererComponent = null;
-        args = null; result = null; resultForRenderer = null;
+        args = null; shownArgs = null; result = null; resultForRenderer = null;
         Children.Clear(); rendererState.Clear(); imageComponents.Clear(); imageSources.Clear(); imageSpacers.Clear();
         DisposeRemoved(call, resultView);
     }
@@ -414,10 +470,10 @@ internal sealed class ToolExecutionComponent : Container, IDisposableComponent
 
     private string FormatToolExecution()
     {
-        var text = theme.Fg("toolTitle", theme.Bold(toolName));
+        var text = theme.Fg("toolTitle", theme.Bold(TextUtils.EscapeControlCharacters(toolName)));
         if (args is not null)
         {
-            var content = ToolJson.Stringify(args, 2);
+            var content = ToolJson.Stringify(shownArgs, 2);
             if (content.Length > 0) text += "\n\n" + content;
         }
         var output = GetTextOutput();

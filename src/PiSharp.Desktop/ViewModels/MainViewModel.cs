@@ -540,6 +540,13 @@ public sealed partial class MainViewModel : ObservableObject, ITaskNavigation, I
         }
         try
         {
+            // Security review 2026-12-17 (M8): an external harness starts only in a folder the person trusted.
+            if (!string.Equals(targetHarness, "pisharp", StringComparison.OrdinalIgnoreCase) &&
+                !await HarnessTrustPrompt.EnsureAsync(services, projectId, HarnessTrustPrompt.NameOf(targetHarness)).ConfigureAwait(true))
+            {
+                source.Error = HarnessTrustPrompt.Declined;
+                return;
+            }
             var created = await services.Host.Desk.CreateThreadAsync(new NewThreadRequest
             {
                 ProjectId = projectId,

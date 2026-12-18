@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
 using System.Text.Json.Nodes;
 
 // Decision 0021 (docs/desktop-host-api.md, section 6): computer use on faux models against the host's FakeComputerTarget
@@ -5,7 +7,8 @@ using System.Text.Json.Nodes;
 // starts a host with it, and reads the actions the host sent from <file>.log. Covered: off by default and the live switch; the screenshot
 // image and the coordinate scale; perApp (the screen grant, one grant per app, a new app asks again, deny); everyAction (always asks, and
 // "always" grants nothing); the guards (the person's recent input, a blocked app, a full-screen app and allowing it, an administrator
-// window); stop; and the settings' checks.
+// window); stop; and the settings' checks. Security review 2026-12-17 (L8): blocked apps blacked out of screenshots (and a window screenshot of
+// one refused), and typing that stops when another window comes to the front or the person takes over.
 internal static partial class Program
 {
     private static IEnumerable<(string, Func<Task>)> ComputerCases()
@@ -92,6 +95,78 @@ internal static partial class Program
             screen.Foreground("notepad");
             await SendAsync(app, sessionId, "tool: computer_click {\"x\":5000,\"y\":10}", "click-3");
             Check((await TranscriptAsync(app, sessionId)).Contains("is outside the last screenshot", StringComparison.Ordinal), "a point outside is refused");
+        });
+
+        yield return Case("computer.blocked-apps-stay-out-of-screenshots", async () =>
+        {
+            // Security review 2026-12-17 (L8): a blocked app's window is blacked out of every screenshot, and one of its own is refused.
+            await using var screen = FakeScreen.Create("computer-blocked-shot");
+            screen.AddWindow(3, "keepass", "Bank passwords - KeePass", 1500, 800, 800, 600);
+            await using var app = await HostApp.StartAsync("computer-blocked-shot", environment: screen.Environment);
+            await app.Expect(200, HttpMethod.Put, "/v1/desk/computer/settings", new JsonObject { ["mode"] = "auto" });
+            var sessionId = await ComputerThreadAsync(app, "auto", enabled: true);
+
+            await SendAsync(app, sessionId, "tool: computer_screenshot {}", "b-display");
+            var caption = await TranscriptAsync(app, sessionId);
+            Check(caption.Contains("Blacked out (blocked in Settings", StringComparison.Ordinal) && caption.Contains("Computer use): keepass.", StringComparison.Ordinal),
+                "the caption says what was hidden: " + caption);
+            var (width, height, pixel) = await LastScreenshotAsync(app, sessionId);
+            Equal((1568, 882), (width, height), "the display at 1568 pixels");
+            // KeePass is at 1500,800 to 2300,1400 on a 3840x2160 display: 612,326 to 940,572 in the screenshot.
+            Equal(((byte)0, (byte)0, (byte)0), pixel(776, 449), "KeePass is black");
+            Equal(((byte)0, (byte)0, (byte)0), pixel(938, 570), "to its corner");
+            Equal(((byte)0x80, (byte)0x80, (byte)0x80), pixel(300, 200), "the rest is the screen");
+            Equal(((byte)0x80, (byte)0x80, (byte)0x80), pixel(950, 449), "just right of KeePass is the screen");
+
+            // A screenshot of Notepad's window, which KeePass overlaps, hides the overlap too.
+            await SendAsync(app, sessionId, "tool: computer_screenshot {\"window\":1}", "b-window");
+            var (wWidth, wHeight, wPixel) = await LastScreenshotAsync(app, sessionId);
+            Equal((1568, 882), (wWidth, wHeight), "Notepad's 1600x900 window at 1568 pixels");
+            Equal(((byte)0, (byte)0, (byte)0), wPixel(wWidth - 5, wHeight - 5), "the overlap is black");
+            Equal(((byte)0x80, (byte)0x80, (byte)0x80), wPixel(10, 10), "the rest of Notepad is not");
+
+            // A screenshot of KeePass's own window is refused before anything is captured.
+            var captures = screen.Actions().Count(action => (string?)action["action"] == "capture");
+            await SendAsync(app, sessionId, "tool: computer_screenshot {\"window\":3}", "b-own");
+            Check((await TranscriptAsync(app, sessionId)).Contains("Computer use, so the agent can", StringComparison.Ordinal),
+                "a blocked window's screenshot is refused");
+            Equal(captures, screen.Actions().Count(action => (string?)action["action"] == "capture"), "nothing captured for it");
+
+            // The window list names it without its title.
+            await SendAsync(app, sessionId, "tool: computer_windows {}", "b-list");
+            Check(!(await TranscriptAsync(app, sessionId)).Contains("Bank passwords", StringComparison.Ordinal), "a blocked window's title stays private");
+        });
+
+        yield return Case("computer.typing-stops-when-focus-or-the-person-moves", async () =>
+        {
+            // Security review 2026-12-17 (L8): typing re-checks the window in front between chunks.
+            var text = new string('x', 100);
+            await using (var screen = FakeScreen.Create("computer-type-focus"))
+            {
+                screen.Value("foregroundAfterType", 2);
+                await using var app = await HostApp.StartAsync("computer-type-focus", environment: screen.Environment);
+                await app.Expect(200, HttpMethod.Put, "/v1/desk/computer/settings", new JsonObject { ["mode"] = "auto" });
+                var sessionId = await ComputerThreadAsync(app, "auto", enabled: true);
+                await SendAsync(app, sessionId, "tool: computer_screenshot {}", "t-look");
+                await SendAsync(app, sessionId, "tool: computer_type {\"text\":\"" + text + "\"}", "t-type");
+                Check((await TranscriptAsync(app, sessionId)).Contains("Stopped after typing 32 of 100 characters into notepad: explorer came to the front", StringComparison.Ordinal),
+                    "typing stops when another window comes to the front: " + await TranscriptAsync(app, sessionId));
+                var typed = screen.Actions().Where(action => (string?)action["action"] == "type").Select(action => (string)action["text"]!).ToList();
+                Equal(1, typed.Count, "one chunk was typed");
+                Equal(32, typed[0].Length, "of 32 characters");
+            }
+            await using (var screen = FakeScreen.Create("computer-type-input"))
+            {
+                screen.Value("inputAfterType", true);
+                await using var app = await HostApp.StartAsync("computer-type-input", environment: screen.Environment);
+                await app.Expect(200, HttpMethod.Put, "/v1/desk/computer/settings", new JsonObject { ["mode"] = "auto" });
+                var sessionId = await ComputerThreadAsync(app, "auto", enabled: true);
+                await SendAsync(app, sessionId, "tool: computer_screenshot {}", "i-look");
+                await SendAsync(app, sessionId, "tool: computer_type {\"text\":\"" + text + "\"}", "i-type");
+                Check((await TranscriptAsync(app, sessionId)).Contains("Stopped after typing 32 of 100 characters into notepad: the person used the mouse or keyboard", StringComparison.Ordinal),
+                    "typing stops when the person takes over");
+                Equal(1, screen.Actions().Count(action => (string?)action["action"] == "type"), "one chunk was typed");
+            }
         });
 
         yield return Case("computer.every-action-always-asks", async () =>
@@ -226,6 +301,60 @@ internal static partial class Program
         Equal(204, (await app.SendAsync(HttpMethod.Post, "/v1/desk/approvals/" + (string)approval["id"]!, new JsonObject { ["choice"] = choice })).Status, choice);
 
     /// <summary>The fake screen's file: one 3840x2160 display, Notepad in front, and no input from the person for an hour.</summary>
+    // The last screenshot the model got, decoded to (r, g, b) per pixel (8-bit RGB or RGBA PNG, all five filters).
+    private static async Task<(int Width, int Height, Func<int, int, (byte R, byte G, byte B)> Pixel)> LastScreenshotAsync(HostApp app, string sessionId)
+    {
+        var entries = JsonNode.Parse((await app.Get($"/v1/sessions/{sessionId}/agents/1/entries")).Text)!;
+        string? data = null;
+        void Walk(JsonNode? node)
+        {
+            if (node is JsonObject obj)
+            {
+                if ((string?)(obj["type"] as JsonValue) == "image" && obj["data"] is JsonValue value && value.TryGetValue<string>(out var text)) data = text;
+                foreach (var (_, child) in obj) Walk(child);
+            }
+            else if (node is JsonArray array) foreach (var child in array) Walk(child);
+        }
+        Walk(entries);
+        var png = Convert.FromBase64String(data ?? throw new InvalidOperationException("No screenshot in the entries."));
+        int width = 0, height = 0, channels = 3;
+        using var idat = new MemoryStream();
+        for (var offset = 8; offset + 12 <= png.Length;)
+        {
+            var length = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(offset));
+            var type = System.Text.Encoding.ASCII.GetString(png, offset + 4, 4);
+            if (type == "IHDR")
+            {
+                width = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(offset + 8));
+                height = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(offset + 12));
+                channels = png[offset + 17] == 6 ? 4 : 3;
+            }
+            else if (type == "IDAT") idat.Write(png, offset + 8, length);
+            offset += 12 + length;
+        }
+        var stride = width * channels;
+        var raw = new byte[(stride + 1) * height];
+        idat.Position = 0;
+        using (var zlib = new ZLibStream(idat, CompressionMode.Decompress)) zlib.ReadExactly(raw);
+        var pixels = new byte[stride * height];
+        for (var y = 0; y < height; y++)
+        {
+            var filter = raw[y * (stride + 1)];
+            for (var i = 0; i < stride; i++)
+            {
+                var x = raw[y * (stride + 1) + 1 + i];
+                int a = i >= channels ? pixels[y * stride + i - channels] : 0, b = y > 0 ? pixels[(y - 1) * stride + i] : 0,
+                    c = i >= channels && y > 0 ? pixels[(y - 1) * stride + i - channels] : 0;
+                int p = a + b - c, pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);
+                pixels[y * stride + i] = (byte)(x + filter switch
+                {
+                    1 => a, 2 => b, 3 => (a + b) >> 1, 4 => pa <= pb && pa <= pc ? a : pb <= pc ? b : c, _ => 0,
+                });
+            }
+        }
+        return (width, height, (px, py) => (pixels[py * stride + px * channels], pixels[py * stride + px * channels + 1], pixels[py * stride + px * channels + 2]));
+    }
+
     private sealed class FakeScreen : IAsyncDisposable
     {
         private readonly string folder;
@@ -267,6 +396,20 @@ internal static partial class Program
         public void Set(int lastInputMsAgo)
         {
             state["lastInputMsAgo"] = lastInputMsAgo;
+            Save();
+        }
+
+        /// <summary>Adds a window behind the others.</summary>
+        public void AddWindow(long handle, string app, string title, int x, int y, int width, int height)
+        {
+            state["windows"]!.AsArray().Add(new JsonObject { ["handle"] = handle, ["app"] = app, ["title"] = title, ["x"] = x, ["y"] = y, ["width"] = width, ["height"] = height });
+            Save();
+        }
+
+        /// <summary>Sets a top-level value of the fake's file (foregroundAfterType, inputAfterType).</summary>
+        public void Value(string name, JsonNode? value)
+        {
+            state[name] = value;
             Save();
         }
 

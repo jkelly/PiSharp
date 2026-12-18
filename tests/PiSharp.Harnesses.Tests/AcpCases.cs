@@ -362,5 +362,25 @@ internal static partial class Program
             Check(toolErrored, "denied tool marked failed");
             Check(text.Contains("DENIED", StringComparison.Ordinal), "reply saw denial");
         });
+
+        // Security review 2026-12-17 (L1): without a permission callback the ACP agent's request is rejected.
+        yield return Case("acp.missing-permission-callback-rejects", async () =>
+        {
+            var (exe, prefix) = SelfMock("acp-v1");
+            await using var session = await AcpSession.StartAsync(HarnessIds.Antigravity, exe, prefix, new HarnessSessionOptions
+            {
+                WorkingDirectory = Path.GetTempPath(),
+            }, CancellationToken.None).ConfigureAwait(false);
+            await session.SendPromptAsync("try command", CancellationToken.None).ConfigureAwait(false);
+            var text = "";
+            var done = false;
+            while (!done && await session.Events.WaitToReadAsync(CancellationToken.None).ConfigureAwait(false))
+                while (session.Events.TryRead(out var ev))
+                {
+                    if (ev is HarnessTextDeltaEvent d) text += d.Delta;
+                    if (ev is HarnessTurnCompletedEvent) done = true;
+                }
+            Check(text.Contains("DENIED", StringComparison.Ordinal), "no callback means reject: " + text);
+        });
     }
 }

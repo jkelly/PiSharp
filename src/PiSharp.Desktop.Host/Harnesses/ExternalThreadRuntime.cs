@@ -237,6 +237,8 @@ internal sealed class ExternalThreadRuntime : IAsyncDisposable
 
             var record = desk.Store.Thread(sessionId) ?? throw new DeskException("not_found", $"No thread {sessionId}.");
             var cwd = record.WorktreePath ?? record.Cwd ?? throw new DeskException("invalid", "Thread has no working directory.");
+            // Security review 2026-12-17 (M8): every start (a new thread, a resumed one, a recycled Claude CLI) needs a trusted folder.
+            desk.Harnesses.RequireTrustedFolder(harnessId, record.ProjectId, cwd);
             var overrideCfg = settingsStore.GetFor(harnessId);
             var effectiveAccess = record.AccessMode ?? MapToolsApprovalMode(desk.Settings.Get<ToolsSettings>().ApprovalMode);
 
@@ -307,22 +309,31 @@ internal sealed class ExternalThreadRuntime : IAsyncDisposable
         var record = desk.Store.Thread(sessionId);
         var toolsSettings = desk.Settings.Get<ToolsSettings>();
         var effectiveMode = record?.AccessMode ?? MapToolsApprovalMode(toolsSettings.ApprovalMode);
+        var (tool, arguments, shell) = CanonicalTool(request.Tool, request.Arguments);
+        // Security review 2026-12-17 (H3, M2): a harness call that reaches the host's data folder (its token, script tools, MCP servers)
+        // asks every time, like a built-in tool's call: no access mode, grant or allow-list answers it, the card offers no "Always"
+        // (ApprovalGrantable.Never), and an "Always" answer allows only this call, never the harness's own session-wide allow.
+        var everyTime = ReachesDataFolder(record, request, tool, arguments, shell);
 
-        if (!request.RequiresUserInteraction)
+        if (!request.RequiresUserInteraction && !everyTime)
         {
             if (effectiveMode == "auto")
                 return new HarnessPermissionResponse(HarnessPermissionChoice.AllowOnce);
 
             // Check per-thread grants first (works in ask and allowList modes), then Settings › Tools allow-list in allowList mode.
-            if (ToolAllowList.Allows(desk.Broker.Grants(sessionId), request.Tool, request.Arguments))
+            if (ToolAllowList.Allows(desk.Broker.Grants(sessionId), tool, arguments))
                 return new HarnessPermissionResponse(HarnessPermissionChoice.AllowOnce);
 
-            if (effectiveMode == "allowList" && toolsSettings.AllowList is { Count: > 0 } allowList && ToolAllowList.Allows(allowList, request.Tool, request.Arguments))
+            if (effectiveMode == "allowList" && toolsSettings.AllowList is { Count: > 0 } allowList && ToolAllowList.Allows(allowList, tool, arguments))
                 return new HarnessPermissionResponse(HarnessPermissionChoice.AllowOnce);
         }
 
         var taskId = Interlocked.Increment(ref nextApprovalTaskId);
-        var approvalRequest = new ApprovalRequest(sessionId, AgentId: 1, taskId, request.CallId, request.Tool, (JsonObject)request.Arguments.DeepClone());
+        var approvalRequest = new ApprovalRequest(sessionId, AgentId: 1, taskId, request.CallId, tool, (JsonObject)arguments.DeepClone())
+        {
+            Grantable = everyTime ? ApprovalGrantable.Never : ApprovalGrantable.Any,
+            Notice = everyTime ? WebApproval.EveryTimeNotice : null,
+        };
         try
         {
             var decision = await desk.Broker.WaitAsync(approvalRequest, cancellationToken).ConfigureAwait(false);
@@ -330,7 +341,10 @@ internal sealed class ExternalThreadRuntime : IAsyncDisposable
             return decision.Choice switch
             {
                 ApprovalChoice.AllowOnce => new HarnessPermissionResponse(HarnessPermissionChoice.AllowOnce),
-                ApprovalChoice.AllowChat or ApprovalChoice.AllowAlways => new HarnessPermissionResponse(HarnessPermissionChoice.AllowAlways),
+                // A shell command's "Always" is PiSharp's exact command grant, checked above; the harness only allows this call, so
+                // its own "always" (ACP allow_always, Codex acceptForSession) never widens it (security review 2026-12-17, L1).
+                ApprovalChoice.AllowChat or ApprovalChoice.AllowAlways =>
+                    new HarnessPermissionResponse(shell || everyTime ? HarnessPermissionChoice.AllowOnce : HarnessPermissionChoice.AllowAlways),
                 _ => new HarnessPermissionResponse(HarnessPermissionChoice.Deny, decision.Reason),
             };
         }
@@ -338,6 +352,79 @@ internal sealed class ExternalThreadRuntime : IAsyncDisposable
         {
             return new HarnessPermissionResponse(HarnessPermissionChoice.Deny, "Cancelled");
         }
+    }
+
+    /// <summary>The prefix of the command a shell prompt gets when the harness sent none: an exact rule for it never matches a real command.</summary>
+    internal const string NoCommandShown = "(no command shown) ";
+
+    /// <summary>Whether a harness permission prompt reaches the host's data folder. Harness threads are not host sessions, so the thread's
+    /// own folder (its worktree, else its project) resolves relative paths. A file tool (Claude's Read, Write, Edit; Codex's file change;
+    /// ACP's read, edit, delete and move kinds) is checked on every file it names, and on none it counts as reaching the folder: Codex asks
+    /// for a file change outside its workspace without naming the file (a grantRoot is a folder, not a file it names).</summary>
+    private bool ReachesDataFolder(ThreadRecord? record, HarnessPermissionRequest request, string tool, JsonObject arguments, bool shell)
+    {
+        var cwd = record?.WorktreePath ?? record?.Cwd;
+        bool Reaches(string name, JsonObject json) => DataFolderGuard.Reaches(desk.Folder.Root, desk.Worktrees.Root, cwd, name, json);
+        // Every path-named argument (a command's cwd, Codex's grantRoot, a Glob or Grep path) is also scanned as a non-file tool's, so a
+        // folder above the data folder counts too: a grant on %LOCALAPPDATA% reaches it.
+        if (Reaches(request.Tool, request.Arguments) || Reaches("harness", request.Arguments)
+            || (!ReferenceEquals(arguments, request.Arguments) && Reaches(tool, arguments))) return true;
+        if (shell || HarnessFileTool(request.Tool) is not { } kind) return false;
+        var paths = HarnessFilePaths(request.Arguments);
+        return paths.Count == 0 || paths.Any(path => Reaches(kind, new JsonObject { ["path"] = path }));
+    }
+
+    /// <summary>The built-in file tool (read, write or edit) a harness tool name stands for, or null when it is not a file tool.</summary>
+    internal static string? HarnessFileTool(string tool) => tool.ToLowerInvariant() switch
+    {
+        "read" or "notebookread" or "view" or "read_file" => "read",
+        "write" or "write_file" or "create" => "write",
+        "edit" or "multiedit" or "notebookedit" or "str_replace" or "apply_patch" or "patch" or "delete" or "move" => "edit",
+        _ => null,
+    };
+
+    /// <summary>Every path a harness file tool's arguments name: the usual path keys at the top level and the "paths" list the Codex and
+    /// ACP adapters fill from a patch's files or a tool call's locations.</summary>
+    internal static IReadOnlyList<string> HarnessFilePaths(JsonObject arguments)
+    {
+        var paths = new List<string>();
+        foreach (var key in (string[])["path", "file_path", "filePath", "notebook_path", "abs_path", "absolutePath", "destination", "new_path"])
+            if (arguments[key] is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text))
+                paths.Add(text);
+        if (arguments["paths"] is JsonArray list)
+            foreach (var item in list)
+                if (item is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text))
+                    paths.Add(text);
+        return paths;
+    }
+
+    /// <summary>A harness tool prompt as PiSharp's approval card, grants and allow-list see it. Security review 2026-12-17 (L1): each harness
+    /// names its shell tool differently (Claude Code's <c>Bash</c> and <c>PowerShell</c>, ACP's <c>execute</c> kind, Codex's <c>bash</c>),
+    /// and only <c>bash</c> and <c>powershell</c> with a <c>command</c> get exact command rules (ToolAllowList.RulesFor), so "Always" on a
+    /// Claude Bash or ACP execute prompt used to allow every later command. A shell prompt becomes <c>bash</c> (or <c>powershell</c>) with its
+    /// command (an argv array is joined with spaces); one without a command gets <see cref="NoCommandShown"/> and a hash of its arguments, so
+    /// "Always" never stores a whole-tool rule. Every other tool keeps its name and arguments.</summary>
+    internal static (string Tool, JsonObject Arguments, bool Shell) CanonicalTool(string tool, JsonObject arguments)
+    {
+        var shell = tool.ToLowerInvariant() switch
+        {
+            "bash" or "execute" or "shell" => "bash",
+            "powershell" => "powershell",
+            _ => null,
+        };
+        if (shell is null) return (tool, arguments, false);
+        var canonical = (JsonObject)arguments.DeepClone();
+        var command = arguments["command"] switch
+        {
+            JsonValue value when value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text) => text,
+            JsonArray argv when argv.Count > 0 && argv.All(part => part is JsonValue item && item.TryGetValue<string>(out _)) =>
+                string.Join(" ", argv.Select(part => part!.GetValue<string>())),
+            _ => null,
+        };
+        canonical["command"] = command is { } shown && ToolAllowList.SplitCommand(shown).Count > 0
+            ? shown
+            : NoCommandShown + "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(arguments.ToJsonString(CompactJson))));
+        return (shell, canonical, true);
     }
 
     private async Task<HarnessPermissionResponse> HandlePlanApprovalInteractionAsync(HarnessPermissionRequest request, CancellationToken cancellationToken)

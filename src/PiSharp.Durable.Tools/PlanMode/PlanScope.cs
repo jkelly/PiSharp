@@ -1,7 +1,8 @@
 // PiSharp-only (decision 0005): no upstream counterpart. Plan mode's containment of `write` and `edit`: the wrapped tools run with an
 // execution environment whose mutations are checked against the plan directory, read from the plan-mode state document at execute time.
 // `bash` and `powershell` are not wrapped (owner decision 2026-10-17): the prompt asks the agent not to change anything through the shell,
-// which is not enforced.
+// which is not enforced here. Security review 2026-12-17 (M6): hosts with the Workbench's WebApproval make every shell call in plan
+// mode ask.
 using System.Collections.Immutable;
 using PiSharp.Durable.Chord;
 using PiSharp.Durable.Env;

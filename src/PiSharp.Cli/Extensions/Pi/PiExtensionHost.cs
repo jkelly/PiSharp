@@ -148,7 +148,7 @@ internal sealed partial class PiExtensionHost : IPiNodeHostPeer, IAsyncDisposabl
         var installOutput = new PiNodeRuntimeOutput(options.StandardError);
         (host.PiModules, host.RuntimeFallback) = options.PiModules is { } configured ? (configured, null)
             : options.UseCompatibilityModules ? (null, "compatibility modules explicitly selected by the embedding host")
-            : await PiNodeRuntime.EnsureAsync(options.AgentDir, options.GetEnvironment, installOutput, null, null, token).ConfigureAwait(false);
+            : await PiNodeRuntime.EnsureAsync(options.AgentDir, options.GetEnvironment, installOutput, null, token).ConfigureAwait(false);
         host._node = await PiNodeHost.StartAsync(new PiNodeHostLaunch(node, script, cwd) { StandardError = options.StandardError }, host, token).ConfigureAwait(false);
         var init = await host._node.RequestAsync("init", new JsonObject
         {

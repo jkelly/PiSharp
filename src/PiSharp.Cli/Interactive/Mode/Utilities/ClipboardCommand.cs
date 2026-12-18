@@ -95,7 +95,7 @@ internal static class ClipboardCommand
         var input = options?.Input;
         var timeoutMs = options?.TimeoutMs ?? DefaultTimeoutMs;
         var maxBufferBytes = options?.MaxBufferBytes ?? DefaultMaxBufferBytes;
-        var info = new ProcessStartInfo(command)
+        var info = new ProcessStartInfo
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -110,6 +110,9 @@ internal static class ClipboardCommand
         Process process;
         try
         {
+            // Security review 2026-12-17 (H2): CreateProcess would look for clip.exe or powershell.exe in pi's current folder first
+            // (not the helper's working directory), so the program is resolved on PATH.
+            info.FileName = PiSharp.Cli.Pi.ProgramPath.Require(command);
             process = Process.Start(info) ?? throw new InvalidOperationException("Process did not start.");
         }
         catch (Exception error) when (error is Win32Exception or InvalidOperationException or PlatformNotSupportedException or IOException)

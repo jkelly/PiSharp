@@ -898,13 +898,15 @@ internal sealed class SessionSelectorComponent : Container, IComponent, IFocusab
     /// <summary>Node's spawnSync("trash", args): exit status (null when it could not run), spawn error message and stderr.</summary>
     private static (int? Status, string? Error, string? Stderr) SpawnTrash(string[] args)
     {
-        var start = new ProcessStartInfo("trash")
+        var start = new ProcessStartInfo
         {
             UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true, RedirectStandardInput = true, CreateNoWindow = true
         };
         foreach (var arg in args) start.ArgumentList.Add(arg);
         try
         {
+            // Security review 2026-12-17 (H2): trash from PATH, as spawnSync finds it, never from the current folder.
+            start.FileName = ProgramPath.Require("trash");
             using var process = Process.Start(start);
             if (process is null) return (null, "spawnSync trash ENOENT", null);
             process.StandardInput.Close();

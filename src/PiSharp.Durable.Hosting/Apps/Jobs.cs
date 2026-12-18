@@ -950,7 +950,8 @@ internal static class JobProcess
     public static async Task<string> RunAsync(string[] argv, string cwd, CancellationToken cancellationToken)
     {
         if (argv.Length == 0) throw new ArgumentException("A command needs a program.", nameof(argv));
-        var start = new ProcessStartInfo(argv[0]) { WorkingDirectory = cwd, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        // Security review 2026-12-17 (H2): a bare program name from PATH, never from this process's current folder.
+        var start = new ProcessStartInfo(PiSharp.Internal.ExecutablePath.Require(argv[0])) { WorkingDirectory = cwd, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         foreach (var argument in argv.Skip(1)) start.ArgumentList.Add(argument);
         using var process = Process.Start(start) ?? throw new InvalidOperationException($"{argv[0]} did not start.");
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

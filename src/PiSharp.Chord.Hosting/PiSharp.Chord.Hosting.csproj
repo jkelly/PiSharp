@@ -10,4 +10,8 @@
     <ProjectReference Include="../PiSharp.Durable.Store/PiSharp.Durable.Store.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Security review 2026-12-17 (H2): programs started by bare name are looked up on PATH only (shared with PiSharp.Tui). -->
+    <Compile Include="../PiSharp.Tui/Internal/ExecutablePath.cs" Link="Internal/ExecutablePath.cs" />
+  </ItemGroup>
 </Project>

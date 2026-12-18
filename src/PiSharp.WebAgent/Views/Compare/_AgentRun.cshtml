@@ -94,7 +94,7 @@
         var waitingItems = string.Join(' ', Model.Pending.Select(item => item.Slot + ":" + item.Approval.Request.TaskId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         <div class="app-banner info mx-0 mt-2 mb-0" role="status" data-ac-approval-banner>
           <span class="ps-chip" data-tone="warn">@waitingCount waiting</span>
-          <span class="fs-7 ac-banner-text">@letter wants to run <code>@AgentColumnView.CallText(request)</code>@(request.Command is null ? " (" + request.Tool + ")" : "").@if (others.Count > 0) {<text> @AgentText.Join(others) @(others.Count == 1 ? "keeps" : "keep") running.</text>}@if (waitingCount > 1) {<text> @(waitingCount - 1) more @(waitingCount == 2 ? "call waits" : "calls wait") in @(Model.Pending.Select(item => item.Slot).Distinct().Count() > 1 ? "the columns" : "its column").</text>}</span>
+          <span class="fs-7 ac-banner-text">@letter wants to run <code>@AgentColumnView.CallText(request, 300)</code>@(request.Command is null ? " (" + request.Tool + ")" : "").@if (others.Count > 0) {<text> @AgentText.Join(others) @(others.Count == 1 ? "keeps" : "keep") running.</text>}@if (waitingCount > 1) {<text> @(waitingCount - 1) more @(waitingCount == 2 ? "call waits" : "calls wait") in @(Model.Pending.Select(item => item.Slot).Distinct().Count() > 1 ? "the columns" : "its column").</text>}</span>
           <div class="d-flex flex-wrap gap-2">
             @if (request.Command is not null && grants.Count > 0)
             {

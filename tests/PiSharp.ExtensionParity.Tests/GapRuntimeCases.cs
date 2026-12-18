@@ -22,6 +22,8 @@ internal static partial class Program
         var locked = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(directory, "package-lock.json")))!;
         Check(System.Text.Json.Nodes.JsonNode.DeepEquals(manifest!["dependencies"], locked["packages"]![""]!["dependencies"]), "lock root matches manifest dependencies");
         Equal(manifest["name"]!.GetValue<string>(), locked["name"]!.GetValue<string>(), "lock name");
+        // Security review 2026-12-17 (M11): the CLI installs from exactly this lockfile (embedded in PiSharp.Cli).
+        Check(PiNodeRuntime.Lockfile().AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(directory, "package-lock.json"))), "the CLI ships the committed fixture lockfile");
         return Task.CompletedTask;
     }
 
@@ -70,7 +72,7 @@ internal static partial class Program
             string? Env(string name) => name switch { "PISHARP_PI_RUNTIME_DIR" => root, "PI_OFFLINE" => "1", _ => null };
             var target = PiNodeRuntime.Directory(root, Env);
             Equal(Path.Combine(root, PiNodeRuntime.CacheVersion), target, "version and policy isolated target");
-            var (modules, fallback) = await PiNodeRuntime.EnsureAsync(root, Env, TextWriter.Null, null, null, CancellationToken.None);
+            var (modules, fallback) = await PiNodeRuntime.EnsureAsync(root, Env, TextWriter.Null, null, CancellationToken.None);
             Check(modules is null && fallback?.Contains("offline", StringComparison.Ordinal) == true, "offline upgrade uses explicit fallback");
             var oldBytesAfterOffline = await File.ReadAllBytesAsync(old);
             Check(bytes.SequenceEqual(oldBytesAfterOffline), "old configured runtime stays byte-for-byte available for rollback");
@@ -80,7 +82,7 @@ internal static partial class Program
             await File.WriteAllTextAsync(marker, "keep for inspection");
             var processes = new UnexpectedRuntimeInstall();
             var failed = await PiNodeRuntime.EnsureAsync(root, name => name == "PISHARP_PI_RUNTIME_DIR" ? root : null,
-                TextWriter.Null, processes, null, CancellationToken.None);
+                TextWriter.Null, processes, CancellationToken.None);
             Check(failed.NodeModules is null && failed.Fallback?.Contains("preserved", StringComparison.Ordinal) == true,
                 "unverified target is an explicit fallback");
             Equal("keep for inspection", await File.ReadAllTextAsync(marker), "unverified target preserved");
@@ -94,7 +96,7 @@ internal static partial class Program
     private sealed class UnexpectedRuntimeInstall : PiSharp.Cli.Packages.PiPackageProcesses
     {
         internal bool Called;
-        internal override string RunSync(string command, IReadOnlyList<string> args)
+        internal override string RunSync(string command, IReadOnlyList<string> args, string? cwd)
         { Called = true; throw new InvalidOperationException("Existing cache must be preserved before invoking npm."); }
     }
 }

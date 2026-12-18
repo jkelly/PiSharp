@@ -244,8 +244,13 @@ internal static partial class Program
             foreach (var old in new[] { "/css/pisharp-theme.css", "/css/app.css", "/js/stream.js", "/js/swap.js", "/lib/bootstrap/css/bootstrap.min.css", "/img/mark.svg" })
                 Equal(404, (await hub.Get(old)).Status, old + " moved to " + WebCommonAssets.Root);
             Equal(421, (await hub.SendAsync(HttpMethod.Get, WebCommonAssets.ThemeCss, host: "evil.example")).Status, "the guard runs before static files");
+            // Security review 2026-12-17 (M9): the hub's policy is the default with script-src narrowed to its own script folders, so nothing
+            // under /api/ (where the device proxy answers) loads as a script.
+            var origin = hub.Base.GetLeftPart(UriPartial.Authority);
+            string[] scriptFolders = ["/js/", WebCommonAssets.Root + "/js/", WebCommonAssets.Root + "/lib/bootstrap/js/"];
             using (var home = await hub.Http.GetAsync(hub.Base))
-                Equal(HostGuardOptions.DefaultContentSecurityPolicy, string.Join(";", home.Headers.GetValues("Content-Security-Policy")), "the hub's policy");
+                Equal(HostGuardOptions.DefaultContentSecurityPolicy.Replace("script-src 'self'", "script-src " + string.Join(' ', scriptFolders.Select(folder => origin + folder)),
+                    StringComparison.Ordinal), string.Join(";", home.Headers.GetValues("Content-Security-Policy")), "the hub's policy");
 
             // Every local file a page links, and every module the hub's scripts import, is served.
             var pages = new[] { "/", "/devices", "/executions", "/research" };
@@ -269,6 +274,8 @@ internal static partial class Program
             Check(files.Contains(WebCommonAssets.StreamJs) && files.Contains(WebCommonAssets.SwapJs) && files.Contains(WebCommonAssets.ThemeJs),
                 "the hub's scripts import the shared modules: " + string.Join(", ", files));
             foreach (var file in files) Equal(200, (await hub.Get(file)).Status, file);
+            foreach (var script in files.Where(file => file.EndsWith(".js", StringComparison.Ordinal)))
+                Check(scriptFolders.Any(folder => script.StartsWith(folder, StringComparison.Ordinal)), $"{script} is in a folder the policy allows scripts from");
         }),
     ];
 }

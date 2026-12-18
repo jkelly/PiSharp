@@ -27,6 +27,38 @@ internal static partial class Program
         playwright?.Dispose();
     }
 
+    /// <summary>Security review 2026-12-17 (M1): the token the app started as process <paramref name="processId"/> wrote to access.json in
+    /// <paramref name="data"/>, or null until it has (a file an earlier start left names another process).</summary>
+    internal static string? AccessToken(string data, int processId)
+    {
+        try
+        {
+            var path = Path.Join(data, "access.json");
+            if (!File.Exists(path)) return null;
+            string text;
+            // Shared for delete too, so reading never blocks a restart from replacing the file.
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var reader = new StreamReader(stream))
+                text = reader.ReadToEnd();
+            if (System.Text.Json.Nodes.JsonNode.Parse(text) is not System.Text.Json.Nodes.JsonObject json) return null;
+            return json["pid"]?.GetValue<int>() == processId ? json["token"]?.GetValue<string>() : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { return null; }
+    }
+
+    /// <summary>Security review 2026-12-17 (M1): signs a new browser profile in as a user does, with a one-time launch link, minted by
+    /// <paramref name="http"/> (which holds the app's token) and opened in the profile on <c>/api/health</c>, so no page loads.</summary>
+    internal static async Task SignInAsync(IBrowserContext context, HttpClient http, Uri baseUri)
+    {
+        using var minted = await http.PostAsync(new Uri(baseUri, "/api/access/launch-link"), null);
+        var text = await minted.Content.ReadAsStringAsync();
+        Equal(200, (int)minted.StatusCode, "a launch link: " + text);
+        var code = System.Text.Json.Nodes.JsonNode.Parse(text)!["code"]!.GetValue<string>();
+        var landed = await context.APIRequest.GetAsync(new Uri(baseUri, "/api/health?launch=" + Uri.EscapeDataString(code)).ToString());
+        try { Equal(200, landed.Status, "the launch link signs the profile in"); }
+        finally { await landed.DisposeAsync(); }
+    }
+
     /// <summary>A case on a fresh app (faux, its own data and work folders) in a fresh browser profile (<see cref="Window"/>). Every case ends
     /// with no page error and no console error in any of its tabs.</summary>
     internal static (string, Func<Task>) Browse(string id, Func<Agent, Window, Task> run, int width = 1440, int height = 900, string approvalMode = "ask") =>
@@ -89,6 +121,7 @@ internal static partial class Program
                 ColorScheme = scheme,
             });
             context.SetDefaultTimeout(15_000);
+            await SignInAsync(context, agent.Http, agent.Base);
             var window = new Window(agent, context, agent.Base);
             window.Page = await window.NewPageAsync();
             return window;

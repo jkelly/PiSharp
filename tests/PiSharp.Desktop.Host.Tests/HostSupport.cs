@@ -30,6 +30,9 @@ internal static partial class Program
         public string Data { get; }
         public Uri Base { get; private set; } = null!;
         public string Token { get; private set; } = "";
+        /// <summary>The app session key the tests play the app with (security review 2026-12-17, M2): given on the host's standard input and
+        /// sent by <see cref="Http"/> in X-PiSharp-App-Key. A call with <c>auth: false, token: Token</c> plays a script that only has the token.</summary>
+        public string AppKey { get; } = "test-app-key-" + Guid.NewGuid().ToString("N");
         public JsonObject Discovery { get; private set; } = [];
         public Process Process => process;
         public HttpClient Http { get; } = new() { Timeout = TimeSpan.FromSeconds(60) };
@@ -42,16 +45,23 @@ internal static partial class Program
             return LaunchAsync(root, Path.Join(root, "data"), extra ?? [], ownsRoot: true, environment);
         }
 
+        /// <param name="hostDll">Another copy of the host to run (the app session claim test puts a stand-in app beside it).</param>
         public static async Task<HostApp> LaunchAsync(string root, string data, IReadOnlyList<string> extra, bool ownsRoot,
-            IReadOnlyDictionary<string, string>? environment = null)
+            IReadOnlyDictionary<string, string>? environment = null, string? hostDll = null)
         {
             var log = new StringBuilder();
-            var process = Process.Start(StartInfo(data, extra, environment))!;
+            var info = StartInfo(data, [.. extra, "--app-key-stdin"], environment);
+            if (hostDll is not null) info.ArgumentList[0] = hostDll;
+            info.RedirectStandardInput = true;
+            var process = Process.Start(info)!;
             process.OutputDataReceived += (_, e) => { lock (log) log.AppendLine(e.Data); };
             process.ErrorDataReceived += (_, e) => { lock (log) log.AppendLine(e.Data); };
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
             var app = new HostApp(process, log, root, data, ownsRoot);
+            process.StandardInput.WriteLine(app.AppKey);
+            process.StandardInput.Close();
+            app.Http.DefaultRequestHeaders.TryAddWithoutValidation("X-PiSharp-App-Key", app.AppKey);
             try
             {
                 var hostFile = Path.Join(data, "host.json");

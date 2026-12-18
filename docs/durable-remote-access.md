@@ -23,7 +23,9 @@ terminates TLS. Bind it beyond loopback only on a network you trust completely: 
   `PISHARP_DEVICE_TOKEN` environment variable or `--token-file <path>`. It is never an argument and never part of the URL: the CLI
   refuses both, so it stays out of shell history, process listings and proxy logs.
 - The web hub keeps device tokens encrypted with Data Protection (DPAPI on Windows) and adds them to proxied requests itself; the browser
-  never sees them.
+  never sees them. Changing a device's address in the hub (on the Devices page or by importing a file) drops its stored token: enter it
+  again for the new address. The hub itself answers only with its own token (see `docs/decisions/0008-durable-network-host-and-web.md`):
+  open the one-time link it prints at start, or start it with `--open`.
 - Service definitions (below) hold no token; the device reads its token file. Backups leave it out unless `--include-secrets` asks for it.
 
 ## SSH tunnel

@@ -51,8 +51,36 @@ internal static partial class Program
             Equal(HostState.Connected, connection.State, "connected");
             Equal(host.Url, connection.Info?.Url, "the discovered URL");
             Equal("Connecting,Connected", string.Join(",", states), "the states");
-            Check(host.Seen.Any(request => request.Path == "/healthz" && request.Authorization == "Bearer " + FakeHost.Token), "GET /healthz with the bearer token");
+            // Security review 2026-12-17 (M5): the host proves itself before the token goes anywhere, and /healthz never gets it.
+            var seen = host.Seen.ToList();
+            var proof = seen.FindIndex(request => request.Method == "POST" && request.Path == "/v1/desk/host-proof");
+            Check(proof >= 0, "asked the host for its proof");
+            Equal("", seen[proof].Authorization ?? "", "without the token");
+            Check(seen.FindIndex(request => request.Authorization is { Length: > 0 }) > proof, "the token only after the proof");
+            Check(!seen.Any(request => request.Path == "/healthz" && request.Authorization is { Length: > 0 }), "no token to /healthz");
+            // M2: the app claims a session with its in-memory key and sends that key with its requests.
+            var claim = seen.Single(request => request.Method == "POST" && request.Path == "/v1/desk/app-session");
+            var key = (string?)claim.Body?["key"] ?? "";
+            Check(key.Length >= 32, "a strong app key");
+            Equal("Bearer " + FakeHost.Token, claim.Authorization, "the claim carries the token");
+            await connection.Desk.StatusAsync();
+            Equal(key, host.Seen.Last(request => request.Path == "/v1/desk/status").AppKey, "requests carry the app key");
+            Check(!File.ReadAllText(Path.Combine(host.DataDirectory, "host.json")).Contains(key, StringComparison.Ordinal), "the key is in no file");
             Check(await connection.CheckHealthAsync(), "a later health check");
+            host.ProofSecret = "not-the-token";
+            Check(!await connection.CheckHealthAsync(), "a host that can't prove itself fails the health check");
+        }),
+
+        Case("host.connection-never-sends-the-token-to-an-impostor", async () =>
+        {
+            // Security review 2026-12-17 (M5): something else listens at host.json's address (a stale port taken by another program).
+            await using var host = await FakeHost.StartAsync();
+            host.ProofSecret = "someone-else";
+            using var connection = new HostConnection(new HostConnectionOptions { DataDirectory = host.DataDirectory });
+            Check(!await connection.ConnectAsync(startIfMissing: false), "not attached");
+            Check(host.Seen.Any(request => request.Path == "/v1/desk/host-proof"), "it was asked for a proof");
+            Check(host.Seen.All(request => string.IsNullOrEmpty(request.Authorization)), "the token was never sent");
+            Check(host.Seen.All(request => !request.Path.EndsWith("/healthz", StringComparison.Ordinal)), "nothing went to /healthz");
         }),
 
         Case("host.connection-reports-an-absent-or-refusing-host", async () =>

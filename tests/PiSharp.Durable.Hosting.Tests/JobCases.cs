@@ -5,6 +5,22 @@ internal static partial class Program
 {
     internal static IEnumerable<(string, Func<Task>)> JobCases() =>
     [
+        // Security review 2026-12-17 (H2): a job's program (git in the sample jobs) is found on PATH only, never in the current folder.
+        Case("jobs.a-bare-program-name-is-never-taken-from-the-current-folder", async () =>
+        {
+            var folder = Temp("jobs-bare-program");
+            File.WriteAllText(Path.Join(folder, OperatingSystem.IsWindows() ? "pi-h2-job.exe" : "pi-h2-job"), "planted");
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(Path.Join(folder, "pi-h2-job"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var previous = Environment.CurrentDirectory;
+            try
+            {
+                Environment.CurrentDirectory = folder;
+                try { await JobProcess.RunAsync(["pi-h2-job"], folder, CancellationToken.None); throw new InvalidOperationException("the planted program started"); }
+                catch (System.ComponentModel.Win32Exception error) { Equal("spawn pi-h2-job ENOENT", error.Message, "not found on PATH"); }
+            }
+            finally { Environment.CurrentDirectory = previous; }
+        }),
+
         Case("jobs.workspace-snapshot-completes-and-saves-its-result", async () =>
         {
             await using var device = await TestDevice.OpenAsync("jobs-snapshot");

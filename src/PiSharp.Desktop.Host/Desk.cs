@@ -102,7 +102,7 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
                 return registry;
             },
         };
-        WebApproval.SetPolicy(broker, (sessionId, tool) => DeskTools.Policy(this, sessionId, tool));
+        WebApproval.SetCallPolicy(broker, (sessionId, tool, arguments) => DeskTools.Policy(this, sessionId, tool, arguments));
         var device = await DurableDeviceHost.OpenAsync(options, cancellationToken).ConfigureAwait(false);
         Volatile.Write(ref host, device);
         DeskTools.Attach(this, device);
@@ -151,6 +151,23 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
         if (store.Thread(sessionId)?.AccessMode is not { } mode) return null;
         var cwd = Volatile.Read(ref host)?.Sessions.FirstOrDefault(session => session.Id == sessionId)?.Cwd ?? NoWorkspaceRoot;
         return new ApprovalOverride(ParseMode(mode), NoWorkspaceRoot, cwd);
+    }
+
+    /// <summary>Whether a run in session <paramref name="sessionId"/> would use tools without asking: an active task run's approvals looser
+    /// than "ask", else the thread's access mode, else Settings › Tools' (security review 2026-12-17, HostSecurity.cs). False for an unknown
+    /// session (the route answers 404).</summary>
+    public bool RunsWithoutAsking(string sessionId)
+    {
+        var id = sessionId;
+        if (!Harnesses.IsExternalThread(sessionId))
+        {
+            try { id = Host.ResolveSession(sessionId).Id; }
+            catch (Exception error) when (error is HostNotFoundException or HostAmbiguousException) { return false; }
+        }
+        if (DeskTasks.ActiveLinkOf(this, id) is { } link)
+            return Host.AgentTask(link.AgentTaskId) is not { } task || HostGate.LooseApprovals(task.Approvals);
+        var mode = store.Thread(id)?.AccessMode is { } own ? ParseMode(own) : settings.Get<ToolsSettings>().ApprovalMode;
+        return mode != ToolApprovalMode.Ask;
     }
 
     /// <summary>An access mode's approval mode.</summary>
@@ -541,8 +558,15 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
     {
         var request = pending.Request;
         var source = DeskTasks.ActiveLinkOf(this, request.SessionId) is { } link ? new DeskApprovalSource("task-run", link.AgentTaskId, link.RunId) : DeskApprovalSource.Thread;
+        var everyTime = request.Grantable == ApprovalGrantable.Never;
         return new DeskApproval($"{request.SessionId}.{request.TaskId}", request.SessionId, request.AgentId, request.TaskId, request.CallId, request.Tool,
-            (JsonObject)request.Arguments.DeepClone(), pending.Since.ToUnixTimeMilliseconds(), source) { Subject = DeskTools.Subject(this, request) };
+            (JsonObject)request.Arguments.DeepClone(), pending.Since.ToUnixTimeMilliseconds(), source)
+        {
+            Subject = DeskTools.Subject(this, request),
+            // Security review 2026-12-17 (H3): the only calls that ask every time here are those DataFolderGuard stops.
+            Notice = everyTime ? DataFolderGuard.Notice : request.Notice,
+            EveryTime = everyTime,
+        };
     }
 
     public async Task AnswerApprovalAsync(string id, string? choice, string? reason, CancellationToken cancellationToken)
@@ -560,6 +584,10 @@ internal sealed class Desk(HostArguments arguments, DataFolder folder, DeskStore
         };
         // Decision 0021: an area may change the answer (computer use grants an app, not the whole tool).
         Action? afterDecided = null;
+        // Security review 2026-12-17 (H3): "always" on a call that asks every time (the data folder) allows it once and grants nothing, so
+        // it can't widen into a whole-tool grant (a write anywhere).
+        if (decision.Choice == ApprovalChoice.AllowChat && broker.Find(sessionId, taskId) is { Request.Grantable: ApprovalGrantable.Never })
+            decision = new ApprovalDecision(ApprovalChoice.AllowOnce);
         if (broker.Find(sessionId, taskId) is { } waiting) (decision, afterDecided) = DeskTools.Answer(this, waiting.Request, decision);
         var outcome = await broker.DecideAsync(sessionId, taskId, decision, cancellationToken).ConfigureAwait(false);
         if (outcome.Status == ApprovalOutcomeStatus.Decided) afterDecided?.Invoke();

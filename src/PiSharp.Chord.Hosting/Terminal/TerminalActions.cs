@@ -126,7 +126,8 @@ public sealed class TerminalActions
     private static Task OpenUrlAsync(string url, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var start = new ProcessStartInfo(OperatingSystem.IsWindows() ? "rundll32" : OperatingSystem.IsMacOS() ? "open" : "xdg-open")
+        // Security review 2026-12-17 (H2): the launcher from PATH, never from the current folder.
+        var start = new ProcessStartInfo(PiSharp.Internal.ExecutablePath.Require(OperatingSystem.IsWindows() ? "rundll32" : OperatingSystem.IsMacOS() ? "open" : "xdg-open"))
         { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = System.IO.Path.GetPathRoot(Environment.CurrentDirectory)! };
         if (OperatingSystem.IsWindows()) start.ArgumentList.Add("url.dll,FileProtocolHandler");
         start.ArgumentList.Add(url);

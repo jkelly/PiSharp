@@ -3,8 +3,9 @@
 // uses (WindowsProcessLifetime: the process starts suspended inside a private kill-on-close job, so killing the job kills every descendant,
 // where upstream runs `taskkill /F /T`, which can miss descendants whose parent already exited); on Linux and macOS the process-group
 // admission (PosixSpawnProcessAdmission: the command runs in a fresh process group, so SIGKILL to the group kills its descendants, as upstream's
-// `process.kill(-pid)` on its detached group does). Program lookup follows libuv: on Windows the working directory and then PATH, trying the
-// name as given (when it has an extension) and with .com and .exe; on Unix PATH for a bare name. The spawn checks (missing working
+// `process.kill(-pid)` on its detached group does). Program lookup follows libuv, except that on Windows a bare name is looked up on PATH
+// only, never in the working directory first (security review 2026-12-17, H2), trying the name as given (when it has an extension) and
+// with .com and .exe; on Unix PATH for a bare name. The spawn checks (missing working
 // directory, NUL bytes, command-line limits, missing or non-executable programs) are PiSharp.Tools' ShellSpawnPreflight, with Node's texts.
 using System.Collections.Immutable;
 using PiSharp.Tools;
@@ -76,10 +77,12 @@ internal abstract class LocalProcess : IAsyncDisposable
         if (OperatingSystem.IsWindows())
         {
             if (program.IndexOfAny(['/', '\\', ':']) >= 0) return Path.GetFullPath(program, workingDirectory);
-            foreach (var directory in path.Split(';').Select(entry => entry.Trim().Trim('"')).Where(entry => entry.Length > 0).Prepend(workingDirectory))
+            // Security review 2026-12-17 (H2): PATH only. libuv looks in the working directory first, so a pwsh.exe or powershell.exe
+            // planted in the workspace would run in place of the real shell; relative PATH entries are skipped for the same reason.
+            foreach (var directory in path.Split(';').Select(entry => entry.Trim().Trim('"')).Where(Path.IsPathFullyQualified))
             {
                 string candidate;
-                try { candidate = Path.GetFullPath(Path.Join(directory, program), workingDirectory); }
+                try { candidate = Path.GetFullPath(Path.Join(directory, program)); }
                 catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException) { continue; }
                 if (ShellSpawnPreflight.WindowsSearch(candidate) is not null) return candidate;
             }

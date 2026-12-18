@@ -97,7 +97,8 @@ internal static partial class Diff
     public static string RenderDiff(string diffText, RenderDiffOptions? options = null)
     {
         _ = options;
-        var lines = diffText.Split('\n');
+        // Security review 2026-12-17 (M10): a diff shows file and model text, so ANSI and other control characters are removed first.
+        var lines = ToolExecutionComponent.CleanResultText(diffText).Split('\n');
         var result = new List<string>();
 
         var i = 0;

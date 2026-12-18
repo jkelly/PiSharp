@@ -286,9 +286,11 @@ public sealed class SessionLogStore : IAsyncDisposable
         public ValueTask<ISessionLogStorage> OpenAsync(string path, bool createNew, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return ValueTask.FromResult<ISessionLogStorage>(new FileStorage(new FileStream(path,
-                createNew ? FileMode.CreateNew : FileMode.Open, FileAccess.ReadWrite, FileShare.Read, 8_192,
-                FileOptions.Asynchronous | FileOptions.SequentialScan)));
+            // Security review 2026-12-17 (L12): a new session file is 0600 on Unix and an existing one is tightened on open.
+            var stream = new FileStream(path, SessionFileModes.Options(createNew ? FileMode.CreateNew : FileMode.Open, FileAccess.ReadWrite,
+                FileShare.Read, 8_192, FileOptions.Asynchronous | FileOptions.SequentialScan));
+            if (!createNew) SessionFileModes.Restrict(stream);
+            return ValueTask.FromResult<ISessionLogStorage>(new FileStorage(stream));
         }
     }
     private sealed class FileStorage(FileStream stream) : ISessionLogStorage

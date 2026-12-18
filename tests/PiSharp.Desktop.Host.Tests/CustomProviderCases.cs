@@ -155,8 +155,14 @@ internal static partial class Program
             var args = info.ArgumentList.Where(a => a != "--faux").ToList();
             info.ArgumentList.Clear();
             foreach (var a in args) info.ArgumentList.Add(a);
+            // Security review 2026-12-17: saving a provider needs the app session key, handed over as the app does.
+            var appKey = "test-app-key-" + Guid.NewGuid().ToString("N");
+            info.ArgumentList.Add("--app-key-stdin");
+            info.RedirectStandardInput = true;
 
             var process = System.Diagnostics.Process.Start(info)!;
+            process.StandardInput.WriteLine(appKey);
+            process.StandardInput.Close();
             var log = new System.Text.StringBuilder();
             process.OutputDataReceived += (_, e) => { lock (log) log.AppendLine(e.Data); };
             process.ErrorDataReceived += (_, e) => { lock (log) log.AppendLine(e.Data); };
@@ -181,6 +187,7 @@ internal static partial class Program
                 }, "non-faux host starts", TimeSpan.FromSeconds(60));
                 var token = (await File.ReadAllTextAsync(Path.Join(data, "token"))).Trim();
                 http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                http.DefaultRequestHeaders.TryAddWithoutValidation("X-PiSharp-App-Key", appKey);
 
                 var saveBody = new JsonObject
                 {

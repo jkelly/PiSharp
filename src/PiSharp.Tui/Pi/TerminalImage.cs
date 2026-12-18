@@ -32,7 +32,9 @@ public static partial class TerminalImage
     {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo("tmux", ["display-message", "-p", "#{client_termfeatures}"])
+            // Security review 2026-12-17 (H2): tmux from PATH, never from the current (project) folder.
+            if (PiSharp.Internal.ExecutablePath.Find("tmux") is not { } tmux) return false;
+            using var process = Process.Start(new ProcessStartInfo(tmux, ["display-message", "-p", "#{client_termfeatures}"])
             { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, UseShellExecute = false });
             if (process is null) return false;
             process.StandardInput.Close();
@@ -382,8 +384,10 @@ public static partial class TerminalImage
         return new(EncodeITerm2(base64, size.Columns.ToString(CultureInfo.InvariantCulture), "auto", preserveAspectRatio: options.PreserveAspectRatio ?? true), size.Columns, size.Rows, null);
     }
 
-    /// <summary>Wraps text in an OSC 8 hyperlink.</summary>
-    public static string Hyperlink(string text, string url) => url.Length > 8192 ? text : "\u001b]8;;" + url + "\u001b\\" + text + "\u001b]8;;\u001b\\";
+    /// <summary>Wraps text in an OSC 8 hyperlink. Security review 2026-12-17 (M10): a target with a control character (an ESC or BEL
+    /// would end the OSC early and start a sequence of its own) is refused and the text is returned without a link.</summary>
+    public static string Hyperlink(string text, string url) =>
+        url.Length > 8192 || TextUtils.HasControlCharacters(url) ? text : "\u001b]8;;" + url + "\u001b\\" + text + "\u001b]8;;\u001b\\";
 
     private static string ShortenImagePath(string filename)
     {

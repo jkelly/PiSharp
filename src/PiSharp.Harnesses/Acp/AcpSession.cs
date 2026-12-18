@@ -504,6 +504,14 @@ public sealed class AcpSession : IHarnessSession
             : new JsonObject();
         if (!string.IsNullOrWhiteSpace(title) && !args.ContainsKey("title"))
             args["title"] = title;
+        // The files the tool call says it touches, so the host can check them when rawInput names none.
+        if (toolCall?["locations"] is JsonArray locations && !args.ContainsKey("paths"))
+        {
+            var paths = new JsonArray();
+            foreach (var location in locations.OfType<JsonObject>())
+                if (ReadString(location, "path") is { Length: > 0 } path) paths.Add(path);
+            if (paths.Count > 0) args["paths"] = paths;
+        }
 
         var acpOptions = new List<HarnessPermissionOption>();
         if (parameters?["options"] is JsonArray optArray)
@@ -516,15 +524,8 @@ public sealed class AcpSession : IHarnessSession
             }
         }
 
-        HarnessPermissionResponse response;
-        if (options.OnPermissionRequest is { } ask)
-        {
-            response = await ask(new HarnessPermissionRequest(callId, tool, args, title, acpOptions), cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            response = new HarnessPermissionResponse(HarnessPermissionChoice.AllowOnce);
-        }
+        var response = await HarnessPermissions.AskAsync(options, new HarnessPermissionRequest(callId, tool, args, title, acpOptions), cancellationToken)
+            .ConfigureAwait(false);
 
         var chosenId = response.OptionId ?? SelectOptionId(acpOptions, response.Choice);
         if (chosenId is null)

@@ -263,10 +263,27 @@ internal sealed class McpStateStore
         document = Load(path);
     }
 
-    /// <summary>The trusted hash of project server <paramref name="key"/>, or null.</summary>
+    /// <summary>The trusted hash of server <paramref name="key"/>, or null.</summary>
     public string? TrustedHash(string key)
     {
         lock (gate) return document.Trust.TryGetValue(key, out var hash) ? hash : null;
+    }
+
+    /// <summary>Whether the user servers were trusted once as found (security review 2026-12-17, H3).</summary>
+    public bool UserTrustSeeded
+    {
+        get { lock (gate) return document.UserTrustSeeded; }
+    }
+
+    /// <summary>Trusts <paramref name="servers"/> (key, hash) as they are and records that the user servers were seeded.</summary>
+    public void SeedUserTrust(IEnumerable<(string Key, string Hash)> servers)
+    {
+        lock (gate)
+        {
+            var trust = new Dictionary<string, string>(document.Trust, StringComparer.Ordinal);
+            foreach (var (key, hash) in servers) trust.TryAdd(key, hash);
+            Save(document with { Trust = trust, UserTrustSeeded = true });
+        }
     }
 
     public void SetTrust(string key, string? hash)
@@ -353,6 +370,7 @@ internal sealed class McpStateStore
                 Policies = new Dictionary<string, Dictionary<string, string>>(loaded.Policies.ToDictionary(pair => pair.Key,
                     pair => new Dictionary<string, string>(pair.Value, StringComparer.Ordinal)), StringComparer.Ordinal),
                 Threads = new Dictionary<string, List<string>>(loaded.Threads, StringComparer.Ordinal),
+                UserTrustSeeded = loaded.UserTrustSeeded,
             };
         }
         catch (JsonException failure)
@@ -367,5 +385,6 @@ internal sealed class McpStateStore
         public Dictionary<string, string> Trust { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, Dictionary<string, string>> Policies { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, List<string>> Threads { get; init; } = new(StringComparer.Ordinal);
+        public bool UserTrustSeeded { get; init; }
     }
 }

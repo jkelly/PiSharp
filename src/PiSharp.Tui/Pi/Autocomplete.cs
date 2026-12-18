@@ -143,7 +143,9 @@ public sealed class CombinedAutocompleteProvider(IReadOnlyList<SlashCommand> com
         if (token.IsCancellationRequested) return [];
         try
         {
-            var start = new ProcessStartInfo(fd) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, StandardOutputEncoding = Encoding.UTF8 };
+            // Security review 2026-12-17 (H2): a bare fd name from PATH, never from the current (project) folder.
+            if (PiSharp.Internal.ExecutablePath.Find(fd) is not { } file) return [];
+            var start = new ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, StandardOutputEncoding = Encoding.UTF8 };
             foreach (var arg in args) start.ArgumentList.Add(arg);
             using var process = Process.Start(start);
             if (process is null) return [];

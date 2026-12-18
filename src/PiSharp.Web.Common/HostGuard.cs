@@ -16,9 +16,11 @@ public sealed class HostGuard
     private readonly HashSet<string> hosts;
     private readonly HashSet<int> ports;
     private readonly PathString[] jsonPaths;
+    private readonly string[] scriptPaths;
 
     /// <summary>A guard in front of <paramref name="next"/>, with its options read once.</summary>
-    /// <exception cref="ArgumentException">A <see cref="HostGuardOptions.JsonPaths"/> entry does not start with <c>/</c>.</exception>
+    /// <exception cref="ArgumentException">A <see cref="HostGuardOptions.JsonPaths"/> entry does not start with <c>/</c>, or a
+    /// <see cref="HostGuardOptions.ScriptPaths"/> entry does not start with <c>/</c> or holds a space, <c>;</c> or <c>,</c>.</exception>
     public HostGuard(RequestDelegate next, IOptions<HostGuardOptions> options)
     {
         this.next = next;
@@ -27,6 +29,9 @@ public sealed class HostGuard
             StringComparer.OrdinalIgnoreCase);
         ports = [.. this.options.AllowedPorts];
         jsonPaths = [.. this.options.JsonPaths.Select(path => new PathString(path))];
+        scriptPaths = [.. this.options.ScriptPaths];
+        if (scriptPaths.FirstOrDefault(path => !path.StartsWith('/') || path.Any(c => char.IsWhiteSpace(c) || c is ';' or ',')) is { } bad)
+            throw new ArgumentException($"A script path must start with / and hold no space, ; or ,: \"{bad}\".", nameof(options));
     }
 
     /// <summary>Answers 421, 403 or 415 itself, or passes the request on with the Content-Security-Policy header.</summary>
@@ -59,7 +64,9 @@ public sealed class HostGuard
                 return;
             }
         }
-        if (options.ContentSecurityPolicy is { Length: > 0 } policy) http.Response.Headers.ContentSecurityPolicy = policy;
+        if (options.ContentSecurityPolicy is { Length: > 0 } policy)
+            http.Response.Headers.ContentSecurityPolicy = scriptPaths.Length == 0 ? policy
+                : HostGuardOptions.ScopeScripts(policy, $"{http.Request.Scheme}://{host.Host}{(host.Port is { } port ? ":" + port : "")}", scriptPaths);
         await next(http).ConfigureAwait(false);
     }
 }

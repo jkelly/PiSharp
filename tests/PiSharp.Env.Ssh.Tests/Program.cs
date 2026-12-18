@@ -114,6 +114,26 @@ internal static class Program
                 await using var ssh = new SshConnection(new() { Host = "fixture", HostKeyAlias = "fixed-alias", KnownHostsFile = Target().KnownHostsFile, Ssh = Target().Ssh, Catalog = catalog });
                 var error = await ThrowsAsync<RemoteError>(() => ssh.Connection.InfoAsync()); Check(error.Message.Contains("version"), "catalog version pinned at handshake");
             });
+            await Case("bare-ssh-name-is-found-on-path-only", async () =>
+            {
+                // Security review 2026-12-17: a bare ssh name (the default "ssh") is looked up on PATH only, never in this application's
+                // folder or the current folder, where Windows' CreateProcess would look first.
+                var name = Path.GetFileName(Target().Ssh); // PiSharp.Env.Ssh.Tests.exe on Windows
+                var path = Environment.GetEnvironmentVariable("PATH"); var cwd = Environment.CurrentDirectory;
+                try
+                {
+                    Mode("linux");
+                    Environment.SetEnvironmentVariable("PATH", Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory) + Path.PathSeparator + path);
+                    Check((await Ssh.DetectPlatformAsync(Target() with { Ssh = name })).Platform == "linux", "a bare name found on PATH");
+                    var empty = Directory.CreateDirectory(Path.Combine(root, "empty-path")).FullName;
+                    Environment.SetEnvironmentVariable("PATH", empty + Path.PathSeparator + "." + Path.PathSeparator + path);
+                    Environment.CurrentDirectory = AppContext.BaseDirectory;
+                    var before = ReadLog().Length;
+                    var error = await ThrowsAsync<SshException>(() => Ssh.DetectPlatformAsync(Target() with { Ssh = name }));
+                    Check(error.Message == "Could not start SSH transport." && ReadLog().Length == before, "not taken from the current or application folder: " + error.Message);
+                }
+                finally { Environment.SetEnvironmentVariable("PATH", path); Environment.CurrentDirectory = cwd; }
+            });
             Console.WriteLine($"Passed {passed} offline SSH cases.");
         }
         finally { Environment.SetEnvironmentVariable("PISHARP_SSH_FIXTURE", null); Directory.Delete(root, true); }

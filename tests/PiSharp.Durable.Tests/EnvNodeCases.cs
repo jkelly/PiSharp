@@ -429,6 +429,23 @@ internal static partial class Program
                 "result: " + result);
         })),
 
+        // Security review 2026-12-17 (H2): a bare program name is looked up on PATH only, never in the working directory (where libuv
+        // and CreateProcess look first on Windows), so a pwsh.exe planted in the workspace cannot stand in for the real one.
+        EnvCase("argv-program-is-not-taken-from-the-working-directory", async (root, env) =>
+        {
+            var probe = "pi-h2-probe-" + Guid.NewGuid().ToString("N")[..8];
+            File.WriteAllText(Path.Combine(root, probe + (OperatingSystem.IsWindows() ? ".exe" : "")), "not a program");
+            var result = await env.ExecAsync(new[] { probe }, null, EnvContext);
+            Check(!result.IsOk && result.Error.Code == ExecutionErrorCode.SpawnError && result.Error.Message == $"spawn {probe} ENOENT", "result: " + result);
+            if (!OperatingSystem.IsWindows()) return;
+            // A relative PATH entry would name the working directory too.
+            result = await env.ExecAsync(new[] { probe }, new ShellExecOptions { Env = new Dictionary<string, string> { ["PATH"] = "." } }, EnvContext);
+            Check(!result.IsOk && result.Error.Message == $"spawn {probe} ENOENT", "relative PATH entry: " + result);
+            // A name with a directory part still means the working directory, as given.
+            result = await env.ExecAsync(new[] { @".\" + probe }, null, EnvContext);
+            Check(!result.IsOk && !result.Error.Message.Contains("ENOENT", StringComparison.Ordinal), "explicit path is resolved: " + result);
+        }),
+
         EnvCase("returns-non-zero-command-exit-codes-as-successful-execution-results", async (root, env) =>
             Equal(new ShellExecResult(7), (await env.ExecAsync("exit 7", null, EnvContext)).GetOrThrow(), "result")),
 

@@ -110,7 +110,9 @@ internal static partial class Program
             var exchange = endpoint.Bodies[0];
             Equal("authorization_code", exchange.GetProperty("grant_type").GetString(), "grant");
             Equal("code-123", exchange.GetProperty("code").GetString(), "code");
-            Equal(state, exchange.GetProperty("state").GetString(), "state is the verifier");
+            Equal(state, exchange.GetProperty("state").GetString(), "state of the authorize URL");
+            // Security review 2026-12-17 (L9): the state is not the PKCE verifier.
+            Check(exchange.GetProperty("code_verifier").GetString() != state, "state is independent of the verifier");
             Equal(AnthropicOAuth.CopyCodeRedirectUri, exchange.GetProperty("redirect_uri").GetString(), "redirect");
             var expires = 1_800_000_000_000 + 3_600_000 - 300_000;
             Equal("{\n  \"openai\": {\n    \"type\": \"api_key\",\n    \"key\": \"kept\"\n  },\n  \"anthropic\": {\n    \"type\": \"oauth\",\n    \"refresh\": \"refresh-1\",\n" +

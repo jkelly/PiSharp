@@ -147,6 +147,7 @@ public sealed class CodexAppServerSession : IHarnessSession
     private string? activeModelId;
     private string? activeThinkingLevel;
     private string currentAccessMode;
+    private int currentPlanMode;
     private string? activeTurnId;
     private int disposed;
 
@@ -157,7 +158,30 @@ public sealed class CodexAppServerSession : IHarnessSession
         activeModelId = options.ModelId;
         activeThinkingLevel = options.ThinkingLevel;
         currentAccessMode = options.AccessMode;
+        currentPlanMode = options.PlanMode ? 1 : 0;
     }
+
+    // Security review 2026-12-17 (M8): PiSharp pins Codex's approval policy and sandbox on every thread/start, thread/resume and turn/start
+    // instead of leaving them to the person's ~/.codex/config.toml, where an on-request policy with a full-access sandbox ran every command
+    // without PiSharp's approval card. Ask and Allow list map to "untrusted": Codex asks before anything but its known-safe read-only
+    // commands, and PiSharp answers from the thread's grants and Settings › Tools' allow-list. Full access (auto) maps to "never". The
+    // sandbox is read-only in plan mode, danger-full-access when the person chose Full access, and workspace-write otherwise. The values are
+    // those of codex app-server's v2 schema (codex app-server generate-json-schema, codex-cli 0.174.0).
+
+    /// <summary>The Codex <c>approvalPolicy</c> for a PiSharp access mode: <c>never</c> for <c>auto</c>, else <c>untrusted</c>.</summary>
+    internal static string ApprovalPolicyFor(string? accessMode) => IsFullAccess(accessMode) ? "never" : "untrusted";
+
+    /// <summary>The Codex <c>sandbox</c> mode of <c>thread/start</c> and <c>thread/resume</c>.</summary>
+    internal static string SandboxModeFor(string? accessMode, bool planMode) =>
+        planMode ? "read-only" : IsFullAccess(accessMode) ? "danger-full-access" : "workspace-write";
+
+    /// <summary>The Codex <c>sandboxPolicy</c> of <c>turn/start</c> (the same choice as <see cref="SandboxModeFor"/>).</summary>
+    internal static JsonObject SandboxPolicyFor(string? accessMode, bool planMode) => new()
+    {
+        ["type"] = planMode ? "readOnly" : IsFullAccess(accessMode) ? "dangerFullAccess" : "workspaceWrite",
+    };
+
+    private static bool IsFullAccess(string? accessMode) => string.Equals(accessMode, "auto", StringComparison.OrdinalIgnoreCase);
 
     public string HarnessId => HarnessIds.Codex;
     public string? ExternalSessionId { get; private set; }
@@ -207,7 +231,8 @@ public sealed class CodexAppServerSession : IHarnessSession
         }, cancellationToken).ConfigureAwait(false);
         await rpc.NotifyAsync("initialized", null, cancellationToken).ConfigureAwait(false);
 
-        var approvalPolicy = string.Equals(options.AccessMode, "auto", StringComparison.OrdinalIgnoreCase) ? "never" : "on-request";
+        var approvalPolicy = ApprovalPolicyFor(options.AccessMode);
+        var sandbox = SandboxModeFor(options.AccessMode, options.PlanMode);
         JsonObject? threadResult = null;
         if (!string.IsNullOrWhiteSpace(options.ResumeSessionId))
         {
@@ -218,6 +243,7 @@ public sealed class CodexAppServerSession : IHarnessSession
                     ["threadId"] = options.ResumeSessionId,
                     ["cwd"] = options.WorkingDirectory,
                     ["approvalPolicy"] = approvalPolicy,
+                    ["sandbox"] = sandbox,
                 }, cancellationToken).ConfigureAwait(false) as JsonObject;
             }
             catch (JsonRpcRemoteException)
@@ -232,6 +258,7 @@ public sealed class CodexAppServerSession : IHarnessSession
             {
                 ["cwd"] = options.WorkingDirectory,
                 ["approvalPolicy"] = approvalPolicy,
+                ["sandbox"] = sandbox,
             };
             if (!string.IsNullOrWhiteSpace(options.ModelId)) startParams["model"] = options.ModelId;
             threadResult = await rpc.RequestAsync("thread/start", startParams, cancellationToken).ConfigureAwait(false) as JsonObject;
@@ -263,9 +290,10 @@ public sealed class CodexAppServerSession : IHarnessSession
         if (ActiveModelId is { Length: > 0 } model) turnParams["model"] = model;
         if (Volatile.Read(ref activeThinkingLevel) is { Length: > 0 } effort && !string.Equals(effort, "off", StringComparison.OrdinalIgnoreCase))
             turnParams["effort"] = effort;
-        turnParams["approvalPolicy"] = string.Equals(Volatile.Read(ref currentAccessMode), "auto", StringComparison.OrdinalIgnoreCase)
-            ? "never"
-            : "on-request";
+        var accessMode = Volatile.Read(ref currentAccessMode);
+        var planMode = Volatile.Read(ref currentPlanMode) != 0;
+        turnParams["approvalPolicy"] = ApprovalPolicyFor(accessMode);
+        turnParams["sandboxPolicy"] = SandboxPolicyFor(accessMode, planMode);
 
         var result = await rpc.RequestAsync("turn/start", turnParams, cancellationToken).ConfigureAwait(false) as JsonObject;
         var turnId = ReadString(result?["turn"] as JsonObject, "id")
@@ -296,7 +324,12 @@ public sealed class CodexAppServerSession : IHarnessSession
         return Task.CompletedTask;
     }
 
-    public Task SetPlanModeAsync(bool enabled, CancellationToken cancellationToken) => Task.CompletedTask;
+    /// <summary>Codex has no plan mode of its own; the flag only makes the next turns' sandbox read-only.</summary>
+    public Task SetPlanModeAsync(bool enabled, CancellationToken cancellationToken)
+    {
+        Volatile.Write(ref currentPlanMode, enabled ? 1 : 0);
+        return Task.CompletedTask;
+    }
 
     public Task SetAccessModeAsync(string accessMode, CancellationToken cancellationToken)
     {
@@ -409,13 +442,20 @@ public sealed class CodexAppServerSession : IHarnessSession
             else if (parameters?["command"] is JsonArray cmdArr) args["command"] = string.Join(" ", cmdArr.Select(n => n?.ToString() ?? ""));
             if (ReadString(parameters, "reason") is { } reason) args["reason"] = reason;
             if (ReadString(parameters, "cwd") is { } cwd) args["cwd"] = cwd;
+            // The files a patch touches (applyPatchApproval's fileChanges keys, a changes list's paths) and the folder a file change asks to
+            // write in (grantRoot), so the host can check them; item/fileChange/requestApproval names no file, and the host then asks.
+            if (ReadString(parameters, "grantRoot") is { } grantRoot) args["grantRoot"] = grantRoot;
+            var paths = new JsonArray();
+            if (parameters?["fileChanges"] is JsonObject fileChanges)
+                foreach (var (path, _) in fileChanges) paths.Add(path);
+            if (parameters?["changes"] is JsonArray changes)
+                foreach (var change in changes.OfType<JsonObject>())
+                    if (ReadString(change, "path") is { } path) paths.Add(path);
+            if (paths.Count > 0) args["paths"] = paths;
 
-            var decision = HarnessPermissionChoice.AllowOnce;
-            if (options.OnPermissionRequest is { } ask)
-            {
-                var reply = await ask(new HarnessPermissionRequest(callId, tool, args, ReadString(parameters, "reason")), cancellationToken).ConfigureAwait(false);
-                decision = reply.Choice;
-            }
+            var reply = await HarnessPermissions.AskAsync(options, new HarnessPermissionRequest(callId, tool, args, ReadString(parameters, "reason")), cancellationToken)
+                .ConfigureAwait(false);
+            var decision = reply.Choice;
 
             var codexDecision = decision switch
             {

@@ -7,6 +7,12 @@
 //
 // Plugins are full trust: a load context is not a sandbox. Assemblies named PiSharp.* (and SharedAssemblies) always come from the host, so
 // a plugin implements the host's contract types; its other dependencies load from its folder first, then from the host.
+//
+// Security review 2026-12-17 (L13): a load reads the plugin folder once (PluginSnapshot): every file's bytes and SHA-256. The trust pin is
+// the folder's SHA-256 (FolderSha256: every file, its path and hash), not the entry assembly's alone, so dependencies, deps.json, the
+// manifest and native libraries are pinned too; and the manifest, the entry and every managed dependency load from those same bytes, so a
+// file swapped after the check never runs. A file that was not in the folder when it was read does not load from it. Native libraries load
+// from their path (the OS loads them), so each is held open against writes while its hash is checked again and it loads.
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.Loader;
@@ -60,9 +66,10 @@ public sealed class AgentPluginAttribute(Type entryType) : Attribute
     public Type EntryType { get; } = entryType ?? throw new ArgumentNullException(nameof(entryType));
 }
 
-/// <summary>A folder the host trusts plugins from, optionally pinned to the exact bytes of the entry assembly.</summary>
+/// <summary>A folder the host trusts plugins from, optionally pinned to the exact bytes of a plugin folder.</summary>
 /// <param name="Path">A plugin folder, or a folder of plugin folders.</param>
-/// <param name="Sha256">The SHA-256 of the entry assembly (hex); null trusts any build there.</param>
+/// <param name="Sha256">The plugin folder's SHA-256 (hex, <see cref="AgentPluginLoader.FolderSha256"/>), which covers every file in it; null
+/// trusts any build there. (Before security review 2026-12-17 it was the entry assembly's SHA-256 alone; such a pin no longer matches.)</param>
 public sealed record PluginTrust(string Path, string? Sha256 = null);
 
 /// <summary>Raised when a plugin is not trusted.</summary>
@@ -122,6 +129,14 @@ public sealed class AgentPluginLoader : IAsyncDisposable
 
     /// <summary>The options.</summary>
     public AgentPluginLoaderOptions Options { get; }
+
+    /// <summary>The SHA-256 (hex) of plugin folder <paramref name="directory"/> as <see cref="PluginTrust.Sha256"/> pins it: of each file's
+    /// path (relative, <c>/</c> separators) and SHA-256, in path order. Every file counts, in subfolders too, hidden ones included.</summary>
+    public static string FolderSha256(string directory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        return PluginSnapshot.Read(Path.GetFullPath(directory)).Sha256;
+    }
 
     /// <summary>The loaded plugins.</summary>
     public IReadOnlyList<AgentPluginInfo> Plugins
@@ -196,12 +211,14 @@ public sealed class AgentPluginLoader : IAsyncDisposable
         await line.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var manifest = PluginManifest.Read(directory);
+            CheckTrusted(directory);
+            var snapshot = PluginSnapshot.Read(directory);
+            CheckPin(directory, snapshot);
+            var manifest = PluginManifest.Read(directory, snapshot);
             Loaded? previous;
             lock (plugins) plugins.TryGetValue(manifest.Id, out previous);
             var assemblyPath = Path.GetFullPath(Path.Combine(directory, manifest.Assembly));
-            CheckTrust(directory, assemblyPath);
-            var generation = await StageAsync(manifest, directory, assemblyPath, (previous?.Generation.Number ?? 0) + 1, cancellationToken).ConfigureAwait(false);
+            var generation = await StageAsync(manifest, snapshot, assemblyPath, (previous?.Generation.Number ?? 0) + 1, cancellationToken).ConfigureAwait(false);
             try
             {
                 var source = previous?.Source ?? new PluginToolSource(manifest.SourceId);
@@ -223,26 +240,30 @@ public sealed class AgentPluginLoader : IAsyncDisposable
         }
     }
 
-    private void CheckTrust(string directory, string assemblyPath)
+    /// <summary>The trust entries whose folder holds <paramref name="directory"/>; refused when there are none.</summary>
+    private List<PluginTrust> CheckTrusted(string directory)
     {
         static string Folder(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)) + Path.DirectorySeparatorChar;
         var folder = Folder(directory);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var matches = Options.Trust.Where(trust => folder.StartsWith(Folder(trust.Path), comparison)).ToList();
-        if (matches.Count == 0) throw new PluginTrustException($"The plugin in '{directory}' is not in a trusted folder (AgentPluginLoaderOptions.Trust).");
-        if (matches.All(trust => trust.Sha256 is not null))
-        {
-            var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assemblyPath)));
-            if (!matches.Any(trust => string.Equals(trust.Sha256, hash, StringComparison.OrdinalIgnoreCase)))
-                throw new PluginTrustException($"The plugin assembly '{assemblyPath}' does not match its trusted SHA-256 (it is {hash}).");
-        }
+        return matches.Count > 0 ? matches : throw new PluginTrustException($"The plugin in '{directory}' is not in a trusted folder (AgentPluginLoaderOptions.Trust).");
+    }
+
+    /// <summary>When every trust entry for <paramref name="directory"/> pins a hash, one must be the folder's as it was read.</summary>
+    private void CheckPin(string directory, PluginSnapshot snapshot)
+    {
+        var matches = CheckTrusted(directory);
+        if (matches.All(trust => trust.Sha256 is not null) && !matches.Any(trust => string.Equals(trust.Sha256, snapshot.Sha256, StringComparison.OrdinalIgnoreCase)))
+            throw new PluginTrustException($"The plugin folder '{directory}' does not match its trusted SHA-256 (it is {snapshot.Sha256}). A pin covers every " +
+                "file in the folder (AgentPluginLoader.FolderSha256), not the entry assembly alone.");
     }
 
     /// <summary>Loads the assembly into a fresh context and runs its entry into a staging context.</summary>
-    private async Task<PluginGeneration> StageAsync(PluginManifest manifest, string directory, string assemblyPath, int number, CancellationToken cancellationToken)
+    private async Task<PluginGeneration> StageAsync(PluginManifest manifest, PluginSnapshot snapshot, string assemblyPath, int number, CancellationToken cancellationToken)
     {
-        if (!File.Exists(assemblyPath)) throw new PluginLoadException($"Plugin '{manifest.Id}' has no assembly '{manifest.Assembly}'.");
-        var context = new PluginLoadContext(manifest.Id + "#" + number, assemblyPath, Options.SharedAssemblies);
+        if (snapshot.Bytes(assemblyPath) is null) throw new PluginLoadException($"Plugin '{manifest.Id}' has no assembly '{manifest.Assembly}'.");
+        var context = new PluginLoadContext(manifest.Id + "#" + number, assemblyPath, Options.SharedAssemblies, snapshot);
         var generation = new PluginGeneration(manifest.Id, number, context);
         try
         {
@@ -486,14 +507,15 @@ internal sealed record PluginManifest(string Id, string Assembly, string? EntryT
 {
     public string SourceId => "plugin." + Id;
 
-    public static PluginManifest Read(string directory)
+    /// <summary>The manifest of <paramref name="directory"/> from <paramref name="snapshot"/>, the bytes the trust check hashed.</summary>
+    public static PluginManifest Read(string directory, PluginSnapshot snapshot)
     {
-        var path = Path.Combine(directory, AgentPluginLoader.ManifestName);
-        if (!File.Exists(path)) throw new PluginLoadException($"'{directory}' has no {AgentPluginLoader.ManifestName}.");
+        var path = Path.GetFullPath(Path.Combine(directory, AgentPluginLoader.ManifestName));
+        if (snapshot.Bytes(path) is not { } bytes) throw new PluginLoadException($"'{directory}' has no {AgentPluginLoader.ManifestName}.");
         JsonElement root;
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            using var document = JsonDocument.Parse(bytes);
             root = document.RootElement.Clone();
         }
         catch (JsonException error)
@@ -519,32 +541,100 @@ internal sealed record PluginManifest(string Id, string Assembly, string? EntryT
     }
 }
 
-/// <summary>A plugin's collectible load context, loading byte copies so the plugin's files stay replaceable.</summary>
-internal sealed class PluginLoadContext(string name, string entryPath, IReadOnlyList<string> shared)
+/// <summary>A plugin's collectible load context, loading the bytes of the plugin folder as it was read and checked (security review
+/// 2026-12-17, L13), so the plugin's files stay replaceable and a file changed since then never loads.</summary>
+internal sealed class PluginLoadContext(string name, string entryPath, IReadOnlyList<string> shared, PluginSnapshot snapshot)
     : AssemblyLoadContext("PiSharp.CustomAgents.Plugin:" + name, isCollectible: true)
 {
+    // The resolver reads the folder's deps.json itself; it only maps names to paths, and only paths in the snapshot load.
     private readonly AssemblyDependencyResolver resolver = new(entryPath);
 
-    public Assembly LoadEntry() => LoadCopy(entryPath);
+    public Assembly LoadEntry() => LoadCopy(entryPath) ?? throw new PluginLoadException($"'{entryPath}' is not in the plugin folder as it was read.");
 
     protected override Assembly? Load(AssemblyName assemblyName)
     {
         // The host's contracts are shared, so the plugin implements the host's types; returning null takes the host's copy.
         if (assemblyName.Name is { } simple && (simple.StartsWith("PiSharp.", StringComparison.Ordinal) || shared.Contains(simple, StringComparer.Ordinal)))
             return null;
-        return resolver.ResolveAssemblyToPath(assemblyName) is { } path && File.Exists(path) ? LoadCopy(path) : null;
+        return resolver.ResolveAssemblyToPath(assemblyName) is { } path ? LoadCopy(path) : null;
     }
 
     protected override nint LoadUnmanagedDll(string unmanagedDllName) =>
-        resolver.ResolveUnmanagedDllToPath(unmanagedDllName) is { } path ? LoadUnmanagedDllFromPath(path) : 0;
+        resolver.ResolveUnmanagedDllToPath(unmanagedDllName) is { } path ? LoadNative(path) : 0;
 
-    private Assembly LoadCopy(string path)
+    /// <summary>The assembly at <paramref name="path"/> from the snapshot's bytes; null (the host resolves it) when the folder had no such file.</summary>
+    private Assembly? LoadCopy(string path)
     {
-        using var image = new MemoryStream(File.ReadAllBytes(path), writable: false);
-        var symbols = Path.ChangeExtension(path, ".pdb");
-        if (!File.Exists(symbols)) return LoadFromStream(image);
-        using var pdb = new MemoryStream(File.ReadAllBytes(symbols), writable: false);
+        if (snapshot.Bytes(path) is not { } bytes) return null;
+        using var image = new MemoryStream(bytes, writable: false);
+        if (snapshot.Bytes(Path.ChangeExtension(path, ".pdb")) is not { } symbols) return LoadFromStream(image);
+        using var pdb = new MemoryStream(symbols, writable: false);
         return LoadFromStream(image, pdb);
+    }
+
+    /// <summary>Loads a native library of the snapshot from its path, held open against writes, deletes and renames while its bytes are checked
+    /// again and it loads.</summary>
+    private nint LoadNative(string path)
+    {
+        var expected = snapshot.Sha256Of(path) ?? throw new PluginLoadException($"The native library '{path}' is not in the plugin folder as it was read.");
+        using var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (!SHA256.HashData(held).AsSpan().SequenceEqual(expected))
+            throw new PluginLoadException($"The native library '{path}' changed after the plugin folder was checked.");
+        return LoadUnmanagedDllFromPath(path);
+    }
+}
+
+/// <summary>A plugin folder read once: every file's bytes and SHA-256, and the folder's SHA-256 (security review 2026-12-17, L13).</summary>
+internal sealed class PluginSnapshot
+{
+    private const int MaxFiles = 10_000;
+    private const long MaxBytes = 1L << 30;
+    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private readonly Dictionary<string, (byte[] Bytes, byte[] Sha256)> files;
+
+    private PluginSnapshot(Dictionary<string, (byte[] Bytes, byte[] Sha256)> files, string sha256)
+    {
+        this.files = files;
+        Sha256 = sha256;
+    }
+
+    /// <summary>The folder's SHA-256 (upper-case hex), as <see cref="AgentPluginLoader.FolderSha256"/> computes it.</summary>
+    public string Sha256 { get; }
+
+    /// <summary>The bytes the folder held at <paramref name="path"/> when it was read; null when it held no such file.</summary>
+    public byte[]? Bytes(string path) => files.TryGetValue(Path.GetFullPath(path), out var file) ? file.Bytes : null;
+
+    /// <summary>The SHA-256 of the file at <paramref name="path"/> when the folder was read; null when it held no such file.</summary>
+    public byte[]? Sha256Of(string path) => files.TryGetValue(Path.GetFullPath(path), out var file) ? file.Sha256 : null;
+
+    /// <summary>Reads every file of <paramref name="directory"/> (a full path), subfolders and hidden files included; linked subfolders are
+    /// not followed.</summary>
+    public static PluginSnapshot Read(string directory)
+    {
+        if (!System.IO.Directory.Exists(directory)) throw new PluginLoadException($"The plugin folder '{directory}' does not exist.");
+        var files = new Dictionary<string, (byte[] Bytes, byte[] Sha256)>(PathComparer);
+        var lines = new List<string>();
+        long total = 0;
+        var pending = new Stack<string>();
+        pending.Push(directory);
+        while (pending.TryPop(out var folder))
+        {
+            foreach (var sub in System.IO.Directory.EnumerateDirectories(folder))
+                if ((File.GetAttributes(sub) & FileAttributes.ReparsePoint) == 0) pending.Push(sub);
+            foreach (var path in System.IO.Directory.EnumerateFiles(folder))
+            {
+                var bytes = File.ReadAllBytes(path);
+                total += bytes.Length;
+                if (files.Count >= MaxFiles || total > MaxBytes)
+                    throw new PluginLoadException($"The plugin folder '{directory}' holds more than {MaxFiles} files or {MaxBytes >> 20} MB.");
+                var hash = SHA256.HashData(bytes);
+                var full = Path.GetFullPath(path);
+                files[full] = (bytes, hash);
+                lines.Add(Path.GetRelativePath(directory, full).Replace(Path.DirectorySeparatorChar, '/') + "\0" + Convert.ToHexStringLower(hash) + "\n");
+            }
+        }
+        lines.Sort(StringComparer.Ordinal);
+        return new PluginSnapshot(files, Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Concat(lines)))));
     }
 }
 

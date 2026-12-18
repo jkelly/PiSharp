@@ -19,4 +19,8 @@
     <ProjectReference Include="../PiSharp.Durable.Sqlite/PiSharp.Durable.Sqlite.csproj" />
     <ProjectReference Include="../PiSharp.Durable.Tools/PiSharp.Durable.Tools.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Security review 2026-12-17 (H2): programs started by bare name are looked up on PATH only (shared with PiSharp.Tui). -->
+    <Compile Include="../PiSharp.Tui/Internal/ExecutablePath.cs" Link="Internal/ExecutablePath.cs" />
+  </ItemGroup>
 </Project>

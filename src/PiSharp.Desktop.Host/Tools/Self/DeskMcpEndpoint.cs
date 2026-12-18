@@ -167,6 +167,23 @@ internal static class DeskMcpEndpoint
             _ => null,
         };
         if (arguments is null) return Error(id, -32602, "Invalid params: arguments must be an object.");
+        // Security review 2026-12-17 (M2): with the token alone a thread can't start looser than "ask", as on POST /v1/desk/threads.
+        if (name == "desk_start_thread" && arguments["accessMode"] is JsonValue access && access.TryGetValue<string>(out var mode) && mode != "ask")
+            return Result(id, Content("Outside clients can start a thread only with accessMode \"ask\" or none; change it in PiSharp Desktop.", true));
+        // (Round 4) and without one the thread asks, whatever Settings › Tools says (as POST /v1/desk/threads without the app key).
+        if (name == "desk_start_thread" && arguments["accessMode"] is null) arguments["accessMode"] = "ask";
+        // Nor add an MCP server or change its command (it runs as soon as it is saved), nor let a task run tools without asking (HostSecurity.cs).
+        if (name == "desk_add_mcp_server" || (name == "desk_update_mcp_server" && arguments.ContainsKey("config")))
+            return Result(id, Content("Outside clients can't add an MCP server or change its command; do it in PiSharp Desktop (Settings › Tools & MCP).", true));
+        if (name is "desk_create_task" or "desk_update_task")
+        {
+            var stored = name == "desk_update_task" && arguments["taskId"] is JsonValue task && task.TryGetValue<string>(out var taskId)
+                ? desk.Host.AgentTask(taskId)?.Approvals : null;
+            var change = (JsonObject)arguments.DeepClone();
+            change.Remove("taskId");
+            if (HostGate.TaskChangeNeedsAppKey(change, stored))
+                return Result(id, Content("Outside clients can't let an Agent Task run tools without asking (approvals auto-allow or allow rules); make it ask, or change it in PiSharp Desktop.", true));
+        }
         try
         {
             return Result(id, Content(await SelfTools.RunAsync(desk, name, arguments, null, cancellationToken).ConfigureAwait(false), false));

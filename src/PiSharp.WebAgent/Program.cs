@@ -2,6 +2,8 @@
 // --urls names another loopback address, keeps its data under %LOCALAPPDATA%\PiSharpWebAgent (PISHARP_WEBAGENT_DATA or --data <folder>
 // move it), and with --faux runs offline on faux models. The core (hosting, data, contracts, shell) is WebAgentHost's; each area registers
 // its services and maps its endpoints through its module, before the core's fallbacks fill in what no area registered.
+// Security review 2026-12-17 (M1): every request needs this start's token. Open the one-time launch link the app prints once it listens, or
+// start it with --open to have the link opened; scripts send "Authorization: Bearer <token>" from access.json in the data folder.
 using PiSharp.WebAgent.Chat;
 using PiSharp.WebAgent.Credentials;
 using PiSharp.WebAgent.Hosting;
@@ -15,19 +17,23 @@ using PiSharp.WebAgent.Runs;
 
 WebAgentOptions options;
 WebApplicationBuilder builder;
+bool open;
 try
 {
     (options, var hostArgs) = WebAgentOptions.FromCommandLine(args);
+    // Security review 2026-12-17 (M1): --open opens the one-time launch link in the browser once the app listens.
+    (open, hostArgs) = PiSharp.Web.Common.LocalAccessOptions.TakeOpenSwitch(hostArgs);
     builder = WebAgentHost.CreateBuilder(options, hostArgs);
 }
 catch (Exception error) when (error is ArgumentException or InvalidOperationException)
 {
-    // A bad --data or --faux, or --urls beyond loopback: say why, without a stack trace, and start nothing.
+    // A bad --data, --faux or --open, or --urls or Kestrel:Endpoints beyond loopback: say why, without a stack trace, and start nothing.
     Console.Error.WriteLine("PiSharp Web Agent: " + error.Message);
     return 2;
 }
 
 builder.Services.AddWebAgentCore(options);
+if (open) builder.Services.Configure<PiSharp.Web.Common.LocalAccessOptions>(access => access.OpenBrowser = true);
 builder.Services.AddCredentialsArea(options);
 builder.Services.AddChatArea(options);
 builder.Services.AddRoutingArea(options);
@@ -66,6 +72,7 @@ PiSharp.WebAgent.Evals.EvalsModule.AddEvalsArea(builder.Services, options);
 builder.Services.AddWebAgentIdleExit(options);
 
 var app = builder.Build();
+var localAccess = app.Services.GetRequiredService<PiSharp.Web.Common.LocalAccess>();
 app.UseWebAgentCore();
 app.MapCredentialsArea();
 app.MapChatArea();
@@ -87,4 +94,5 @@ PiSharp.WebAgent.Presets.PresetsModule.MapPresetsArea(app);
 PiSharp.WebAgent.Evals.EvalsModule.MapEvalsArea(app);
 app.MapWebAgentCore();
 app.Run();
-return 0;
+// Bound beyond loopback (security review 2026-12-17, L3): LocalAccessService said why and stopped the app.
+return localAccess.BindingRefused ? 2 : 0;

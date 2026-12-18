@@ -3,6 +3,9 @@
 # one self-contained folder, because the app starts PiSharp.Desktop.Host.exe from its own folder (docs/desktop-host-api.md, section 1),
 # zips it as artifacts/desktop/PiSharp.Desktop-<rid>-<version>.zip, and (when Inno Setup 6 ISCC.exe is installed) builds the Windows
 # installer artifacts/desktop/PiSharp.Desktop-<rid>-<version>-setup.exe. Windows only. Nothing is signed, installed or uploaded.
+# Security review 2026-12-17 (M13): the release lists both files in SHA256SUMS and attests their build provenance (release.yml).
+# Authenticode signing waits for a certificate (Azure Trusted Signing or SignPath, say): sign the PiSharp executables and DLLs in the
+# folder before it is zipped, add a SignTool to installer.iss so Inno Setup signs the uninstaller, and sign the setup.exe it writes.
 #
 #   ./tools/desktop/publish-desktop.ps1                      # Release, win-x64, version from Directory.Build.props
 #   ./tools/desktop/publish-desktop.ps1 -Version 1.8.0       # stamps that version

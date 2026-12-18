@@ -163,6 +163,41 @@ internal static partial class Program
             Check(blocked.AnswerText?.Contains("Blocked by the command guard") == true, "blocked: " + blocked.AnswerText);
         }),
 
+        // Security review 2026-12-17 (L6): the spellings that passed the case-sensitive patterns are caught; harmless look-alikes still pass.
+        Case("apps.command-guard-catches-flag-spellings-and-force-push-forms", () =>
+        {
+            foreach (var command in new[]
+            {
+                "rm -Rf build", "rm -fR build", "rm -r -f build", "rm -R -f build", "rm --recursive --force build", "rm -r --force build",
+                "RM -RF build", "\\rm -rf build", "/bin/rm -rf build", "sudo rm -rf /", "rm \"-rf\" build", "find . -name x | xargs rm -rf",
+                "rm build -rf", "echo ok; rm -rf build", "bash -c 'rm -rf build'",
+                "rm -r -fo C:\\temp\\x", "Remove-Item -Recurse -Force C:\\temp\\x", "remove-item -recurse -force x", "Remove-Item x -r -fo",
+                "ri -Recurse -Force x", "del -r -force x", "Get-ChildItem | Remove-Item -Recurse:$true -Force", "rmdir -Recurse -Force x",
+            })
+                Check(CommandGuard.Offline(command) is { Block: true, Reason: var reason } && reason.Contains("recursive forced delete", StringComparison.Ordinal),
+                    "recursive forced delete: " + command);
+            foreach (var command in new[]
+            {
+                "git push origin +main", "git push origin +HEAD:main", "git push -f", "git push -fu origin main", "git push -uf origin main",
+                "git push --force-with-lease", "git push --force-with-lease=main:abc123 origin main", "git push origin main --force",
+                "GIT PUSH --FORCE", "git -C repo push --force", "git push --force-if-includes --force-with-lease", "git push --mirror",
+            })
+                Check(CommandGuard.Offline(command) is { Block: true, Reason: var reason } && reason.Contains("force push", StringComparison.Ordinal),
+                    "force push: " + command);
+            Check(CommandGuard.Offline("git -C repo reset --HARD") is { Block: true }, "hard reset after a global option");
+            Check(CommandGuard.Offline("git clean -FD") is { Block: true }, "git clean in capitals");
+            Check(CommandGuard.Offline("DD if=/dev/zero OF=/dev/sda") is { Block: true }, "a raw disk write in capitals");
+            Check(CommandGuard.Offline("CHMOD -R 777 /") is { Block: true }, "chmod in capitals");
+
+            foreach (var command in new[]
+            {
+                "rm -r build", "rm -f build.log", "rm build", "Remove-Item -Force x.txt", "Remove-Item -Recurse x", "rm -Force x.txt",
+                "git push", "git push -u origin main", "git push origin main", "git push --follow-tags", "git log --grep push -f",
+                "git reset HEAD~1", "git clean -n", "ls -lRf", "ls -la && git status", "grep -rf patterns.txt src",
+            })
+                Check(CommandGuard.Offline(command) is null, "allowed: " + command);
+        }),
+
         Case("apps.questions-are-answered-through-the-host", async () =>
         {
             await using var device = await TestDevice.OpenAsync("apps-questions");

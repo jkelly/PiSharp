@@ -126,7 +126,8 @@ internal class FooterDataProviderHost
 
     private static ProcessStartInfo StartInfo(string command, IReadOnlyList<string> args, string cwd)
     {
-        var info = new ProcessStartInfo(command)
+        // Security review 2026-12-17 (H2): git from PATH, never a git.exe in the repository (ProgramPath).
+        var info = new ProcessStartInfo(PiSharp.Cli.Pi.ProgramPath.Require(command))
         {
             WorkingDirectory = cwd, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
             StandardOutputEncoding = new UTF8Encoding(false), CreateNoWindow = true,

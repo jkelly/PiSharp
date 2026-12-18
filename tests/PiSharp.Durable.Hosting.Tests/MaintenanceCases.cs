@@ -134,6 +134,46 @@ internal static partial class Program
             try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }),
 
+        // Security review 2026-12-17 (L4, L5): a manifest path that climbs out with backslashes (a/..\..\x) is refused, so a restore never
+        // writes outside the data directory; a restored (or backed-up) token is readable by the current user only, on Windows too.
+        Case("maintenance.restore-refuses-paths-that-leave-the-data-directory-and-restricts-the-token", async () =>
+        {
+            Check(DeviceBackup.Resolve(Path.GetTempPath(), "sessions/s-1/agent.sqlite") is { } inside && inside.StartsWith(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase),
+                "a plain path resolves under the directory");
+            foreach (var bad in new[] { "a/..\\..\\x", "..\\x", "a\\b", "C:/x", "C:x", "token:stream", "/etc/passwd", "a//b", "a/./b", "a/../b", "", "a/b\u0001" })
+                Check(DeviceBackup.Resolve(Path.GetTempPath(), bad) is null, "refused: " + bad);
+
+            var device = await TestDevice.OpenAsync("backup-escape");
+            var root = device.Root;
+            File.WriteAllText(Path.Join(device.Data, "token"), "secret-token-value-that-is-long-enough\n");
+            await device.Host.DisposeAsync();
+            var backup = Path.Join(root, "backups", "evil");
+            DeviceBackup.Create(device.Data, backup, includeSecrets: true);
+            Check(OwnerOnly(Path.Join(backup, "token")), "the backed-up token is the user's only");
+            var restored = Path.Join(root, "restore", "data");
+            DeviceBackup.Restore(backup, restored);
+            Check(OwnerOnly(Path.Join(restored, "token")), "the restored token is the user's only");
+
+            // The attack: a file beside the backup, listed with a path that climbs out of it.
+            var payload = Path.Join(root, "backups", "payload", "x");
+            Directory.CreateDirectory(Path.GetDirectoryName(payload)!);
+            File.WriteAllText(payload, "planted");
+            var manifestPath = Path.Join(backup, DeviceBackup.ManifestFile);
+            var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
+            manifest["files"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject
+            {
+                ["path"] = "a/..\\..\\payload/x", ["size"] = new FileInfo(payload).Length, ["sha256"] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(payload))),
+            });
+            File.WriteAllText(manifestPath, manifest.ToJsonString());
+            var check = DeviceBackup.Verify(backup);
+            Check(!check.Ok && check.Problems.Any(problem => problem.Contains("not a valid, unique path", StringComparison.Ordinal)),
+                "the climbing path is a problem: " + string.Join("; ", check.Problems));
+            var target = Path.Join(root, "restore2", "data");
+            Throws<InvalidDataException>(() => DeviceBackup.Restore(backup, target), "a backup with a climbing path is not restored");
+            Check(!File.Exists(Path.Join(root, "restore2", "payload", "x")) && !Directory.Exists(target), "nothing was written");
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }),
+
         Case("maintenance.doctor-reports-a-fetch-left-calling", async () =>
         {
             var clock = new JumpClock();
@@ -229,6 +269,19 @@ internal static partial class Program
         .Select(path => (Path: Path.GetRelativePath(root, path), Bytes: File.ReadAllBytes(path)))
         .OrderBy(file => file.Path, StringComparer.Ordinal)
         .Select(file => $"{file.Path} {file.Bytes.Length} {Convert.ToHexStringLower(SHA256.HashData(file.Bytes))}"));
+
+    /// <summary>Whether only the current user can read <paramref name="path"/>: on Windows a protected ACL with one rule, for the user;
+    /// elsewhere mode 600.</summary>
+    internal static bool OwnerOnly(string path)
+    {
+        if (!OperatingSystem.IsWindows()) return File.GetUnixFileMode(path) == (UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        var security = new FileInfo(path).GetAccessControl();
+        var rules = security.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(System.Security.Principal.SecurityIdentifier))
+            .Cast<System.Security.AccessControl.FileSystemAccessRule>().ToList();
+        return security.AreAccessRulesProtected && rules.Count == 1 &&
+            rules[0].IdentityReference.Equals(System.Security.Principal.WindowsIdentity.GetCurrent().User) &&
+            rules[0].AccessControlType == System.Security.AccessControl.AccessControlType.Allow;
+    }
 
     private static void CopyTree(string from, string to)
     {

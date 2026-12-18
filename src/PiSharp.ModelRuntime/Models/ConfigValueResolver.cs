@@ -189,8 +189,10 @@ internal sealed class ConfigValueResolver
     private static string? RunDefaultShell(string command, bool windows, ShellHost host)
     {
         var info = windows
-            ? new ProcessStartInfo(host.GetEnvironmentVariable("ComSpec") is { Length: > 0 } comSpec ? comSpec : "cmd.exe") { Arguments = "/d /s /c \"" + command + "\"" }
+            // Security review 2026-12-17 (H2): an absolute cmd.exe, never a bare name Windows would look for in the current folder first.
+            ? new ProcessStartInfo(PiSharp.Cli.Mcp.WindowsCommand.CommandShell(host.GetEnvironmentVariable("ComSpec"))) { Arguments = "/d /s /c \"" + command + "\"" }
             : new ProcessStartInfo("/bin/sh") { ArgumentList = { "-c", command } };
+        if (windows) info.Environment[PiSharp.Cli.Mcp.WindowsCommand.NoCurrentDirectoryVariable] = "1";
         try { return Run(info, null); }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or FileNotFoundException or IOException or InvalidOperationException) { return null; }
     }

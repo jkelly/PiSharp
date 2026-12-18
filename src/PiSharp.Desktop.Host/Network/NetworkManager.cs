@@ -197,65 +197,34 @@ internal sealed partial class NetworkManager : IAsyncDisposable
 
     // ─── Inbound Peer Token Authorization ───────────────────────────────────
 
-    /// <summary>Authorizes a peer token for /v1/* durable device endpoints (GET/HEAD => observe; mutations => control or delegate).</summary>
-    public bool AuthorizeDurableApi(string presentedToken, HttpContext http)
+    /// <summary>Authorizes a peer token for a /v1 durable device route by its scope (Network/PeerScopes.cs; security review 2026-12-17, M3).</summary>
+    public bool AuthorizeDurableApi(string presentedToken, HttpContext http) =>
+        AuthorizePeer(presentedToken, http, PeerScopes.ForDurable(HostGate.RouteKey(http)), sessionValue: "s");
+
+    /// <summary>Authorizes a peer token for a /v1/desk route by its scope (Network/PeerScopes.cs). Owner-only routes always return false.</summary>
+    public bool AuthorizeDeskRoute(string presentedToken, HttpContext http) =>
+        AuthorizePeer(presentedToken, http, PeerScopes.ForDesk(HostGate.RouteKey(http)), sessionValue: null);
+
+    private bool AuthorizePeer(string presentedToken, HttpContext http, PeerNeed need, string? sessionValue)
     {
-        if (string.IsNullOrWhiteSpace(presentedToken)) return false;
-        var isRead = HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method);
-        if (isRead) return MatchClient(presentedToken, NetworkScopes.Observe) is not null;
-        return MatchClient(presentedToken, NetworkScopes.Control) is not null || MatchClient(presentedToken, NetworkScopes.Delegate) is not null;
+        if (string.IsNullOrWhiteSpace(presentedToken) || need == PeerNeed.Owner) return false;
+        var client = FindClient(presentedToken);
+        var settings = store.Current.Settings;
+        if (client is null || !PeerScopes.Allows(need, client.Scopes, settings)) return false;
+        // A peer with only the delegate scope works in the sessions it started, not the owner's.
+        if (need == PeerNeed.Delegate && sessionValue is not null && !client.Scopes.Contains(NetworkScopes.Control, StringComparer.Ordinal) &&
+            PeerScopes.IsSessionScoped(HostGate.RouteKey(http)) &&
+            (http.Request.RouteValues[sessionValue] as string is not { } sessionId || !client.CreatedSessions.Contains(sessionId, StringComparer.Ordinal)))
+            return false;
+        // Not even the control scope decides in the host's own sessions: approvals, questions and plan reviews there are the person's.
+        if (PeerScopes.IsDecision(HostGate.RouteKey(http), http.Request.RouteValues, out var decided) && !PeerScopes.Started(client, decided))
+            return false;
+        clientLastSeen[client.Id] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        http.Items[HostGate.PeerItem] = client;
+        return true;
     }
 
-    /// <summary>Authorizes a peer token for /v1/desk/* routes using strict per-route scopes. Root-only routes always return false.</summary>
-    public bool AuthorizeDeskRoute(string presentedToken, HttpContext http)
-    {
-        if (string.IsNullOrWhiteSpace(presentedToken)) return false;
-        var path = (http.Request.Path.Value ?? "").ToLowerInvariant();
-        var method = http.Request.Method;
-        var isGet = HttpMethods.IsGet(method) || HttpMethods.IsHead(method);
-
-        // Strict root-only routes: never exposed to remote peers.
-        if (path.StartsWith("/v1/desk/stop", StringComparison.Ordinal) ||
-            path.StartsWith("/v1/desk/autostart", StringComparison.Ordinal) ||
-            path.StartsWith("/v1/desk/accounts", StringComparison.Ordinal) ||
-            path.StartsWith("/v1/desk/custom-providers", StringComparison.Ordinal) ||
-            path.StartsWith("/v1/desk/settings", StringComparison.Ordinal) ||
-            path.StartsWith("/v1/desk/network", StringComparison.Ordinal) ||
-            path.StartsWith("/v1/desk/mcp", StringComparison.Ordinal) ||
-            path.StartsWith("/v1/desk/computer", StringComparison.Ordinal))
-            return false;
-
-        // Remote GPU inference & local model load/unload endpoints.
-        if (path.StartsWith("/v1/desk/local-models", StringComparison.Ordinal))
-        {
-            if (isGet)
-                return MatchClient(presentedToken, NetworkScopes.Observe) is not null || MatchClient(presentedToken, NetworkScopes.Gpu) is not null;
-            if (!store.Current.Settings.ShareGpuModels) return false;
-            if (path.EndsWith("/v1/chat/completions", StringComparison.Ordinal) ||
-                path.EndsWith("/load", StringComparison.Ordinal) ||
-                path.EndsWith("/unload", StringComparison.Ordinal) ||
-                path.EndsWith("/unload-idle", StringComparison.Ordinal))
-                return MatchClient(presentedToken, NetworkScopes.Gpu) is not null;
-            return false;
-        }
-
-        // Standard desk read routes.
-        if (isGet) return MatchClient(presentedToken, NetworkScopes.Observe) is not null;
-
-        // Standard desk write routes (threads, projects, approvals).
-        if (path.StartsWith("/v1/desk/threads", StringComparison.Ordinal) ||
-            path.StartsWith("/v1/desk/projects", StringComparison.Ordinal) ||
-            path.StartsWith("/v1/desk/approvals", StringComparison.Ordinal))
-        {
-            if (MatchClient(presentedToken, NetworkScopes.Control) is not null) return true;
-            if (store.Current.Settings.AllowRemoteDelegation && MatchClient(presentedToken, NetworkScopes.Delegate) is not null) return true;
-            return false;
-        }
-
-        return false;
-    }
-
-    private PairedClientRecord? MatchClient(string presentedToken, string requiredScope)
+    private PairedClientRecord? FindClient(string presentedToken)
     {
         var presentedHash = DeviceTokens.Hash(presentedToken);
         foreach (var client in store.Current.Clients)
@@ -264,13 +233,20 @@ internal sealed partial class NetworkManager : IAsyncDisposable
             byte[] storedBytes;
             try { storedBytes = Convert.FromHexString(client.TokenHash); }
             catch { continue; }
-            if (storedBytes.Length != presentedHash.Length || !CryptographicOperations.FixedTimeEquals(presentedHash, storedBytes))
-                continue;
-            if (!client.Scopes.Contains(requiredScope, StringComparer.Ordinal)) return null;
-            clientLastSeen[client.Id] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            return client;
+            if (storedBytes.Length == presentedHash.Length && CryptographicOperations.FixedTimeEquals(presentedHash, storedBytes)) return client;
         }
         return null;
+    }
+
+    /// <summary>Remembers that paired client <paramref name="clientId"/> started session <paramref name="sessionId"/>, so unpairing it can
+    /// stop that work (security review 2026-12-17, M3). Keeps the newest <see cref="PairedClientRecord.MaxCreatedSessions"/>.</summary>
+    public void RecordPeerSession(string clientId, string sessionId)
+    {
+        store.Update(doc => doc with
+        {
+            Clients = [.. doc.Clients.Select(c => c.Id != clientId || c.CreatedSessions.Contains(sessionId, StringComparer.Ordinal) ? c
+                : c with { CreatedSessions = [.. c.CreatedSessions.Append(sessionId).TakeLast(PairedClientRecord.MaxCreatedSessions)] })],
+        });
     }
 
     // ─── Settings & Pairing ─────────────────────────────────────────────────
@@ -311,10 +287,11 @@ internal sealed partial class NetworkManager : IAsyncDisposable
         NetworkChanged?.Invoke();
     }
 
-    /// <summary>Public handshake called by a remote PiSharp instance submitting a 6-digit pairing code.</summary>
-    public JsonObject RedeemPairing(string code, string clientName, string? clientDeviceId, IReadOnlyList<string>? requestedScopes)
+    /// <summary>Public handshake called by a remote PiSharp instance proving it knows the 6-digit pairing code (PairingService.cs, M4).
+    /// <paramref name="overHttps"/>: the request came over the TLS listener, so the proof must name this host's certificate.</summary>
+    public JsonObject RedeemPairing(PairingRequest request, bool overHttps)
     {
-        var (record, plainToken) = pairing.Redeem(code, clientName, clientDeviceId, requestedScopes);
+        var (record, plainToken, serverProof) = pairing.Redeem(request, overHttps ? certs.Fingerprint : "");
         store.Update(doc => doc with { Clients = [.. doc.Clients, record] });
         NetworkChanged?.Invoke();
         var doc = store.Current;
@@ -327,32 +304,39 @@ internal sealed partial class NetworkManager : IAsyncDisposable
             ["version"] = DataFolder.Version,
             ["kind"] = PeerRecord.KindDesktopHost,
             ["scopes"] = new JsonArray([.. record.Scopes.Select(s => JsonValue.Create(s))]),
+            ["serverProof"] = serverProof,
+            ["pairingVersion"] = PairingProof.Version,
         };
     }
 
-    public void RevokeClient(string clientId)
+    /// <summary>Revokes a paired client; returns the sessions it started, for the caller to stop (M3).</summary>
+    public IReadOnlyList<string> RevokeClient(string clientId)
     {
-        var found = false;
+        PairedClientRecord? found = null;
         store.Update(doc =>
         {
             var list = doc.Clients.Select(c =>
             {
                 if (c.Id != clientId) return c;
-                found = true;
+                found = c;
                 return c with { Revoked = true };
             }).ToList();
             return doc with { Clients = list };
         });
-        if (!found) throw new DeskException("not_found", $"No paired client {clientId}.");
+        if (found is null) throw new DeskException("not_found", $"No paired client {clientId}.");
         NetworkChanged?.Invoke();
+        return found.CreatedSessions;
     }
 
-    public void DeleteClient(string clientId)
+    /// <summary>Forgets a paired client; returns the sessions it started, for the caller to stop (M3).</summary>
+    public IReadOnlyList<string> DeleteClient(string clientId)
     {
+        var record = store.Current.Clients.FirstOrDefault(c => c.Id == clientId);
         var before = store.Current.Clients.Count;
         store.Update(doc => doc with { Clients = doc.Clients.Where(c => c.Id != clientId).ToList() });
         if (store.Current.Clients.Count == before) throw new DeskException("not_found", $"No paired client {clientId}.");
         NetworkChanged?.Invoke();
+        return record?.CreatedSessions ?? [];
     }
 
     public PairedClientView UpdateClientScopes(string clientId, IReadOnlyList<string> scopes)
@@ -426,11 +410,23 @@ internal sealed partial class NetworkManager : IAsyncDisposable
         if (tlsMode == PeerRecord.TlsPinned && string.IsNullOrWhiteSpace(effectiveFp))
             effectiveFp = await NetworkCertStore.ProbeFingerprintAsync(uri, cancellationToken).ConfigureAwait(false);
 
+        // Security review 2026-12-17 (M4): send a proof bound to both certificates, never the code, and check the host's proof before keeping
+        // the token (PairingService.cs). Hosts pair only over their HTTPS network listener, so there is always a server certificate to bind.
+        if (tlsMode != PeerRecord.TlsPinned || NetworkCertStore.NormalizeFingerprint(effectiveFp ?? "").Length != 64)
+            throw new DeskException("invalid", "Pair over the other host's https:// address (Settings › Network there shows it); plain http:// can't be paired.");
+        var serverFp = effectiveFp!;
+        var clientFp = certs.Fingerprint;
+        var nonce = PairingProof.NewNonce();
+        var key = PairingProof.Key(effectiveCode, serverFp, clientFp, nonce);
+
         using var handler = NetworkCertStore.CreateHandler(tlsMode, effectiveFp);
         using var http = new HttpClient(handler) { BaseAddress = new Uri(baseUrl.TrimEnd('/') + "/"), Timeout = TimeSpan.FromSeconds(15) };
         var reqBody = new JsonObject
         {
-            ["code"] = effectiveCode,
+            ["pairingVersion"] = PairingProof.Version,
+            ["nonce"] = nonce,
+            ["clientFingerprint"] = NetworkCertStore.NormalizeFingerprint(clientFp),
+            ["proof"] = PairingProof.Client(key),
             ["clientName"] = store.Current.Settings.DisplayName,
             ["deviceId"] = store.Current.DeviceId,
             ["requestedScopes"] = new JsonArray([.. NetworkScopes.All.Select(s => JsonValue.Create(s))]),
@@ -445,6 +441,9 @@ internal sealed partial class NetworkManager : IAsyncDisposable
         }
 
         var answer = JsonNode.Parse(respText) as JsonObject ?? throw new DeskException("internal", "Remote host returned an empty pairing response.");
+        if (!PairingProof.Same(PairingProof.Server(key), (string?)answer["serverProof"]))
+            throw new DeskException("forbidden",
+                "The remote host did not prove it knows the pairing code for this certificate. It may run an older PiSharp (update both PCs), or something between the two PCs answered for it.");
         var token = (string?)answer["token"] ?? throw new DeskException("internal", "Remote host returned no token.");
         var remoteName = !string.IsNullOrWhiteSpace(suggestedName) ? suggestedName.Trim() : ((string?)answer["name"] ?? uri.Host);
         var grantedScopes = (answer["scopes"] as JsonArray)?.Select(n => n?.GetValue<string>() ?? "").Where(s => s.Length > 0).ToList()

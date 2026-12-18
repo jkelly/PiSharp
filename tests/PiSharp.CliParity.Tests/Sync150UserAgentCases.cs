@@ -18,7 +18,7 @@ internal static partial class Program
             var manager = new PiToolsManager(Path.Combine(sandbox.AgentDir, "bin"), _ => null, () => handler, "https://gh.test")
             { Platform = "linux", Architecture = "x64" };
             Equal(null, await manager.EnsureToolAsync("rg", null, CancellationToken.None), "no release found");
-            Check(handler.UserAgents.Count > 0, "the manager asked for the latest release");
+            Check(handler.UserAgents.Count > 0, "the manager asked for the pinned release asset");
             foreach (var agent in handler.UserAgents) Equal(ClientIdentities.FormatUserAgent(null), agent, "download User-Agent");
             Check(handler.UserAgents[0].StartsWith($"pi/{ClientIdentities.PiVersion} (", StringComparison.Ordinal), handler.UserAgents[0]);
         }),

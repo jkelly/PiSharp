@@ -134,6 +134,10 @@ public sealed record DeskApproval
     public ApprovalSource? Source { get; init; }
     /// <summary>Decision 0021: what a computer-use call asks for, <c>screen</c> or an app's process name (<c>notepad</c>); null otherwise.</summary>
     public string? Subject { get; init; }
+    /// <summary>Security review 2026-12-17 (H3, M6): why the call asks whatever the access mode (the app's data folder, plan mode), else null.</summary>
+    public string? Notice { get; init; }
+    /// <summary>Security review 2026-12-17 (H3): the call asks every time; "always" answers it once and grants nothing, so the card leaves it out.</summary>
+    public bool EveryTime { get; init; }
 }
 
 /// <summary>The three answers to an approval.</summary>

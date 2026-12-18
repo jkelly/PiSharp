@@ -30,6 +30,8 @@ The agent folder is `~/.pi/agent`. Set `PI_CODING_AGENT_DIR` to move it. In the 
 | `pisharp/pi-runtime/<version-policy>/` | Pi's own npm packages, installed on first use of a TypeScript extension. `PISHARP_PI_RUNTIME_DIR` selects its parent. See [Node bridge](/docs/extensions/node-bridge/). |
 | `experimental/durable-sessions/` | Sessions of `pisharp durable`. See [Pi Durable](/docs/guides/durable/). |
 
+On Linux and macOS, PiSharp creates the agent folder and the session folders readable only by you (mode 0700), and writes `auth.json`, session files and `pi-debug.log` with mode 0600, tightening the mode of an existing file when it writes to it. `auth.json` is replaced through a temporary file, so a crash never leaves it half written. On Windows the files keep the permissions of the folder they are in.
+
 ## The project `.pi` folder
 
 | Path | What it holds |
@@ -102,7 +104,7 @@ The built-in tools follow a tool policy. This is a PiSharp setting; Pi has no su
 | `pi` | As in Pi. File tools take any path. `bash` runs any command in your shell, with your environment. |
 | `explicit` | Tools reach only the paths and commands you grant with `--allow-*` options. |
 
-`pisharp`, `-p` and `--mode json|rpc` use `pi` by default. The `pisharp session …` commands use `explicit`. Change it with `--tool-policy pi|explicit` or the `toolPolicy` setting. With `explicit`, plain `pisharp` has no `--allow-*` options, so file tools refuse every path and `bash`, `grep` and `find` are left out. Untrusted projects keep the `pi` policy, as Pi does. In both policies, PiSharp's own session files, approvals and extension manifests stay protected.
+`pisharp`, `-p` and `--mode json|rpc` use `pi` by default. The `pisharp session …` commands use `explicit`. Change it with `--tool-policy pi|explicit` or the `toolPolicy` setting. With `explicit`, plain `pisharp` has no `--allow-*` options, so file tools refuse every path and `bash`, `grep` and `find` are left out. Untrusted projects keep the `pi` policy, as Pi does. In both policies, PiSharp's own session files, approvals and extension manifests stay protected. PiSharp checks the path after resolving links, junctions and Windows short names, and refuses Windows paths with a `:` after the drive, such as `file::$DATA`, so another spelling of a protected file does not get past the check.
 
 ## Built-in extensions
 
@@ -119,7 +121,7 @@ A built-in that is off registers nothing: no `codemode` or `tool_search` tool, n
 
 `bash` finds its shell as Pi does: Git Bash (or `bash.exe` on your `PATH`) on Windows, and `/bin/bash`, then `bash`, then `sh` on Linux and macOS. Set `shellPath` to choose another. `shellCommandPrefix` runs before every command, for the model's `bash` and for your `!` commands.
 
-`grep` and `find` use `rg` and `fd` from `~/.pi/agent/bin` or your `PATH`. If one is missing, PiSharp downloads it from its GitHub releases the first time it's needed, as Pi does, on x64 and arm64 only. `PI_OFFLINE=1` stops the download. See [Built-in tools](/docs/reference/tools/).
+`grep` and `find` use `rg` and `fd` from `~/.pi/agent/bin` or your `PATH`. If one is missing, PiSharp downloads it from its GitHub releases the first time it's needed, on x64 and arm64 only. Unlike Pi, which takes the latest release, PiSharp downloads a fixed release of each and checks the archive's SHA-256 before it unpacks it. `PI_OFFLINE=1` stops the download. See [Built-in tools](/docs/reference/tools/).
 
 ## Config values that run commands
 

@@ -148,7 +148,8 @@ internal sealed class AssistantMessageComponent : Container
             {
                 // Assistant text messages with no background - trim the text
                 // Set paddingY=0 to avoid extra spacing before tool executions
-                var text = TextUtils.JsTrim(Str(block, "text") ?? "");
+                // Security review 2026-12-17 (M10): model text reaches the terminal without its control characters (OSC 52, CSI moves, ...).
+                var text = TextUtils.SanitizeUntrustedText(TextUtils.JsTrim(Str(block, "text") ?? ""));
                 AddVisibleChild(MarkdownBlock("text", text, () => new Markdown(text, outputPad, 0, markdownTheme, null,
                     new MarkdownOptions(Transform: MarkdownTransform.CreateMarkdownTransform(MarkdownMessageType.Assistant, () => this.isStreaming, markdownTransformers, messageId, timestamp)))));
             }
@@ -159,7 +160,7 @@ internal sealed class AssistantMessageComponent : Container
                 {
                     var thinkingContent = content[i];
                     if (Str(thinkingContent, "type") != "thinking") break;
-                    var thinking = TextUtils.JsTrim(Str(thinkingContent, "thinking") ?? "");
+                    var thinking = TextUtils.SanitizeUntrustedText(TextUtils.JsTrim(Str(thinkingContent, "thinking") ?? ""));
                     if (thinking.Length > 0) thinkingBlocks.Add(thinking);
                 }
                 i--;
@@ -199,7 +200,7 @@ internal sealed class AssistantMessageComponent : Container
         var anyToolCalls = content.Any(c => Str(c, "type") == "toolCall");
         hasToolCalls = anyToolCalls;
         var stopReason = Str(message, "stopReason");
-        var errorMessage = Str(message, "errorMessage");
+        var errorMessage = Str(message, "errorMessage") is { } rawError ? TextUtils.SanitizeUntrustedText(rawError) : null;
         if (stopReason == "length")
         {
             contentContainer.AddChild(new Spacer(1));

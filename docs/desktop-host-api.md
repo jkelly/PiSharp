@@ -9,6 +9,8 @@ A part that needs to change the contract changes this file in the same commit.
 
 All JSON is camelCase. Times are Unix milliseconds (UTC). Every route needs `Authorization: Bearer <device token>` (or `X-DPI-Token`), as every `/v1` route of the durable device server does.
 
+**The app session key (security review 2026-12-17, M2).** Agents run as the user and can read `token`, so the token alone doesn't open the routes that widen what an agent may do. These also need `X-PiSharp-App-Key: <key>`, a random key the app keeps in memory, and answer `403 forbidden` without it: `POST /v1/desk/approvals/{id}`; `PATCH /v1/desk/threads/{id}` with an `accessMode` other than `"ask"` (`null` included); `POST /v1/desk/threads` with `accessMode` `allowList` or `auto`; `PUT /v1/desk/settings/tools`, `/settings/outside-clients`, `/computer/settings`, `/computer/threads/{id}`, `/computer/tasks/{id}`; `PATCH /v1/desk/threads/{id}/config` and `/plan-mode`; `POST /v1/desk/threads/{id}/interactions/{taskId}`; the `/v1/sessions/{s}/agents/{a}` routes `interactions/{taskId}`, `jobs/{taskId}/approval`, `demo/jobs/{taskId}/approval` and `PATCH plan-mode`; and every proxied request but `GET` (`/v1/desk/network/peers/{id}/proxy/...`). Trust and command lines need it too: `POST /v1/desk/mcp/servers`, `PUT` and `PATCH /v1/desk/mcp/servers/{name}` (a user server runs its command as soon as it is saved, so a token-only add is refused rather than stored untrusted), `PATCH /v1/desk/script-tools/{name}`, `PUT /v1/desk/harnesses/trust/{projectId}` and `PUT /v1/desk/settings/harnesses`. So does an Agent Task whose approvals would be looser than ask (mode `auto-allow`, or any `allow` rule; approvals without a mode count as loose): `POST /v1/tasks` with such approvals, and `PATCH /v1/tasks/{id}` that sets them, or that changes anything but `enabled` and `name` of a task that has them. A task that asks still works with the token alone, as do running, pausing and deleting any task. Over `/v1/desk/mcp` the same rules hold: `desk_start_thread` with an `accessMode` other than `"ask"`, `desk_add_mcp_server`, `desk_update_mcp_server` with a `config`, and `desk_create_task` or `desk_update_task` that would need the key are refused. Routes that run a program, set a path or argument that later runs, or hand out a credential need the key as well: `POST /v1/desk/mcp/import` (refused, not stored untrusted: a user server is always trusted), `PUT /v1/desk/local-models/settings` and `POST /v1/desk/local-models` (llama-server's path and arguments), `POST /v1/desk/accounts/api-key` and `POST /v1/desk/custom-providers`, `/import`, `/overrides` and `/test` (a value starting with `!` is a shell command, and a base URL receives the key), `POST /v1/desk/network/pair/start`, `PUT /v1/desk/network/settings`, `PATCH /v1/desk/network/clients/{id}`, `POST /v1/desk/network/peers/pair` and `/peers/manual`, `PATCH /v1/desk/network/peers/{id}`, `POST /v1/trigger-credentials` and `POST /v1/sessions/{s}/judgments/{id}/decision`. `GET /v1/desk/network` returns the open offer's `code` and `pairString` empty without the key. A thread or session made without the key and without an `accessMode` (`POST /v1/desk/threads`, `POST /v1/sessions`, `desk_start_thread` over `/v1/desk/mcp`) is stored as `ask`, whatever Settings › Tools says; the app's own creates still follow the global mode. Work sent to a session that runs without asking (its access mode, an active task run's approvals, else the global mode, is not `ask`) needs the key: `POST /v1/sessions/{s}/agents/{a}/messages` (prompts, steering and follow-ups), `.../jobs`, `.../demo/jobs`, `POST /v1/sessions/{s}/research`, `/source-checks`, `/judgments`, `/artifacts/{id}/actions/{action}`, `/tasks/{taskId}/signals` and `POST /v1/desk/threads/{id}/messages`; so outside MCP clients and scripts can drive only threads that ask. Paired devices are judged by their scopes instead. The host learns the key from the app that starts it (`--app-key-stdin`: the first line of standard input) or from `POST /v1/desk/app-session` `{ key }` (with the token), which it accepts only on loopback from `PiSharp.Desktop.exe` in the host's own folder; a later claim replaces the key. Everything else works with the token alone.
+
 ## 1. Host process (`PiSharp.Desktop.Host`)
 
 - **Executable:** `PiSharp.Desktop.Host.exe`, a console/worker app on `net10.0` with no window.
@@ -28,14 +30,16 @@ All JSON is camelCase. Times are Unix milliseconds (UTC). Every route needs `Aut
   - `desk.json`: the projects, and what each thread adds to its session (project, workspace, branches, worktree, access mode). Not a secret.
   - `worktrees\`: the threads' (and task runs') git worktrees.
   - `host.json`: discovery, written after the server listens and deleted on a clean stop: `{ "url": "http://127.0.0.1:4795", "pid": 1234, "version": "1.7.0", "startedAt": 0, "dataDirectory": "..." }`.
-  - `token`: the bearer token, one line, readable by the current user only (a Windows ACL with only the user). A `device\token` left by `pisharp durable serve` is copied when the folder has none.
+  - `token`: the bearer token, one line, readable by the current user only (a Windows ACL with only the user). A `device\token` left by `pisharp durable serve` is copied when the folder has none. It stays the same across restarts, because outside MCP clients and scripts keep a copy.
   - `logs\host-YYYYMMDD.log`.
 - **Autostart:** the HKCU Run value `PiSharp Desktop Host` runs `"<exe>" --data "<dir>"`. It is written at start unless `--no-autostart` or `--faux`; `status.autostart` is true when the value runs this host on this folder. Off Windows it is always off and turning it on is `400`. `PISHARP_DESKTOP_AUTOSTART_KEY` moves the key under HKCU (tests).
 - **`--faux`:** the faux models and catalog, and an offline credentials area that reads no environment (no environment accounts, no sign-in).
 - **Finding the host (the app):**
   1. Read `host.json` and `token`.
-  2. Call `GET /healthz`.
-  3. If that fails, start `PiSharp.Desktop.Host.exe` from the app's own folder, detached, and poll `host.json` and `/healthz` for up to 15 s.
+  2. Call `POST /v1/desk/host-proof` `{ nonce }` without the token (security review 2026-12-17, M5). The host answers `{ proof, version }`, where `proof` is base64url HMAC-SHA256 keyed by the token over `pisharp-desktop-host-proof/v1\n<nonce>\n<port the request came in on>`. The app sends the token only when the proof matches, and never to `/healthz`. The route is refused on the network listener.
+  3. Claim an app session (`POST /v1/desk/app-session`, see above); a refusal is not an error.
+  4. If step 2 fails, start `PiSharp.Desktop.Host.exe --data <dir> --app-key-stdin` from the app's own folder, detached, write the app key on its standard input, and poll `host.json` and the proof for up to 15 s.
+- **Listeners:** `http://127.0.0.1:<port>` takes the token. The network listener (section 9) refuses it (`401`) and takes only paired devices' tokens.
 - **Models:** the Workbench `AccountRouter` / `WebDurableModels` (real accounts), or the faux models with `--faux`.
 - **Session registry:** the durable default plus `WebApproval` (Workbench `Chat/WebApproval.cs`) with one `ApprovalBroker`.
 
@@ -70,7 +74,7 @@ The types:
 - `Thread` = `{ sessionId, agentId, projectId, name, cwd, workspace, branch?, worktreePath?, baseBranch?, createdAt, busy, waiting, taskRunId?, agentTaskId?, model, accessMode?, settledAt?, archivedAt? }`
   - `waiting` is true when an approval or question is open.
   - `taskRunId` is set when an Agent Task started the thread.
-- `Approval` = `{ id, sessionId, agentId, toolTaskId, callId, tool, arguments, createdAt, source: { kind: "thread" | "task-run", agentTaskId?, runId? } }`
+- `Approval` = `{ id, sessionId, agentId, toolTaskId, callId, tool, arguments, createdAt, source: { kind: "thread" | "task-run", agentTaskId?, runId? }, subject?, notice?, everyTime? }`: `notice` says why the call asks whatever the access mode (the data folder, plan mode), and `everyTime` marks a call "always" can't grant (section 5.1).
   - `id` is `<sessionId>.<toolTaskId>`.
 
 How the host answers (`PiSharp.Desktop.Host`):
@@ -97,7 +101,7 @@ How the host answers (`PiSharp.Desktop.Host`):
 - `DELETE /v1/desk/threads/{sessionId}` deletes the thread for good: the device's session delete (it stops the session, moves it to
   `device\trash\` and removes it), the thread's `desk.json` record and its approvals. `removeWorktree=true` also runs
   `git worktree remove --force`; the branch is kept. To keep a thread out of the way without losing it, archive it.
-- `POST /v1/desk/approvals/{id}`: `404` when nothing waits under that id, `409` when it was already decided. `always` grants the exact call (the bash or powershell command as run, else the tool) to the thread until the host restarts. On an active task run's approval it adds the call to the task's allow list instead (section 3).
+- `POST /v1/desk/approvals/{id}`: `404` when nothing waits under that id, `409` when it was already decided. `always` grants the exact call (the bash or powershell command as run, else the tool) to the thread until the host restarts. On an active task run's approval it adds the call to the task's allow list instead (section 3). On an approval with `everyTime: true` (section 5.1) it allows the call once and grants nothing.
 - `GET /v1/desk/models` leaves out models Settings › Models hides. A provider is `connected` when it needs no credentials or its active account is connected.
 - `POST /v1/desk/accounts/sign-in` is `400` with `--faux` (offline).
 
@@ -226,10 +230,12 @@ How the desktop host runs tasks (`PiSharp.Desktop.Host`, `Tasks/TaskWiring.cs`):
     for a moment.
 
   A rule's `prefix` allows that command with any arguments after it (the Workbench pattern `<prefix> *`, with the prefix's `*` taken
-  literally). A rule without one allows the whole tool. Read-only tools never ask. A run whose approval waits is `waiting`.
+  literally); with `exact: true` it allows that command alone. A rule without one allows the whole tool. Read-only tools never ask. A run
+  whose approval waits is `waiting`.
 - **"Always"** on a task run's approval adds the approved call to the task's `approvals.allow` (a `PATCH`-like change that bumps
-  `revision`), so later runs have it. A bash or powershell command becomes a `prefix` rule of that exact command; any other tool becomes a
-  whole-tool rule. On an `ask` task, whose list is not used, it grants the call to this run's thread until the host restarts.
+  `revision`), so later runs have it. A bash or powershell command becomes an exact rule of that command (`{ tool, prefix, exact: true }`,
+  so `rm -rf build` does not also allow `rm -rf build /`); any other tool becomes a whole-tool rule. On an `ask` task, whose list is not
+  used, it grants the call to this run's thread until the host restarts.
 - **`budgetUsd`.**
   - The host adds up the usage cost of each run's model answers (`usage.cost.total`), in memory from the host's start.
   - Once the total reaches the cap, the run is aborted and `failed` with error `budget reached`, and further requests of its session are
@@ -269,7 +275,8 @@ commands). `create` takes `--file <task.json>` and options (`--name`, `--prompt`
   - `TaskRunStop: Func<AgentTaskRun, string?>?`: a non-empty answer stops a running run (aborted as a timeout is, then `failed` with that
     error), checked before its answer is read. The desktop host uses it for `budgetUsd`;
   - `TaskRunCost: Func<AgentTaskRun, double?>?`: the run's `costUsd`, read as a started run ends (null keeps the stored cost).
-- `TaskToolRule(Tool, Prefix?)` is the `approvals.allow[]` item (`{ tool, prefix }`; `command` is read as another name for `prefix`).
+- `TaskToolRule(Tool, Prefix?) { Exact }` is the `approvals.allow[]` item (`{ tool, prefix, exact? }`; `command` is read as another name
+  for `prefix`; `exact` is written only when true).
 - Everything is `[Experimental("PISHARP_DURABLE001")]`, as the rest of the assembly is.
 
 ## 4. App (`PiSharp.Desktop`)
@@ -290,17 +297,34 @@ commands). `create` takes `--file <task.json>` and options (`--name`, `--prompt`
 The host's tools live in `src/PiSharp.Desktop.Host/Tools/`, in three areas: `Tools/Mcp`, `Tools/Self` and `Tools/Skills`. Each plugs into
 the seams of `Tools/DeskTools.cs`:
 - it installs its extensions into every session's registry (`Install`);
-- it answers approval policies (`Policy`, through `WebApproval.SetPolicy`);
+- it answers approval policies (`Policy`, through `WebApproval.SetCallPolicy`);
 - it maps its routes under `/v1/desk`, with the same token and error shape.
 
 ### 5.1 Approval policy
 
-- `WebApproval.SetPolicy(broker, (sessionId, tool) => ToolCallPolicy?)`:
+- `WebApproval.SetCallPolicy(broker, (sessionId, tool, arguments) => ToolCallPolicy?)` (or `SetPolicy` without the arguments):
   - `Allow`: the call never asks, in any mode;
   - `AlwaysAsk`: the call asks in every mode, auto included, and allow-lists and task allow-lists don't let it through. Only a grant the
     person gave that session ("always" on one of its approvals) does;
+  - `AskEveryTime`: the call asks every time, in every mode, and no grant, allow list or policy lets it through. "Always" on its approval
+    allows it once and grants nothing (the approval has `everyTime: true` and a `notice`, and the app leaves "Always" out);
   - `null`: the call is judged as before (access mode, Settings › Tools, task policy).
 - When areas disagree, `AlwaysAsk` wins over `Allow`.
+- **The data folder.** Security review 2026-12-17: a call that reaches the host's data folder (`%LOCALAPPDATA%\PiSharpDesktop`, or
+  `--data`) is `AskEveryTime`, before any area answers, in threads, task runs and Auto alike: the folder holds the host's token, its
+  script tools and its MCP servers. The host looks at `read`, `write` and `edit` paths (resolved as the tools resolve them, links
+  followed), at every path-like argument of other tools, and at every word of a `bash` or `powershell` command (with `%VAR%`, `$env:VAR`,
+  `$VAR`, short `~1` names and wildcards that could name it). A command's words are also read as the shell reads them (quotes and
+  escapes undone, bash braces expanded, `~`, `$HOME` and `%USERPROFILE%` as the profile folder, `/c/`, `/mnt/c/` and `/cygdrive/c/` as
+  `C:\`, relative words against the profile folder too), and a word naming any folder that holds the data folder (`cd ~`, `ls /`) asks.
+  This is a best effort for shells. Device paths count as the path they name (`\\?\X:\`, `\\.\X:\`, `\??\X:\`
+  as `X:\`; `\\?\UNC\` as UNC; `\\localhost\X$\` as `X:\`), and any other device path (a volume GUID, `GLOBALROOT`, a device) counts as
+  reaching the folder. A thread's own worktree under `<data>\worktrees` is not included, and neither is the calling session's own plans
+  folder (`<data>\device\sessions\<id>\plans\`, where plan mode writes) or `read` of `<data>\skills`. A `deny` task refuses such a call at once.
+- **Plan mode.** While a conversation is in plan mode, every `bash` and `powershell` call asks, in every mode, Auto included (the
+  approval's `notice` says so). Only a command the person allowed for that thread ("always" on one of its approvals) runs without asking;
+  a whole-tool grant does not count. Plan mode keeps the shells because it has no other way to search; `write` and `edit` stay confined to
+  the plan directory.
 - **The tools that change the app always ask:**
   - `desk_create_task`, `desk_update_task`, `desk_run_task`, `desk_pause_task`;
   - `desk_start_thread`;
@@ -386,9 +410,11 @@ JSON only; `GET` and `DELETE` get `405`.
 - The CLI's `$VAR`, `${VAR}` and `!command` values also work.
 
 **Trust.**
-- A project server is off until the person trusts it (`PATCH … { trusted: true }`).
+- A server is off until the person trusts it (`PATCH … { trusted: true }`).
 - Trust stores a hash of the server's config. Any change to that config makes the server untrusted again.
-- User servers are trusted.
+- User servers need trust too (security review 2026-12-17: an agent's write could add one to `<data>\mcp.json`). A user server the
+  person adds, imports or edits through the desk is trusted as saved; the user servers already in the file when the host first starts
+  this version are trusted once (`userTrustSeeded` in `mcp-state.json`).
 
 **State** lives in `<data>\mcp-state.json`: trust hashes, per-tool policies and the server choices of threads.
 
@@ -495,8 +521,22 @@ How a call runs:
 - The command gets the arguments as JSON on stdin and in `PISHARP_TOOL_ARGS`, plus `PISHARP_SESSION_CWD`.
 - stdout is the result, trimmed to 64 KB. A non-zero exit is a tool error carrying the last 4 KB of stderr.
 - A timeout kills the process tree.
-- `read` tools get `Allow`. `write` and `exec` tools are judged by the access mode, like any writer.
-- Project script tools need trust, as project MCP servers do.
+- A trusted user `read` tool gets `Allow`. Project tools, whatever their `effect`, and `write` and `exec` tools are judged by the access
+  mode, like any writer (a tool's `effect` is its own claim).
+- Every script tool needs trust, as MCP servers do. The user tools already in `<data>\tools` when the host first starts this version are
+  trusted once (`userToolsSeeded` in `<data>\script-tools-state.json`).
+- Trust stores a hash of the tool's folder: its `.tool.json` and every other file below that folder (other tools' `.tool.json` files
+  excepted), with their paths, at most 500 files and 32 MB, links refused. For a project tool, the hash also covers the files its command
+  line names (node's script with `.js`, `.mjs`, `.cjs`, `index.js` and `package.json`'s `main`; python's `-m` module or script folder;
+  `package.json` and the words of the script line for npm, pnpm, yarn and npx, one level; the words after `cmd /c` and
+  `powershell -Command`, `bash -c`, `sh -c` and `wsl -e`; node's `-r`, `--require` and `--import` by path): the command when it is a path,
+  and each argument (or `name=value` value) that resolves to an existing file against the
+  tool's working folder (the project's folder at trust time, the session's at run time; the tool's own folder with `"cwd": "tool"`),
+  each with its place and text. Code those files load (a module `lint.js` imports) and config files a program finds by itself
+  (`eslint.config.js`, `conftest.py`, a `Makefile`) are not covered. A named file outside the project, or a
+  link, makes the tool untrustable. Any change to them untrusts the
+  tool, and a call checks the hash again before it runs (in a worktree thread, against the worktree's files). Python tools get
+  `PYTHONDONTWRITEBYTECODE=1`, so their `__pycache__` doesn't untrust them.
 - Script tools go into the `scripts` extension as `script__<name>`, with `ToolReplay.Unsafe`.
 - A file watcher reloads them, and every session gets the new set at its next request.
 
@@ -584,6 +624,8 @@ The tools check these, in order, before each action:
 | not_allowed | In `perApp`, the app in front changed between the approval and the action, so the grant doesn't cover it. |
 
 `computer_focus` applies the same checks to the window it brings forward.
+
+Blocked apps also stay out of what the agent sees and types (security review 2026-12-17, L8): `computer_screenshot` of a blocked app's window is refused (`blocked`); every other screenshot is black wherever a blocked app's window lies (in the window lists read before and after the capture, covered parts included) and its caption names those apps; `computer_windows` leaves a blocked window's title empty and marks it `blocked`. `computer_type` types in chunks of 32 characters and, before each chunk after the first, stops (`interrupted`, saying how many characters went in) when another window came to the front or the person used the mouse or keyboard since typing began (the latter only when `idleSeconds` is above 0).
 
 ### 6.4 Routes (`/v1/desk/computer`)
 
@@ -678,11 +720,16 @@ Set `PISHARP_DESKTOP_LLAMA_FAKE=<gpu-spec.json>` to replace real GPU telemetry a
 
 ## 9. Networked PiSharp instances (`/v1/desk/network`)
 
-Connects PiSharp Desktop instances across a LAN, Tailscale/VPN, or remote URL over pinned-TLS HTTPS, supporting both **PiSharp Desktop Hosts** (`desktop-host`) and headless **`pisharp durable serve`** instances (`durable-device`). Network listening is off by default; local loopback HTTP (`127.0.0.1:4795`) remains unchanged.
+Connects PiSharp Desktop instances across a LAN, Tailscale/VPN, or remote URL over pinned-TLS HTTPS, supporting both **PiSharp Desktop Hosts** (`desktop-host`) and headless **`pisharp durable serve`** instances (`durable-device`). Network listening is off by default; local loopback HTTP (`127.0.0.1:4795`) remains unchanged. The network listener refuses the host's own token (`401`): devices pair and use their scoped tokens.
 
 - **Pinned TLS:** Enabling network connections generates a self-signed ECDSA P-256 certificate (`<data>\network-cert.pfx`, ACL-restricted, passphrase encrypted via Data Protection) and listens on HTTPS (default `0.0.0.0:4796`). Peers pin its SHA-256 fingerprint during pairing (or use standard OS CA trust / plain HTTP over SSH tunnels).
-- **Scoped peer tokens:** Pairing mints revocable per-client tokens (`dpi_peer_…`, SHA-256 hashed in `<data>\network.json`) with explicit scopes (`observe`, `control`, `delegate`, `gpu`). Root-only endpoints (`/v1/desk/stop`, `/autostart`, `/accounts`, `/custom-providers`, `/settings`, `/network`, `/mcp`, `/computer`) never accept peer tokens.
-- **LAN discovery:** Optional zero-dependency UDP multicast beacons on `239.255.77.80:4797` (TTL=1 local subnet, no secrets).
+- **Scoped peer tokens:** Pairing mints revocable per-client tokens (`dpi_peer_…`, SHA-256 hashed in `<data>\network.json`) with explicit scopes (`observe`, `control`, `delegate`, `gpu`). The app's pairing dialog offers `observe` only until the person ticks more. Each route is matched by its route pattern (`Network/PeerScopes.cs`, security review 2026-12-17, M3); a route not named is the owner's:
+  - Owner only: `/v1/tasks` (except running one), `/v1/task-runs`, `/v1/trigger-credentials`, `/v1/schedules`, `/v1/fs/...`, device settings writes (budgets, retention, policies, sources, preferences), and `/v1/desk/stop`, `/autostart`, `/accounts`, `/custom-providers`, `/settings`, `/network`, `/mcp`, `/computer`, `/app-session`.
+  - `observe`: every other read. `gpu` (with **Share GPU models**): local model load, unload and chat completions; `observe` or `gpu` read `/v1/desk/local-models`.
+  - `delegate`, only while `allowRemoteDelegation` is on (or `control`): `POST /v1/desk/threads` (the thread runs in `ask`; a looser `accessMode` is `403`), and, in a thread that device started, `POST /v1/sessions/{s}/agents/{a}/messages`, `.../abort` and `DELETE .../inbox/{id}`.
+  - `control`: every other session, agent, thread and project write (`POST /v1/sessions` included), and `POST /v1/tasks/{id}/run`. Decisions (answering approvals, questions, plan reviews, job approvals and judgments, plan mode, harness config, and an access mode looser than `ask`) only in a session that device started: the host's own sessions are decided in its app. So the host switcher can't answer another PC's own approvals.
+  - Revoking or deleting a client archives the sessions it started (`clients[].createdSessions` in `network.json`), which aborts their busy agents and drops their approvals.
+- **LAN discovery:** Optional zero-dependency UDP multicast beacons on `239.255.77.80:4797` (TTL=1 local subnet, no secrets). A beacon is a hint: entries are keyed by device id and certificate fingerprint (a spoofed beacon can't replace a real one), the sender's address is listed first, and the list holds at most 64 entries.
 - **Shared remote GPU pool:** Paired Desktop Hosts with `gpu` scope expose `POST /v1/desk/local-models/{id}/v1/chat/completions` (running full `LocalLlamaManager` VRAM checks, co-residency, auto-load, and LRU eviction on the GPU host). Client hosts surface those models in `/v1/desk/models` under provider `peer-<slug>` (`Remote GPU · <PeerName>`).
 - **Multi-host proxy & CLI adapter:** `/v1/desk/network/peers/{id}/proxy/{**rest}` forwards HTTP + SSE streams to paired Desktop Hosts using DPAPI-stored peer tokens, and adapts headless `pisharp durable serve` instances (`/v1/device`, `/v1/tree`, `/v1/sessions`, `/v1/events`) into `/v1/desk/*` responses for the Desktop UI.
 - **Events:** Every setting, pairing, discovery, client, or peer status change raises a `network` event on `/v1/desk/events` (data `{}`); remote GPU model changes also raise `models`.
@@ -691,13 +738,13 @@ Connects PiSharp Desktop instances across a LAN, Tailscale/VPN, or remote URL ov
 | --- | --- |
 | `GET /v1/desk/network` | Full `NetworkSnapshot` (settings, listener state, TLS SHA-256 fingerprint, local IPs, firewall command, active pairing offer, paired clients, LAN discovered peers, connected peers with live status & GPU summary). |
 | `PUT /v1/desk/network/settings` | Updates `NetworkSettings` (`enabled`, `displayName`, `bindAddress`, `httpsPort`, `lanDiscoveryEnabled`, `discoveryPort`, `shareGpuModels`, `allowRemoteDelegation`). |
-| `POST /v1/desk/network/pair/start` | Body: `{ scopes[] }`. Opens a 5-minute single-use 6-digit pairing code + `pisharp-pair://` link (max 5 failed attempts). |
+| `POST /v1/desk/network/pair/start` | Body: `{ scopes[] }`. Opens a 5-minute single-use 6-digit pairing code + `pisharp-pair://` link (max 5 failed attempts). Needs the app key. |
 | `POST /v1/desk/network/pair/cancel` | Closes the active pairing offer (`204`). |
-| `POST /v1/desk/network/pair` | Public handshake (no bearer token required while pairing is open): `{ code, clientName, deviceId?, requestedScopes? }` → `{ token, clientId, deviceId, name, version, kind, scopes[] }`. |
+| `POST /v1/desk/network/pair` | Public handshake (no bearer token required while pairing is open), only on the HTTPS network listener (`403` on loopback HTTP), version 2 (security review 2026-12-17, M4): `{ pairingVersion: 2, nonce, clientFingerprint, proof, clientName, deviceId?, requestedScopes? }` → `{ token, clientId, deviceId, name, version, kind, scopes[], serverProof, pairingVersion }`. `key = PBKDF2-SHA256(code, SHA-256("pisharp-pair/v2\n" + serverFp + "\n" + clientFp + "\n" + nonce), 1,000,000 iterations, 32 bytes)`, fingerprints as upper-case hex without separators (the server's certificate is required: a client won't pair over `http://`); `proof = base64url(HMAC-SHA256(key, "pisharp-pair/v2 client"))`, `serverProof` the same over `"pisharp-pair/v2 server"`. A wrong proof is `401` and uses an attempt; a body with the plain `code` (older PiSharp) is `400`, so older hosts can't pair with this one either way. The client checks `serverProof` before it keeps the token. Someone in the middle who records a proof can still try the 10^6 codes offline before the offer closes; comparing the fingerprint both dialogs show, or using the pairing link, rules that out. |
 | `POST /v1/desk/network/clients/{id}/revoke` | Immediately revokes a paired client token (`204`). |
 | `DELETE /v1/desk/network/clients/{id}` | Removes a paired client entry (`204`). |
 | `POST /v1/desk/network/peers/pair` | Body: `{ url \| pairString, code?, certFingerprint?, name?, useRemoteGpuModels?, autoAllowDelegation? }`. Pairs over pinned HTTPS and saves the peer token encrypted with DPAPI. |
-| `POST /v1/desk/network/peers/manual` | Body: `{ url, token, name?, tlsMode?, certFingerprint?, useRemoteGpuModels?, autoAllowDelegation? }`. Connects to a headless `pisharp durable serve` or token-authenticated Desktop Host. |
+| `POST /v1/desk/network/peers/manual` | Body: `{ url, token, name?, tlsMode?, certFingerprint?, useRemoteGpuModels?, autoAllowDelegation? }`. Connects to a headless `pisharp durable serve`. A Desktop Host's own token is refused on its network listener; pair instead. |
 | `PATCH /v1/desk/network/peers/{id}` | Updates `name`, `useRemoteGpuModels`, or `autoAllowDelegation`. |
 | `DELETE /v1/desk/network/peers/{id}` | Disconnects and removes a peer (`204`). |
 | `POST /v1/desk/network/peers/{id}/test` | Probes reachability, refreshes remote GPU/model list, and answers the updated `PeerView`. |
@@ -728,6 +775,8 @@ External threads are interactive only; scheduled Agent Tasks stay on `pisharp` s
 | --- | --- |
 | `GET /v1/desk/harnesses` | `[{ id, name, protocol, available, binaryPath?, version?, statusNote?, signInHint, capabilities: { models, planMode, resume, approvals, mcpServers }, models: [{ id, name, reasoning, contextWindow, thinkingLevels?, defaultThinkingLevel? }], settings: { enabled, binaryPath?, extraArgs[], passDeskMcp } }]` |
 | `POST /v1/desk/harnesses/{id}/probe` | Re-probes binary discovery, version, and live model/effort lists for `{id}` and returns that harness's status object (`404` for an unknown harness). |
+| `GET /v1/desk/harnesses/trust/{projectId}` | `{ projectId, path, trusted, warnings[] }`: whether external harnesses may start in the project's folder, and the agent configuration it holds (`.claude/`, `.mcp.json`, `CLAUDE.md`, `.codex/`, `AGENTS.md`), one line each (`404` for an unknown project). |
+| `PUT /v1/desk/harnesses/trust/{projectId}` | `{ trusted: bool }` → the same object. Stored in `<data>\harness-trust.json` by folder; raises a `harnesses` desk event. |
 | `GET /v1/desk/settings/harnesses` | `{ harnesses: { "<id>": { enabled, binaryPath?, extraArgs[], passDeskMcp } } }` (stored in `<data>\harnesses.json`). |
 | `PUT /v1/desk/settings/harnesses` | Updates `<data>\harnesses.json`, raises a `harnesses` desk event, and returns the saved settings. |
 | `GET /v1/desk/threads/{sessionId}/events` | SSE stream for an external-harness thread emitting standard `AgentModel` frames (`snapshot`, `batch`) so `PiSharp.Desktop` reuses its transcript reducer unchanged. |
@@ -738,4 +787,6 @@ External threads are interactive only; scheduled Agent Tasks stay on `pisharp` s
 | `PATCH /v1/desk/threads/{sessionId}/plan-mode` | `{ enabled: bool }` → `{ enabled: bool }`. |
 | `POST /v1/desk/threads/{sessionId}/interactions/{taskId}` | Answers a pending `pisharp.plan-approval` (`ExitPlanMode`) or `pisharp.questions` (`AskUserQuestion`) interaction on an external thread. |
 
-Approvals from external harnesses flow through the same `ApprovalBroker` and `/v1/desk/approvals` routes as built-in threads, honouring and syncing each thread's `accessMode` (`ask`, `allowList`, `auto`). Transcript entries are persisted to `<data>\harnesses\<sessionId>.jsonl`. With `--faux`, the host registers deterministic `FauxHarnessAdapter` instances for `antigravity`, `codex`, and `claude` so no external CLI is invoked in automated tests.
+Folder trust (security review 2026-12-17): no external harness starts in a folder nobody trusted. `POST /v1/desk/threads` with an external `harness`, and the first message to an external thread whose harness is not running, answer `403 forbidden` naming the folder and its agent configuration until `PUT /v1/desk/harnesses/trust/{projectId}` trusts the project's folder; a worktree thread uses its project's decision. The harness CLI reads the folder's own settings as it starts (Claude Code's `--print` mode skips its own trust dialog), so the app asks first.
+
+Approvals from external harnesses flow through the same `ApprovalBroker` and `/v1/desk/approvals` routes as built-in threads, honouring and syncing each thread's `accessMode` (`ask`, `allowList`, `auto`). A shell prompt (Claude Code `Bash`/`PowerShell`, ACP `execute`, Codex command) is an approval for tool `bash` (or `powershell`) with `arguments.command`, so `always` grants that exact command, not the whole tool. A harness prompt that reaches the data folder asks every time (section 5.1), as a built-in call does. The check resolves relative paths against the thread's folder (its worktree, else its project). A file tool (`Read`, `Write`, `Edit`; ACP `read`, `edit`, `delete`, `move`; a Codex file change) is checked on every path it names: Codex sends a patch's files and `grantRoot`, ACP its `locations`. A file tool that names no file asks every time, and every path-named argument (a command's `cwd`, a `grantRoot`) also counts when it holds the data folder. In `auto` the harnesses do not ask (`bypassPermissions`, Codex `never`) and the check does not apply; the app session key still keeps a harness from answering approvals. Codex threads pin `approvalPolicy` (`untrusted` for `ask` and `allowList`, `never` for `auto`) and the sandbox (`workspace-write`, `danger-full-access` for `auto`, `read-only` in plan mode) on `thread/start`, `thread/resume` and every `turn/start`. A `HarnessSessionOptions` without `OnPermissionRequest` denies every request. Transcript entries are persisted to `<data>\harnesses\<sessionId>.jsonl`. With `--faux`, the host registers deterministic `FauxHarnessAdapter` instances for `antigravity`, `codex`, and `claude` so no external CLI is invoked in automated tests.

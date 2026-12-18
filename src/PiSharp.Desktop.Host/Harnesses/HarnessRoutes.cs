@@ -19,6 +19,19 @@ internal static class HarnessRoutes
         group.MapPost("/harnesses/{id}/probe", async Task<IResult> (HttpContext http, string id) =>
             DeskRoutes.JsonResult(await desk.Harnesses.ProbeAsync(id, http.RequestAborted).ConfigureAwait(false)));
 
+        // Security review 2026-12-17 (M8): no external harness starts in a project folder until the person trusts it here.
+        group.MapGet("/harnesses/trust/{projectId}", (string projectId) =>
+            DeskRoutes.JsonResult(desk.Harnesses.FolderTrust(projectId)));
+
+        group.MapPut("/harnesses/trust/{projectId}", async Task<IResult> (HttpContext http, string projectId) =>
+        {
+            var body = await DeskRoutes.ReadBodyAsync(http).ConfigureAwait(false);
+            var trusted = body["trusted"] is JsonValue value && value.TryGetValue<bool>(out var flag)
+                ? flag
+                : throw new DeskException("invalid", "trusted must be true or false.");
+            return DeskRoutes.JsonResult(desk.Harnesses.SetFolderTrust(projectId, trusted));
+        });
+
         group.MapGet("/settings/harnesses", () =>
             DeskRoutes.JsonResult(desk.Harnesses.Settings.Get()));
 

@@ -108,6 +108,7 @@ public static class DeviceBackup
             var copy = Path.Join(root, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
             if (relative.EndsWith(".sqlite", StringComparison.Ordinal)) CopyDatabase(source, copy);
+            else if (SecretFiles.Contains(relative, StringComparer.Ordinal)) OwnerOnlyFile.WriteAllBytes(copy, File.ReadAllBytes(source)); // L5
             else File.Copy(source, copy);
             files.Add(Describe(root, relative));
         }
@@ -140,12 +141,11 @@ public static class DeviceBackup
         var listed = new HashSet<string>(StringComparer.Ordinal) { ManifestFile };
         foreach (var file in manifest.Files)
         {
-            if (!listed.Add(file.Path) || file.Path.Split('/').Any(part => part is "" or "." or ".."))
+            if (!listed.Add(file.Path) || Resolve(root, file.Path) is not { } path)
             {
                 problems.Add($"{file.Path}: not a valid, unique path.");
                 continue;
             }
-            var path = Path.Join(root, file.Path);
             if (!File.Exists(path)) problems.Add($"{file.Path}: missing.");
             else if (new FileInfo(path).Length != file.Size) problems.Add($"{file.Path}: {new FileInfo(path).Length} bytes, the manifest says {file.Size}.");
             else if (Hash(path) != file.Sha256) problems.Add($"{file.Path}: its SHA-256 does not match the manifest.");
@@ -172,13 +172,33 @@ public static class DeviceBackup
         Directory.CreateDirectory(data);
         foreach (var file in check.Manifest!.Files)
         {
-            var target = Path.Join(data, file.Path);
+            // Verify checked every path; this check stays so a restore never writes outside the data directory (security review
+            // 2026-12-17, L4).
+            var source = Resolve(root, file.Path) ?? throw new InvalidDataException($"{file.Path}: not a valid path.");
+            var target = Resolve(data, file.Path) ?? throw new InvalidDataException($"{file.Path}: not a valid path.");
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(Path.Join(root, file.Path), target);
-            if (SecretFiles.Contains(file.Path, StringComparer.Ordinal) && !OperatingSystem.IsWindows())
-                File.SetUnixFileMode(target, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            // Security review 2026-12-17 (L5): the token is readable by the user only from its first byte, on Windows too.
+            if (SecretFiles.Contains(file.Path, StringComparer.OrdinalIgnoreCase)) OwnerOnlyFile.WriteAllBytes(target, File.ReadAllBytes(source));
+            else File.Copy(source, target);
         }
+        foreach (var secret in SecretFiles.Select(name => Path.Join(data, name)).Where(File.Exists)) OwnerOnlyFile.Restrict(secret);
         return check.Manifest;
+    }
+
+    /// <summary>
+    /// The full path of manifest path <paramref name="relative"/> under <paramref name="directory"/>, or null when it is not a plain relative
+    /// path that stays there. Security review 2026-12-17 (L4): the check split on <c>/</c> only, so <c>a/..\..\x</c> passed on Windows and a
+    /// restore wrote outside the data directory. A path has <c>/</c> separators only: no <c>\</c>, no <c>:</c> (drives, alternate streams),
+    /// not rooted, no empty, <c>.</c> or <c>..</c> part, and its full path must stay under <paramref name="directory"/>.
+    /// </summary>
+    internal static string? Resolve(string directory, string relative)
+    {
+        if (relative.Length == 0 || Path.IsPathRooted(relative) || relative.IndexOfAny(['\\', ':', '\0']) >= 0 ||
+            relative.Split('/').Any(part => part is "" or "." or ".." || part.Any(char.IsControl)))
+            return null;
+        var full = Path.GetFullPath(Path.Join(directory, relative));
+        var inner = Path.GetRelativePath(directory, full);
+        return inner != "." && !inner.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(inner) ? full : null;
     }
 
     /// <summary>

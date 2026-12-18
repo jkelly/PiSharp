@@ -82,8 +82,9 @@ public sealed partial class McpServerRow : ObservableObject
     public string? ProjectName { get; }
     public bool IsProject => Server.Scope == "project";
     public bool IsTrusted => Server.Trusted;
-    public bool NeedsTrust => IsProject && !Server.Trusted;
-    public bool CanUntrust => IsProject && Server.Trusted;
+    // Security review 2026-12-17 (H3): user servers need trust too (an agent's write could add one to the data folder's mcp.json).
+    public bool NeedsTrust => !Server.Trusted;
+    public bool CanUntrust => Server.Trusted;
     public string ScopeLabel => IsProject ? "Project" + (ProjectName is { Length: > 0 } name ? " · " + name : "") : "User";
     public string TransportLabel => Server.Transport == "http" ? "HTTP" : "stdio";
     public string? Error => Server.Error is { Length: > 0 } error ? error : null;
@@ -478,13 +479,17 @@ public sealed partial class ToolsPageViewModel : ObservableObject
         }
     });
 
-    /// <summary>The warning shown before a project server is trusted.</summary>
+    /// <summary>The warning shown before a server is trusted.</summary>
     public static string TrustWarning(McpServerInfo server)
     {
         ArgumentNullException.ThrowIfNull(server);
         var what = server.Transport == "http"
             ? $"connects to {server.Url} and sends it whatever its tools are given"
             : $"runs this command on this PC, with your permissions: {string.Join(' ', new[] { server.Command ?? "" }.Concat(server.Args ?? []))}";
+        if (server.Scope != "project")
+            return $"{server.Name} is in your {server.Source ?? "mcp.json"}, but was not added through the app (an agent or another program may have " +
+                $"written it). Once trusted, the host {what}, whenever a thread uses it. Only trust a server you know. Any change to its config makes " +
+                "it untrusted again.";
         return $"{server.Name} comes from the project's {server.Source ?? ".pisharp\\mcp.json"}. Once trusted, the host {what}, whenever a thread of " +
             "this project uses it. Only trust a server you know. Any change to its config makes it untrusted again.";
     }
@@ -541,9 +546,14 @@ public sealed partial class ToolsPageViewModel : ObservableObject
 
     internal Task SetScriptTrustAsync(ScriptToolRow row, bool trusted)
     {
+        // Security review 2026-12-17 (H3, M7): user tools need trust too, trust covers every file in the tool's folder, and only a user
+        // read tool runs without asking.
         if (trusted && !services.Shell.Confirm("Trust " + row.Name + "?",
-                $"{row.Name} is a project script tool ({row.Path}). Once trusted, threads of this project can run its command on this PC, with your permissions" +
-                (row.Effect == "read" ? ", without asking." : ", after asking under Ask and Allow list.")))
+                (row.IsProject
+                    ? $"{row.Name} is a project script tool ({row.Path}). Once trusted, threads of this project can run its command on this PC, with your permissions, after asking under Ask and Allow list."
+                    : $"{row.Name} is a script tool in the app's data folder ({row.Path}). Once trusted, threads can run its command on this PC, with your permissions" +
+                      (row.Effect == "read" ? ", without asking." : ", after asking under Ask and Allow list.")) +
+                " Any change to a file in its folder makes it untrusted again."))
         {
             row.SetTrustedQuietly(false);
             return Task.CompletedTask;
@@ -552,7 +562,7 @@ public sealed partial class ToolsPageViewModel : ObservableObject
         {
             try
             {
-                var updated = await services.Host.Desk.SetScriptToolTrustAsync(row.Name, ProjectId, trusted).ConfigureAwait(true);
+                var updated = await services.Host.Desk.SetScriptToolTrustAsync(row.Name, row.IsProject ? ProjectId : null, trusted).ConfigureAwait(true);
                 var index = ScriptTools.IndexOf(row);
                 if (index >= 0) ScriptTools[index] = new ScriptToolRow(this, updated);
             }

@@ -323,6 +323,9 @@ public sealed partial class OpenAIChatGPTOAuth(HttpMessageInvoker http, Func<str
                 var path = question < 0 ? target : target[..question]; var query = question < 0 ? "" : target[(question + 1)..];
                 int status; string html; Action? after = null;
                 if (path != "/auth/callback") (status, html) = (404, OAuthPages.Error("Callback route not found."));
+                // Security review 2026-12-17 (L10): the state is checked before anything else, as the shared loopback server does, so a
+                // page or local process that does not know it cannot end the login with ?error=.
+                else if (OAuthFlows.Query(query, "state") != _state) (status, html) = (400, OAuthPages.Error("State mismatch."));
                 else if (OAuthFlows.Query(query, "error") is { Length: > 0 } error)
                 {
                     (status, html) = (400, OAuthPages.Error("ChatGPT was not connected.", $"Error: {error}"));

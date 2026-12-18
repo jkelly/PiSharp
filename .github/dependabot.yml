@@ -1,0 +1,46 @@
+# Dependabot version updates (security review 2026-12-17, L16 and L17). Security updates also need Dependabot alerts and security
+# updates turned on in the repository settings; this file only schedules version updates.
+#
+# - NuGet: third-party versions live as properties in Directory.Build.props and are pinned exactly. Every project restores with a
+#   committed packages.lock.json, and core.yml's lock-file check fails a pull request whose lock files no longer match, so refresh
+#   them with a normal restore if a Dependabot pull request leaves them behind.
+# - npm: only website/. The tools/NodeBridge/runtime-fixture-* and compatibility/reference-oracle-dependencies lock files pin the exact
+#   packages of a Pi release and change only with a Pi sync; the weekly security audit reports advisories in the current runtime fixture.
+# - GitHub Actions: every action is pinned to a commit SHA with its version in a comment; Dependabot updates both.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directories:
+      - /
+      - /src/*
+      - /tests/*
+      - /templates
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      nuget-minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /website
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      website-minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ['*']

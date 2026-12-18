@@ -41,8 +41,15 @@ Every external harness thread gets the same workbench features as a built-in PiS
 
 - **Projects and git worktrees:** run in place or in an isolated `worktrees\t-<id>` branch, with the right-hand **Diff**, **Terminal**, and **Git** panels pointed at that folder.
 - **Live streaming and persistence:** Markdown responses, thinking/reasoning blocks, tool calls, and token/cost usage stream over the host's SSE feed and are persisted to `<data>\harnesses\<sessionId>.jsonl`. When the host restarts, threads reload and resume their native harness sessions (`session/load`, `thread/resume`, or `--resume`).
-- **Approvals and access modes:** tool permission prompts from Antigravity, Codex, and Claude Code flow through PiSharp Desktop's shared **Approval** cards (**Allow once**, **Always**, **Deny** with reason) and the **Inbox**. Thread access modes (**Supervised** / `ask`, **Allow list** / `allowList`, **Full access** / `auto`) are honoured and synced live when changed mid-thread.
+- **Approvals and access modes:** tool permission prompts from Antigravity, Codex, and Claude Code flow through PiSharp Desktop's shared **Approval** cards (**Allow once**, **Always**, **Deny** with reason) and the **Inbox**. Thread access modes (**Supervised** / `ask`, **Allow list** / `allowList`, **Full access** / `auto`) are honoured and synced live when changed mid-thread. A shell prompt (Claude Code's `Bash` or `PowerShell`, an ACP `execute` call, a Codex command) shows as `bash` or `powershell` with its command, and **Always** allows that exact command in the thread, not every command.
+- **Codex approvals and sandbox:** PiSharp sets Codex's approval policy and sandbox on every thread and turn, whatever `~/.codex/config.toml` says. **Supervised** and **Allow list** use the `untrusted` policy (Codex asks before anything but known-safe read-only commands) with a `workspace-write` sandbox. **Full access** uses `never` with `danger-full-access`. Plan mode uses a `read-only` sandbox.
 - **Plan review and questions:** when Claude Code finishes writing a plan and calls `ExitPlanMode`, PiSharp Desktop displays its native **Plan ready for review** card with the rendered Markdown plan, **Approve plan and start**, and **Keep planning** (with optional revision feedback) — even when the thread's access mode is **Full access**. Approving the plan turns the composer's **Plan** chip off automatically and transitions Claude into your thread's active access mode. `AskUserQuestion` prompts render as PiSharp Desktop's native **Question** card.
+
+## Trusting a folder
+
+An external harness reads the folder's own agent settings as soon as it starts. Claude Code runs in `--print` mode, which skips its own workspace-trust dialog, so a repository's `.claude/settings.json` hooks run and its permission rules apply at once. Codex and Antigravity read `AGENTS.md` and their own settings folders.
+
+So PiSharp Desktop starts no external harness in a project until you trust the project's folder. The first time you start one there, the app asks, and lists the agent configuration the folder holds (`.claude/`, `.mcp.json`, `CLAUDE.md`, `.codex/`, `AGENTS.md`). If you say no, nothing starts. The decision is kept per folder in `<data>\harness-trust.json`, and worktree threads use their project's decision. Only trust folders whose contents you trust, for example not a repository you cloned a minute ago.
 
 ## Interactive threads only
 
@@ -65,4 +72,5 @@ Configuration is stored in `<data>\harnesses.json`. When the host runs with `--f
 - **A harness doesn't appear in the model picker:** open **Settings › Harnesses** and check that it is enabled and detected. If the CLI isn't on `PATH`, enter its full executable path (in PowerShell, `(Get-Command claude).Source` or `where.exe agy`) and click **Re-probe**.
 - **Antigravity ACP fails or reports an outdated CLI:** update `agy` (`agy update`) and re-probe in **Settings › Harnesses**.
 - **Sign-in expired:** run `agy` sign-in, `codex login`, or `claude auth login` in your terminal, then retry the thread.
+- **"Trust the folder … before running …":** the project's folder isn't trusted for external agents. Start the thread again from the app and answer the question, or call `PUT /v1/desk/harnesses/trust/{projectId}` with `{"trusted": true}`.
 - **Plan or permission prompts don't appear:** check that the thread isn't set to **Full access** (for normal tool calls), and make sure you're running a build with `PiSharp.Desktop.Host.exe` from the same folder.

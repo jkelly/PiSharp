@@ -722,7 +722,11 @@ internal sealed partial class OfflineSessionProfile : IAsyncDisposable, IRpcExte
             {
                 token.ThrowIfCancellationRequested();
                 var canonical = SessionCommands.Absolute(await files.CanonicalizeAsync(path, token));
-                if (!FilePolicy.Within(canonicalWorkspace, canonical) || reserved.Contains(canonical) ||
+                // Security review 2026-12-17 (L7): a grant naming a reserved file by another spelling (a stream suffix, a short name, a
+                // link) is refused like the reserved file itself.
+                var resolved = ProtectionForm(canonical);
+                if (resolved is null || !FilePolicy.Within(canonicalWorkspace, canonical) || reserved.Contains(canonical) ||
+                    reserved.SelectMany(Forms).Contains(resolved, FilePolicy.Comparer) ||
                     extension is not null && (FilePolicy.Comparer.Equals(canonical, extension.Package) || FilePolicy.Within(extension.Package, canonical) ||
                         FilePolicy.Comparer.Equals(canonical, extension.SnapshotRoot) || FilePolicy.Within(extension.SnapshotRoot, canonical)))
                     throw new SessionCommandException(SessionCommandFailure.ReservedTarget);
@@ -780,6 +784,72 @@ internal sealed partial class OfflineSessionProfile : IAsyncDisposable, IRpcExte
             throw new SessionCommandException(SessionCommandFailure.InvalidScript);
     }
 
+    /// <summary>
+    /// Security review 2026-12-17 (L7): the form of <paramref name="path"/> that protected-path checks compare, or null when the path
+    /// must be treated as protected. Text comparison alone let other spellings of a protected file through: an alternate data stream
+    /// suffix (<c>session.jsonl::$DATA</c>), a name ending in a dot or space, an 8.3 short name, or a symbolic link or junction (also
+    /// one above a file that does not exist yet). On Windows the checks of <c>PlanScopedEnv</c> refuse device and UNC prefixes and a
+    /// colon after the drive; then the deepest existing folder is resolved (links, long names, on-disk spelling) and the missing
+    /// names are appended. A dangling link or a path that cannot be resolved is refused.
+    /// </summary>
+    internal static string? ProtectionForm(string path)
+    {
+        if (string.IsNullOrEmpty(path) || path.Contains('\0')) return null;
+        if (OperatingSystem.IsWindows() &&
+            (PiSharp.Durable.Tools.PlanScopedEnv.HasDevicePrefix(path) || PiSharp.Durable.Tools.PlanScopedEnv.RawProblem(path) is not null)) return null;
+        string current;
+        try { current = Path.GetFullPath(path); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+        if (Path.GetPathRoot(current) is not { Length: > 0 } root) return null;
+        var missing = new Stack<string>();
+        while (true)
+        {
+            try
+            {
+                var resolved = PiSharp.Cli.Durable.DurableSessions.RealPath(current);
+                foreach (var name in missing) resolved = Path.Join(resolved, name);
+                return resolved;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                // A link whose target is missing would be followed by a later create: refuse it.
+                try { if (new FileInfo(current).LinkTarget is not null) return null; }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+                var trimmed = Path.TrimEndingDirectorySeparator(current);
+                if (string.Equals(trimmed, Path.TrimEndingDirectorySeparator(root), StringComparison.Ordinal)) return null;
+                missing.Push(Path.GetFileName(trimmed));
+                current = Path.GetDirectoryName(trimmed)!;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+        }
+    }
+
+    /// <summary>Security review 2026-12-17 (L7): whether <paramref name="target"/> is protected under the <c>pi</c> tool policy, by its
+    /// text and by its <see cref="ProtectionForm"/>, against the text and resolved forms of every protected entry: the reserved files,
+    /// the protected roots (everything under them), and the <c>.jsonl</c> files of the protected session folders and trees.</summary>
+    internal static bool IsPiProtectedPath(string target, IEnumerable<string> reserved, IEnumerable<string> protectedRoots,
+        IEnumerable<string> protectedDirectories, IEnumerable<string> protectedTrees)
+    {
+        if (ProtectionForm(target) is not { } canonical) return true;
+        string[] targets = FilePolicy.Comparer.Equals(canonical, target) ? [target] : [target, canonical];
+        var reservedForms = reserved.SelectMany(Forms).ToList();
+        var rootForms = protectedRoots.SelectMany(Forms).ToList();
+        var directoryForms = protectedDirectories.Select(Path.TrimEndingDirectorySeparator).SelectMany(Forms).ToList();
+        var treeForms = protectedTrees.SelectMany(Forms).ToList();
+        return targets.Any(form => reservedForms.Contains(form, FilePolicy.Comparer) ||
+            rootForms.Any(root => FilePolicy.Comparer.Equals(root, form) || FilePolicy.Within(root, form)) ||
+            form.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) &&
+            (directoryForms.Any(directory => FilePolicy.Comparer.Equals(Path.GetDirectoryName(form), directory)) ||
+                treeForms.Any(root => FilePolicy.Within(root, form))));
+    }
+
+    /// <summary>A protected entry as written and as resolved.</summary>
+    private static IEnumerable<string> Forms(string path)
+    {
+        yield return path;
+        if (ProtectionForm(path) is { } canonical && !FilePolicy.Comparer.Equals(canonical, path)) yield return canonical;
+    }
+
     private sealed class FilePolicy(string workspace, HashSet<string> reads, HashSet<string> writes,
         HashSet<string> reserved, BashGrant? bash, OfflineGrepHost? grepHost) : IToolActionPolicy
     {
@@ -802,18 +872,30 @@ internal sealed partial class OfflineSessionProfile : IAsyncDisposable, IRpcExte
         public ImmutableArray<string> ProtectedRoots { get; init; } = [];
         public static bool Within(string root, string target) =>
             target.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, Comparison);
+        private IEnumerable<string> ReservedEntries()
+        {
+            var activePath = ActiveSessionPath?.Invoke();
+            return activePath is null ? reserved : reserved.Append(SessionCommands.Absolute(activePath));
+        }
         private bool IsReserved(string target)
         {
             var activePath = ActiveSessionPath?.Invoke();
-            return reserved.Contains(target) || activePath is not null && Comparer.Equals(SessionCommands.Absolute(activePath), target);
+            if (reserved.Contains(target) || activePath is not null && Comparer.Equals(SessionCommands.Absolute(activePath), target)) return true;
+            // Security review 2026-12-17 (L7): another spelling or a link of a reserved file is reserved too.
+            if (ProtectionForm(target) is not { } canonical) return true;
+            return ReservedEntries().Any(entry => Comparer.Equals(entry, canonical) ||
+                ProtectionForm(entry) is { } form && (Comparer.Equals(form, canonical) || Comparer.Equals(form, target)));
         }
         /// <summary>Protected under the <c>pi</c> policy: the reserved files (session, script, extension manifest and approval), the active
-        /// session, every session file of the protected session directories, and the extension package and snapshot roots.</summary>
-        private bool IsPiProtected(string target) => IsReserved(target) ||
-            ProtectedRoots.Any(root => Comparer.Equals(root, target) || Within(root, target)) ||
-            target.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) &&
-            (Pi!.ProtectedDirectories.Any(directory => Comparer.Equals(Path.GetDirectoryName(target), Path.TrimEndingDirectorySeparator(directory))) ||
-                Pi.ProtectedTrees.Any(root => Within(root, target)));
+        /// session, every session file of the protected session directories, and the extension package and snapshot roots. Compared
+        /// by text and by resolved form (security review 2026-12-17, L7).</summary>
+        private bool IsPiProtected(string target) =>
+            IsPiProtectedPath(target, ReservedEntries(), ProtectedRoots, Pi!.ProtectedDirectories, Pi.ProtectedTrees);
+        /// <summary>Security review 2026-12-17 (L7): an explicit grant is checked again on the resolved target, which must stay inside the
+        /// resolved workspace, so a link created after startup cannot carry a granted name out of it.</summary>
+        private bool WithinWorkspaceResolved(string target, bool orAt = false) =>
+            ProtectionForm(target) is { } canonical && ProtectionForm(workspace) is { } root &&
+            (Within(root, canonical) || orAt && Comparer.Equals(root, canonical));
         private ToolActionAuthorization AuthorizePi(PreparedToolAction action)
         {
             bool allow;
@@ -831,8 +913,10 @@ internal sealed partial class OfflineSessionProfile : IAsyncDisposable, IRpcExte
                     action.CommandArguments.IsEmpty && action.Environment.Count == 0 && !IsPiProtected(target) &&
                     !IsPiProtected(PiSharp.Cli.Pi.PiPaths.Canonicalize(target)) &&
                     (action.ToolName, action.Operation) is ("read", "read") or ("ls", "ls") or ("edit", "edit") or ("write", "write") or ("grep", "grep") or ("find", "find") &&
-                    // A search must not read the protected session trees.
-                    !(action.ToolName is "grep" or "find" && (Pi!.ProtectedTrees.Concat(Pi.ProtectedDirectories).Any(root => Comparer.Equals(root, target) || Within(root, target) || Within(target, root))));
+                    // A search must not read the protected session trees (by text or resolved form, security review 2026-12-17, L7).
+                    !(action.ToolName is "grep" or "find" && ProtectionForm(target) is { } resolved &&
+                        Pi!.ProtectedTrees.Concat(Pi.ProtectedDirectories).SelectMany(Forms).Any(root => new[] { target, resolved }.Any(form =>
+                            Comparer.Equals(root, form) || Within(root, form) || Within(form, root))));
             }
             Actions.Add(new { action.ToolName, action.Operation, action.Target, allowed = allow, policy = "pi" });
             return new(allow);
@@ -876,7 +960,8 @@ internal sealed partial class OfflineSessionProfile : IAsyncDisposable, IRpcExte
             {
                 var admissible = grepHost is not null && action.Operation == "grep" && action.Kind == PreparedToolActionKind.Path &&
                     action.WorkingDirectory == workspace && !action.CommandArguments.IsDefault && action.CommandArguments.IsEmpty &&
-                    action.Environment.IsEmpty && (Comparer.Equals(workspace, action.Target) || Within(workspace, action.Target)) && !isReserved;
+                    action.Environment.IsEmpty && (Comparer.Equals(workspace, action.Target) || Within(workspace, action.Target)) && !isReserved &&
+                    WithinWorkspaceResolved(action.Target, orAt: true);
                 var authorization = admissible
                     ? await grepHost!.SearchAdmission.AuthorizeAsync(invocation, action, token).ConfigureAwait(false)
                     : new ToolActionAuthorization(false);
@@ -887,7 +972,7 @@ internal sealed partial class OfflineSessionProfile : IAsyncDisposable, IRpcExte
             }
             var allow = action.Kind == PreparedToolActionKind.Path && action.WorkingDirectory == workspace &&
                 action.CommandArguments.IsEmpty && action.Environment.Count == 0 && Within(workspace, action.Target) &&
-                !isReserved && (action.ToolName == "read" && action.Operation == "read" && reads.Contains(action.Target) ||
+                !isReserved && WithinWorkspaceResolved(action.Target) && (action.ToolName == "read" && action.Operation == "read" && reads.Contains(action.Target) ||
                     action.ToolName == "ls" && action.Operation == "ls" && reads.Contains(action.Target) ||
                     action.ToolName == "edit" && action.Operation == "edit" && reads.Contains(action.Target) && writes.Contains(action.Target) ||
                     action.ToolName == "write" && action.Operation == "write" && writes.Contains(action.Target));

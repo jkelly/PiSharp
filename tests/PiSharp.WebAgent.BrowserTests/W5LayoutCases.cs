@@ -243,6 +243,7 @@ internal static partial class Program
         try
         {
             context.SetDefaultTimeout(15_000);
+            await SignInAsync(context, app.Http, app.Base);
             var page = await context.NewPageAsync();
             var errors = new List<string>();
             page.PageError += (_, error) => { lock (errors) errors.Add("page error: " + error); };

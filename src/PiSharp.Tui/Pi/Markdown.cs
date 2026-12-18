@@ -283,7 +283,8 @@ public sealed partial class Markdown : IComponent
                 lines.Add(theme.Hr(TextUtils.Repeat("─", Math.Min(width, 80))));
                 if (nextType is not null && nextType != "space") lines.Add("");
                 break;
-            case "html": lines.Add(ApplyBlockTextStyle(TextUtils.JsTrim(StripHtmlComments(token.Raw)), context)); break;
+            // Security review 2026-12-17 (M10): HTML is shown as text, without the control characters it may carry.
+            case "html": lines.Add(ApplyBlockTextStyle(TextUtils.JsTrim(StripHtmlComments(TextUtils.SanitizeUntrustedText(token.Raw))), context)); break;
             case "space": lines.Add(""); break;
             default: if (token.Text.Length > 0 || token.Type is "image") lines.Add(token.Text); break;
         }
@@ -324,7 +325,7 @@ public sealed partial class Markdown : IComponent
                     {
                         var comparison = token.Href.StartsWith("mailto:", StringComparison.Ordinal) ? token.Href[7..] : token.Href;
                         if (token.Text == token.Href || token.Text == comparison) result.Append(styled).Append(prefix);
-                        else result.Append(styled).Append(theme.LinkUrl(" (" + token.Href + ")")).Append(prefix);
+                        else result.Append(styled).Append(theme.LinkUrl(" (" + TextUtils.SanitizeUntrustedText(token.Href) + ")")).Append(prefix);
                     }
                     break;
                 }
@@ -333,7 +334,7 @@ public sealed partial class Markdown : IComponent
                 case "html":
                     if (token.Raw.StartsWith("<!--", StringComparison.Ordinal))
                         dropLeadingSpace = i == 0 || tokens[i - 1].Raw.EndsWith(' ') || tokens[i - 1].Raw.EndsWith('\t');
-                    else result.Append(WithNewlines(token.Raw));
+                    else result.Append(WithNewlines(TextUtils.SanitizeUntrustedText(token.Raw))); // Security review 2026-12-17 (M10)
                     break;
                 default: result.Append(WithNewlines(token.Text)); break;
             }

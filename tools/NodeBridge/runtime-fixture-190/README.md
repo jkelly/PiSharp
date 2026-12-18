@@ -1,6 +1,8 @@
 # Published Pi 1.9.0 extension runtime fixture
 
-This directory holds the committed manifest and lockfile for the exact Pi `1.9.0` npm package set used by `ExtensionParity` ABI tests. It is test-only and never bypasses production cache admission.
+This directory holds the committed manifest and lockfile for the exact Pi `1.9.0` npm package set used by `ExtensionParity` ABI tests. The fixture folder itself is test-only and never bypasses production cache admission.
+
+`package-lock.json` is also the production lockfile: `PiSharp.Cli` embeds it, and on first use of a TypeScript extension `PiNodeRuntime` installs it with `npm ci --ignore-scripts` and checks the installed tree against it (security review 2026-12-17, M11). `package.json` must stay equal to `PiNodeRuntime.PackageJson()`; `gap.runtime-committed-fixture-matches-production-manifest` checks both. For a new Pi version, add a fixture folder and point the `EmbeddedResource` in `src/PiSharp.Cli/PiSharp.Cli.csproj` at its lockfile.
 
 Install locally with:
 

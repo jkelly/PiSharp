@@ -59,7 +59,8 @@ public sealed record DeviceConfig
     /// <summary>The token file of a device directory.</summary>
     public static string TokenPath(string directory) => Path.Join(directory, "token");
 
-    /// <summary>The device's token, made and stored (readable by the user only) when there is none.</summary>
+    /// <summary>The device's token, made and stored (readable by the user only) when there is none. A stored token is restricted to the
+    /// user too, when the user can change its permissions.</summary>
     /// <exception cref="InvalidDataException">The stored token is too short.</exception>
     public static string EnsureToken(string directory)
     {
@@ -67,8 +68,11 @@ public sealed record DeviceConfig
         if (File.Exists(path))
         {
             var stored = File.ReadAllText(path).Trim();
-            return DeviceTokens.IsStrong(stored) ? stored
-                : throw new InvalidDataException($"The token in {path} is shorter than {DeviceTokens.MinimumLength} characters. Run: pisharp durable token --rotate");
+            if (!DeviceTokens.IsStrong(stored))
+                throw new InvalidDataException($"The token in {path} is shorter than {DeviceTokens.MinimumLength} characters. Run: pisharp durable token --rotate");
+            // Security review 2026-12-17 (L5): a token written before this check (Windows got no ACL) is restricted now.
+            Hosting.OwnerOnlyFile.TryRestrict(path);
+            return stored;
         }
         return RotateToken(directory);
     }
@@ -80,19 +84,8 @@ public sealed record DeviceConfig
         var token = DeviceTokens.Generate();
         var path = TokenPath(directory);
         var temporary = path + ".tmp";
-        if (OperatingSystem.IsWindows())
-            File.WriteAllText(temporary, token + Environment.NewLine);
-        else
-        {
-            using var stream = new FileStream(temporary, new FileStreamOptions
-            {
-                Mode = FileMode.Create,
-                Access = FileAccess.Write,
-                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
-            });
-            using var writer = new StreamWriter(stream);
-            writer.WriteLine(token);
-        }
+        // Security review 2026-12-17 (L5): readable by the user only from the first byte, on Windows too (an ACL naming only the user).
+        Hosting.OwnerOnlyFile.WriteAllText(temporary, token + Environment.NewLine);
         File.Move(temporary, path, overwrite: true);
         return token;
     }

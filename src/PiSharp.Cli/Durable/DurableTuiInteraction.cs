@@ -231,7 +231,7 @@ internal sealed class DurableQuestionForm : Container, IFocusable, IInputHandler
     {
         var chips = questions.Select((question, index) =>
         {
-            var text = $" {(Answered(index) ? "✓ " : "")}{question.Header} ";
+            var text = $" {(Answered(index) ? "✓ " : "")}{Shown(question.Header)} ";
             return index == tab ? theme.Fg("accent", theme.Inverse(theme.Bold(text))) : theme.Fg(Answered(index) ? "success" : "muted", text);
         }).ToList();
         chips.Add(OnSubmitTab ? theme.Fg("accent", theme.Inverse(theme.Bold(" Submit "))) : theme.Fg("muted", " Submit "));
@@ -241,15 +241,15 @@ internal sealed class DurableQuestionForm : Container, IFocusable, IInputHandler
     private void RenderQuestion()
     {
         var question = questions[tab];
-        AddChild(new Text(theme.Bold(question.Question), 1, 0));
+        AddChild(new Text(theme.Bold(Shown(question.Question)), 1, 0));
         AddChild(new Text(theme.Fg("muted", question.MultiSelect ? "Select all that apply." : "Select one."), 1, 0));
         AddChild(new Spacer(1));
         for (var row = 0; row < question.Options.Length; row++)
         {
             var option = question.Options[row];
             var mark = question.MultiSelect ? selected[tab].Contains(row) ? "[x] " : "[ ] " : selected[tab].Contains(row) ? "(•) " : "( ) ";
-            var description = option.Description.Length > 0 ? theme.Fg("muted", " — " + option.Description) : "";
-            AddChild(new Text(Row(row, mark + option.Label) + description, 1, 0));
+            var description = option.Description.Length > 0 ? theme.Fg("muted", " — " + Shown(option.Description)) : "";
+            AddChild(new Text(Row(row, mark + Shown(option.Label)) + description, 1, 0));
         }
         var otherRow = question.Options.Length;
         if (editing is not null)
@@ -259,8 +259,12 @@ internal sealed class DurableQuestionForm : Container, IFocusable, IInputHandler
         }
         var chosen = other[tab] is not null;
         var otherMark = question.MultiSelect ? chosen ? "[x] " : "[ ] " : chosen ? "(•) " : "( ) ";
-        AddChild(new Text(Row(otherRow, otherMark + (chosen ? $"Other: \"{other[tab]}\"" : OtherLabel)), 1, 0));
+        AddChild(new Text(Row(otherRow, otherMark + (chosen ? $"Other: \"{Shown(other[tab]!)}\"" : OtherLabel)), 1, 0));
     }
+
+    /// <summary>Security review 2026-12-17 (M10): question text comes from the model, so its control characters are drawn as visible
+    /// escapes. The answers sent back keep the labels as given.</summary>
+    private static string Shown(string text) => TextUtils.EscapeControlCharacters(text);
 
     private string Row(int row, string text)
     {
@@ -272,11 +276,11 @@ internal sealed class DurableQuestionForm : Container, IFocusable, IInputHandler
     {
         AddChild(new Text(theme.Bold("Review your answers"), 1, 0));
         AddChild(new Spacer(1));
-        var width = questions.Select(question => question.Header.Length).DefaultIfEmpty(0).Max();
+        var width = questions.Select(question => Shown(question.Header).Length).DefaultIfEmpty(0).Max();
         for (var index = 0; index < questions.Length; index++)
         {
             var answer = Summary(index);
-            AddChild(new Text($"{theme.Fg("accent", questions[index].Header.PadRight(width))}  " +
+            AddChild(new Text($"{theme.Fg("accent", Shown(questions[index].Header).PadRight(width))}  " +
                 (answer is null ? theme.Fg("warning", "(not answered)") : theme.Fg("text", answer)), 1, 0));
         }
         AddChild(new Spacer(1));
@@ -289,8 +293,8 @@ internal sealed class DurableQuestionForm : Container, IFocusable, IInputHandler
     private string? Summary(int index)
     {
         if (!Answered(index)) return null;
-        var parts = selected[index].Select(option => questions[index].Options[option].Label).ToList();
-        if (other[index] is { } text) parts.Add($"Other: \"{text}\"");
+        var parts = selected[index].Select(option => Shown(questions[index].Options[option].Label)).ToList();
+        if (other[index] is { } text) parts.Add($"Other: \"{Shown(text)}\"");
         return string.Join(", ", parts);
     }
 
@@ -354,9 +358,10 @@ internal sealed class DurablePlanReview : Container, IFocusable, IInputHandler
         AddChild(new DynamicBorder());
         AddChild(new Spacer(1));
         AddChild(new Text(theme.Fg("accent", theme.Bold("Plan ready for review")), 1, 0));
-        if (planFile is not null) AddChild(new Text(theme.Fg("muted", "Plan file: " + planFile), 1, 0));
+        // Security review 2026-12-17 (M10): the plan and its file name come from the model; control characters do not reach the terminal.
+        if (planFile is not null) AddChild(new Text(theme.Fg("muted", "Plan file: " + TextUtils.EscapeControlCharacters(planFile)), 1, 0));
         AddChild(new Spacer(1));
-        AddChild(new ClippedLines(new Markdown(plan, 1, 0, Themes.GetMarkdownTheme()), () => Math.Max(3, ui.Terminal.Rows / 2 - 8)));
+        AddChild(new ClippedLines(new Markdown(TextUtils.SanitizeUntrustedText(plan), 1, 0, Themes.GetMarkdownTheme()), () => Math.Max(3, ui.Terminal.Rows / 2 - 8)));
         AddChild(new Spacer(1));
         AddChild(lower);
         choices = new ExtensionSelectorComponent("Would you like to proceed?", [Approve, ApproveAndStop, RejectWithFeedback, Reject], Choose, onAbort);

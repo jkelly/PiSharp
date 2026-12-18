@@ -35,9 +35,12 @@ public sealed partial class InboxApprovalViewModel : ObservableObject
         Worktree = thread?.Workspace == "worktree" || task?.Workspace?.Mode is "worktree-per-run" or "reuse-worktree";
         ModelName = IsTaskRun && task is not null ? TaskApi.ModelName(navigation.Catalog, task.Model) : "";
         Title = ApprovalRow.TitleOf(approval);
-        Detail = ApprovalRow.Describe(approval);
+        // Security review 2026-12-17 (L2, H3): as the thread's card (ApprovalRow): marks for hidden characters, the host's notice, and no
+        // "Always" on a call that asks every time.
+        Detail = VisibleText.Of(ApprovalRow.Describe(approval));
         AlwaysLabel = ApprovalRow.AlwaysText(approval);
-        IsAlwaysAsk = DeskToolCatalog.AlwaysAsks(approval.Tool);
+        IsAlwaysAsk = DeskToolCatalog.AlwaysAsks(approval.Tool) || approval.EveryTime;
+        CanAlways = !approval.EveryTime;
         Waiting = $"waiting {Ago(approval.CreatedAt, now)} · {TaskApi.Clock((long)approval.CreatedAt)}";
         if (run is not null)
             RunLine = $"Started {(run.StartedAt is { } started ? TaskApi.Clock(started) : "—")} by {TaskApi.ReasonText(run.Reason).ToLowerInvariant()} · the run is paused until you answer";
@@ -54,8 +57,12 @@ public sealed partial class InboxApprovalViewModel : ObservableObject
     public string ModelName { get; }
     public string Detail { get; }
     public string AlwaysLabel { get; }
-    /// <summary>A tool that changes the app: it asks in every access mode (decision 0020).</summary>
+    /// <summary>A tool that changes the app: it asks in every access mode (decision 0020), or a call that reaches the app's data folder.</summary>
     public bool IsAlwaysAsk { get; }
+    /// <summary>Whether "Always" is offered: not for a call that asks every time.</summary>
+    public bool CanAlways { get; }
+    /// <summary>Why the call asks whatever the access mode, else null.</summary>
+    public string? Notice => Approval.Notice;
     public string Waiting { get; }
     public string? RunLine { get; }
     public string OpenLabel => IsTaskRun ? "Open run" : "Open thread";
@@ -64,7 +71,7 @@ public sealed partial class InboxApprovalViewModel : ObservableObject
     [ObservableProperty] private bool busy;
 
     [RelayCommand] private Task AllowOnce() => Decide(ApprovalChoices.AllowOnce, "Allowed once");
-    [RelayCommand] private Task AllowAlways() => Decide(ApprovalChoices.Always, "Always allowed");
+    [RelayCommand] private Task AllowAlways() => CanAlways ? Decide(ApprovalChoices.Always, "Always allowed") : Decide(ApprovalChoices.AllowOnce, "Allowed once");
     [RelayCommand] private Task Deny() => Decide(ApprovalChoices.Deny, "Denied");
     [RelayCommand] private void Open() => navigation.OpenThread(Approval.SessionId);
 
