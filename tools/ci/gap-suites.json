@@ -182,7 +182,9 @@
           "sync160.resume-drops-pending-tools-when-a-restored-or-modifier-added-tool-is-deactivated",
           "sync160.reload-keeps-pending-tools-when-an-extension-deactivates-only-its-own-tool",
           "sync160.reload-publications-of-one-reservation-form-one-reloaded-loadout",
-          "sync160.tree-navigation-keeps-pending-tools-when-only-an-unrestored-tool-is-deactivated"
+          "sync160.tree-navigation-keeps-pending-tools-when-only-an-unrestored-tool-is-deactivated",
+          "process.bare-program-names-never-come-from-the-current-folder",
+          "mcp.session.windows-command-never-taken-from-the-working-folder"
         ],
         "Linux": [
           "tools.read-image-pi-budget-end-to-end",
@@ -256,7 +258,8 @@
           "sync160.resume-drops-pending-tools-when-a-restored-or-modifier-added-tool-is-deactivated",
           "sync160.reload-keeps-pending-tools-when-an-extension-deactivates-only-its-own-tool",
           "sync160.reload-publications-of-one-reservation-form-one-reloaded-loadout",
-          "sync160.tree-navigation-keeps-pending-tools-when-only-an-unrestored-tool-is-deactivated"
+          "sync160.tree-navigation-keeps-pending-tools-when-only-an-unrestored-tool-is-deactivated",
+          "process.bare-program-names-never-come-from-the-current-folder"
         ],
         "Darwin": [
           "tools.read-image-pi-budget-end-to-end",
@@ -330,7 +333,8 @@
           "sync160.resume-drops-pending-tools-when-a-restored-or-modifier-added-tool-is-deactivated",
           "sync160.reload-keeps-pending-tools-when-an-extension-deactivates-only-its-own-tool",
           "sync160.reload-publications-of-one-reservation-form-one-reloaded-loadout",
-          "sync160.tree-navigation-keeps-pending-tools-when-only-an-unrestored-tool-is-deactivated"
+          "sync160.tree-navigation-keeps-pending-tools-when-only-an-unrestored-tool-is-deactivated",
+          "process.bare-program-names-never-come-from-the-current-folder"
         ]
       },
       "platformPolicy": "The MCP stdio implementation is Windows-only; the explicitly named Windows command escaping case is not registered on Linux/macOS. Every remaining ID is mandatory."
@@ -1007,7 +1011,8 @@
           "trust-and-sanitized-timeout-errors",
           "host-key-management",
           "lazy-bootstrap-handshake-reconnect",
-          "verified-artifact-hello-version-mismatch"
+          "verified-artifact-hello-version-mismatch",
+          "bare-ssh-name-is-found-on-path-only"
         ]
       }
     },

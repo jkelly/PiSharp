@@ -73,7 +73,8 @@ internal static partial class Program
             {
                 ["workingDirectory"] = app.Work,
                 ["approvalMode"] = "ask",
-                ["allowList"] = new JsonArray(new JsonObject { ["tool"] = "bash", ["command"] = "echo listed *" }),
+                // An exact rule: a redirection into a file never matches a pattern such as "echo listed *" (security review 2026-12-17, H1).
+                ["allowList"] = new JsonArray(new JsonObject { ["tool"] = "bash", ["command"] = "echo listed > listed.txt" }),
             });
             Equal(200, tools.Status, "an allow-list rule: " + tools.Text);
             var project = app.W4Project();

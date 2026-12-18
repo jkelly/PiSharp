@@ -133,7 +133,7 @@ internal static partial class Program
     }
 
     // Security review 2026-12-17 (M11, H2): the first install is `npm ci --ignore-scripts` of the shipped lockfile (the committed fixture's),
-    // and the npm and node probes run in the agent folder, never in the current folder.
+    // and the npm and node probes run in the runtime cache's parent folder, never in the current folder.
     private static async Task LockedInstall()
     {
         using var sandbox = new Sandbox("locked-install");
@@ -148,11 +148,21 @@ internal static partial class Program
         var install = npm.Installs.Single();
         Names(["ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"], install.Args, "npm ci without scripts");
         Check(install.LockfileWritten, "the shipped lockfile was in place before npm ran");
-        Check(npm.Probes.Count == 3 && npm.Probes.All(probe => probe.Cwd == Path.GetFullPath(agentDir)), "probes in the agent folder: " + string.Join("|", npm.Probes));
+        Check(npm.Probes.Count == 3 && npm.Probes.All(probe => probe.Cwd == Path.GetDirectoryName(Path.GetFullPath(directory))),
+            "probes in the runtime cache's parent folder: " + string.Join("|", npm.Probes));
         Check(PiNodeRuntime.IsInstalled(directory), "verified and admitted");
         var provenance = JsonNode.Parse(File.ReadAllText(Path.Combine(directory, PiNodeRuntime.ProvenanceFile)))!;
         Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(PiNodeRuntime.Lockfile())), provenance["lockfileSha256"]!.GetValue<string>(), "provenance names the lockfile");
         Check(PiNodeRuntime.Lockfile().AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(directory, "package-lock.json"))), "installed from the shipped lockfile");
+
+        // The production installer case passes the target itself as the agent folder: the probes must not create the target before the
+        // install, or the install refuses it as an unverified cache.
+        var sameRoot = Path.Combine(sandbox.Root, "same-runtimes");
+        string? SameEnv(string name) => name == "PISHARP_PI_RUNTIME_DIR" ? sameRoot : null;
+        var target = PiNodeRuntime.Directory(sameRoot, SameEnv);
+        var (_, sameFallback) = await PiNodeRuntime.EnsureAsync(target, SameEnv, TextWriter.Null, new FakeNpm(), CancellationToken.None);
+        Equal(null, sameFallback, "an agent folder that is the target still installs");
+        Check(PiNodeRuntime.IsInstalled(target), "the target is verified and admitted");
     }
 
     /// <summary>What <c>npm ci</c> leaves: every locked package's package.json and npm's own record of the install.</summary>

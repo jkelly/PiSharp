@@ -83,8 +83,10 @@ internal static class PiNodeRuntime
             return (null, "offline (PI_OFFLINE): Pi " + PiVersion + " packages are not installed; extensions use PiSharp's built-in compatibility modules");
         processes ??= new() { Output = output, ErrorOutput = output };
         var npm = OperatingSystem.IsWindows() ? "npm.cmd" : "npm";
-        // Security review 2026-12-17 (H2): the probes run in the agent folder, not in the (possibly untrusted) current folder.
-        var probeDirectory = Path.GetFullPath(agentDir);
+        // Security review 2026-12-17 (H2): the probes run in the runtime cache's parent folder (under the agent folder, or the configured
+        // PISHARP_PI_RUNTIME_DIR), not in the (possibly untrusted) current folder. Never in the target itself: creating it here would make
+        // the install below refuse it as an unverified cache.
+        var probeDirectory = Path.GetDirectoryName(Path.GetFullPath(directory)) ?? Path.GetFullPath(agentDir);
         try
         {
             System.IO.Directory.CreateDirectory(probeDirectory);
