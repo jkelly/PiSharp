@@ -16,10 +16,12 @@ internal static class AwsCredentialProcess
     public static async Task<string> RunAsync(string command, CancellationToken token)
     {
         var info = OperatingSystem.IsWindows()
-            ? new ProcessStartInfo(Environment.GetEnvironmentVariable("ComSpec") is { Length: > 0 } comSpec ? comSpec : "cmd.exe") { Arguments = "/d /s /c \"" + command + "\"" }
+            // Security review 2026-12-17 (H2): an absolute cmd.exe, never a bare name Windows would look for in the current folder first.
+            ? new ProcessStartInfo(PiSharp.Cli.Mcp.WindowsCommand.CommandShell(Environment.GetEnvironmentVariable("ComSpec"))) { Arguments = "/d /s /c \"" + command + "\"" }
             : new ProcessStartInfo("/bin/sh") { ArgumentList = { "-c", command } };
         info.RedirectStandardOutput = true; info.RedirectStandardError = true; info.RedirectStandardInput = true;
         info.UseShellExecute = false; info.CreateNoWindow = true;
+        if (OperatingSystem.IsWindows()) info.Environment[PiSharp.Cli.Mcp.WindowsCommand.NoCurrentDirectoryVariable] = "1";
         info.StandardOutputEncoding = Encoding.UTF8; info.StandardErrorEncoding = Encoding.UTF8;
         using var process = new Process { StartInfo = info };
         try { process.Start(); }

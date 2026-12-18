@@ -17,10 +17,17 @@
 // Decision 0020: a host may also attach a per-call policy (SetPolicy). Allow lets a call through in every mode; AlwaysAsk asks in every mode
 // (only a grant the person gave the session lets it through). PiSharp Desktop uses it for MCP tool policies and for the tools that change
 // the app itself (tasks, MCP servers), which always ask. The Web Agent attaches none, so nothing changes there.
+//
+// Security review 2026-12-17 (H3, M2, M6): a host's policy may also look at the call's arguments (SetCallPolicy) and answer AskEveryTime:
+// the call asks in every mode, and no grant, allow-list rule or "Always" lets it through, not even while it waits (PiSharp Desktop uses it
+// for every call that reaches its data folder, which holds its token, script tools and MCP servers). And while a conversation is in plan
+// mode, every bash and powershell call asks, in every mode (Auto included): plan mode leaves the shells unconfined (PlanMode.cs), so only a
+// person can keep planning read-only. Only a command rule the person granted this session (not a whole-tool grant) lets one through.
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using PiSharp.Durable;
 using PiSharp.Durable.Chord;
+using PiSharp.Durable.Env.Local;
 using PiSharp.Durable.Hosting;
 using PiSharp.WebAgent.Contracts;
 using ChordJson = PiSharp.Durable.Chord.JsonValue;
@@ -44,6 +51,9 @@ public enum ToolCallPolicy
     Allow,
     /// <summary>The call asks in every mode, unless the person granted it to this session.</summary>
     AlwaysAsk,
+    /// <summary>The call asks in every mode, every time: no grant, allow-list rule or policy lets it through, and a grant made while it
+    /// waits does not answer it (security review 2026-12-17, H3).</summary>
+    AskEveryTime,
 }
 
 /// <summary>The <c>web-approval</c> extension: tool calls wait for the user's decision in the browser.</summary>
@@ -70,20 +80,38 @@ public static partial class WebApproval
     public static void SetPolicy(ApprovalBroker broker, Func<string, string, ToolCallPolicy?>? resolver)
     {
         ArgumentNullException.ThrowIfNull(broker);
+        SetCallPolicy(broker, resolver is null ? null : (sessionId, tool, _) => resolver(sessionId, tool));
+    }
+
+    /// <summary><see cref="SetPolicy"/> with the call's arguments (never null; an empty object for a call without any), so a host can judge
+    /// what a call reaches. It may also answer <see cref="ToolCallPolicy.AskEveryTime"/>. One resolver per broker: this and
+    /// <see cref="SetPolicy"/> replace each other. A resolver that throws asks every time.</summary>
+    public static void SetCallPolicy(ApprovalBroker broker, Func<string, string, JsonObject, ToolCallPolicy?>? resolver)
+    {
+        ArgumentNullException.ThrowIfNull(broker);
         if (resolver is null) Policies.Remove(broker);
         else Policies.AddOrUpdate(broker, resolver);
     }
 
-    private static readonly ConditionalWeakTable<ApprovalBroker, Func<string, string, ToolCallPolicy?>> Policies = new();
+    private static readonly ConditionalWeakTable<ApprovalBroker, Func<string, string, JsonObject, ToolCallPolicy?>> Policies = new();
 
-    /// <summary>The policy of a call of <paramref name="tool"/> in <paramref name="sessionId"/>: null without a resolver or an answer;
-    /// <see cref="ToolCallPolicy.AlwaysAsk"/> when the resolver throws.</summary>
+    /// <summary>The policy of a call of <paramref name="tool"/> in <paramref name="sessionId"/>, judged without its arguments: null without a
+    /// resolver or an answer; <see cref="ToolCallPolicy.AlwaysAsk"/> when the resolver throws.</summary>
     public static ToolCallPolicy? PolicyFor(ApprovalBroker broker, string sessionId, string tool)
     {
+        var policy = PolicyFor(broker, sessionId, tool, []);
+        return policy == ToolCallPolicy.AskEveryTime ? ToolCallPolicy.AlwaysAsk : policy;
+    }
+
+    /// <summary>The policy of a call of <paramref name="tool"/> with <paramref name="arguments"/> in <paramref name="sessionId"/>: null
+    /// without a resolver or an answer; <see cref="ToolCallPolicy.AskEveryTime"/> when the resolver throws.</summary>
+    public static ToolCallPolicy? PolicyFor(ApprovalBroker broker, string sessionId, string tool, JsonObject arguments)
+    {
         ArgumentNullException.ThrowIfNull(broker);
+        ArgumentNullException.ThrowIfNull(arguments);
         if (!Policies.TryGetValue(broker, out var resolver)) return null;
-        try { return resolver(sessionId, tool); }
-        catch (Exception error) when (error is not OperationCanceledException) { return ToolCallPolicy.AlwaysAsk; }
+        try { return resolver(sessionId, tool, arguments); }
+        catch (Exception error) when (error is not OperationCanceledException) { return ToolCallPolicy.AskEveryTime; }
     }
 
     /// <summary>The override of <paramref name="sessionId"/> on <paramref name="broker"/>, or null when it has none. A resolver that throws
@@ -113,17 +141,27 @@ public static partial class WebApproval
     /// <summary>Whether <paramref name="path"/> (a write or edit call's, relative to the working directory or absolute; a leading <c>@</c>
     /// is dropped) is inside the override's workspace with no link (reparse point) between the workspace root and it. <c>~</c>, anything
     /// that can't be resolved, and any path through git's metadata (see <see cref="IsGitMetadata"/>) count as outside.</summary>
+    /// <remarks>Security review 2026-12-17 (H4): the path is resolved exactly as the durable <c>write</c> and <c>edit</c> tools resolve it
+    /// (PathUtils.ResolveToolPathAsync: Unicode spaces become spaces and a leading <c>@</c> is dropped, then the local environment's
+    /// <see cref="LocalFileSystem.AbsolutePathAsync"/>, which is <c>Path.GetFullPath(path, cwd)</c> after it converts <c>file://</c> URLs),
+    /// never joined to the working directory: on Windows <c>\Users\…</c> joins to <c>&lt;workspace&gt;\Users\…</c> but is written to
+    /// <c>C:\Users\…</c>. A path that is rooted but not fully qualified (<c>\x</c>, <c>C:x</c>), any <c>file:</c> URL and <c>~</c> count as
+    /// outside, so they ask.</remarks>
     public static bool IsInside(ApprovalOverride over, string? path)
     {
         ArgumentNullException.ThrowIfNull(over);
         if (string.IsNullOrWhiteSpace(path)) return false;
-        var text = path.Trim();
-        if (text.StartsWith('@')) text = text[1..];
-        if (text.Length == 0 || text.StartsWith('~') || text.Contains('\0', StringComparison.Ordinal)) return false;
+        var text = ToolPath(path);
+        if (string.IsNullOrWhiteSpace(text) || text.StartsWith('~') || text.Contains('\0', StringComparison.Ordinal) ||
+            text.StartsWith("file:", StringComparison.OrdinalIgnoreCase) || (Path.IsPathRooted(text) && !Path.IsPathFullyQualified(text)))
+            return false;
         try
         {
+            if (!Path.IsPathFullyQualified(over.WorkspaceRoot) || !Path.IsPathFullyQualified(over.WorkingDirectory)) return false;
             var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(over.WorkspaceRoot));
-            var full = Path.GetFullPath(Path.IsPathFullyQualified(text) ? text : Path.Join(over.WorkingDirectory, text));
+            if (new LocalFileSystem(over.WorkingDirectory).AbsolutePathAsync(text, DurableContext.Background).GetAwaiter().GetResult() is not
+                { IsOk: true } resolved) return false;
+            var full = resolved.Value;
             var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             if (!full.StartsWith(root + Path.DirectorySeparatorChar, comparison)) return false;
             // A worktree's .git file (or a .git folder anywhere) names the repository git uses there: writing it could plant a config that
@@ -160,6 +198,17 @@ public static partial class WebApproval
     }
 
     private static readonly char[] Separators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
+
+    /// <summary>A tool's path argument as the durable file tools read it (PathUtils.NormalizeToolPath): Unicode spaces become spaces and a
+    /// leading <c>@</c> is dropped. Nothing is trimmed: the tools resolve the text as it is.</summary>
+    private static string ToolPath(string path)
+    {
+        var normalized = UnicodeSpaces().Replace(path, " ");
+        return normalized.StartsWith('@') ? normalized[1..] : normalized;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("[\u00A0\u2000-\u200A\u202F\u205F\u3000]", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex UnicodeSpaces();
 
     [System.Text.RegularExpressions.GeneratedRegex(@"~[0-9]+(\.[^.]*)?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex ShortName();
@@ -210,15 +259,20 @@ public static partial class WebApproval
         JsonObjectValue call, IHookApi api, DurableContext context)
     {
         if (!(call.TryGetValue("name", out var name) && name is JsonStringValue { Value: { Length: > 0 } tool })) return null;
-        var policy = PolicyFor(broker, sessionId, tool);
-        if (policy == ToolCallPolicy.Allow) return null;
-        if (policy is null && !effects.IsWriter(tool)) return null;
-        if (await api.MemoAsync(MemoName, context).ConfigureAwait(false) is JsonObjectValue memo) return Apply(memo, tool);
         var arguments = call.TryGetValue("arguments", out var args) && args is JsonObjectValue values ? ToNode(values) : new JsonObject();
+        var policy = PolicyFor(broker, sessionId, tool, arguments);
+        // Security review 2026-12-17 (M6): plan mode leaves the shells unconfined, so in plan mode every shell call asks, Auto included.
+        var planShell = policy != ToolCallPolicy.AskEveryTime && ToolAllowList.CommandTools.Contains(tool, StringComparer.Ordinal) &&
+            await InPlanModeAsync(api, context).ConfigureAwait(false);
+        if (policy == ToolCallPolicy.Allow && !planShell) return null;
+        if (policy is null && !planShell && !effects.IsWriter(tool)) return null;
+        if (await api.MemoAsync(MemoName, context).ConfigureAwait(false) is JsonObjectValue memo) return Apply(memo, tool);
         bool needed;
         try
         {
-            needed = policy == ToolCallPolicy.AlwaysAsk ? !ToolAllowList.Allows(broker.Grants(sessionId), tool, arguments)
+            needed = policy == ToolCallPolicy.AskEveryTime ? true
+                : planShell ? !ToolAllowList.Allows(broker.Grants(sessionId).Where(rule => rule.Command is not null), tool, arguments)
+                : policy == ToolCallPolicy.AlwaysAsk ? !ToolAllowList.Allows(broker.Grants(sessionId), tool, arguments)
                 : OverrideFor(broker, sessionId) is { } over
                 ? NeedsApproval(over, tools(), broker.Grants(sessionId), tool, arguments)
                 : NeedsApproval(tools(), broker.Grants(sessionId), tool, arguments);
@@ -231,11 +285,28 @@ public static partial class WebApproval
         var callId = call.TryGetValue("id", out var id) && id is JsonStringValue text ? text.Value : "";
         var parent = call.TryGetValue("parent", out var owner) && owner is JsonObjectValue nested && nested.TryGetValue("callId", out var parentId) &&
             parentId is JsonStringValue parentText ? parentText.Value : null;
-        var request = new ApprovalRequest(sessionId, api.ConversationId.Value, api.TaskId.Value, callId, tool, arguments, parent);
+        var request = new ApprovalRequest(sessionId, api.ConversationId.Value, api.TaskId.Value, callId, tool, arguments, parent)
+        {
+            Grantable = policy == ToolCallPolicy.AskEveryTime ? ApprovalGrantable.Never : planShell ? ApprovalGrantable.CommandRules : ApprovalGrantable.Any,
+            Notice = policy == ToolCallPolicy.AskEveryTime ? EveryTimeNotice : planShell ? PlanShellNotice : null,
+        };
         var decision = await broker.WaitAsync(request, context.CancellationToken).ConfigureAwait(false);
         var stored = await api.MemoAsync(MemoName, ToMemo(decision), context).ConfigureAwait(false) as JsonObjectValue;
         broker.Stored(request);
         return stored is null ? null : Apply(stored, tool);
+    }
+
+    /// <summary>The card's notice of a call that asks every time.</summary>
+    public const string EveryTimeNotice = "This call asks every time, whatever the access mode: \"Always\" and allow-lists don't cover it.";
+
+    /// <summary>The card's notice of a shell call in plan mode.</summary>
+    public const string PlanShellNotice = "Plan mode is on: every command asks, whatever the access mode, since a command can change anything.";
+
+    /// <summary>Whether the call's conversation is in plan mode; true when that can't be read (the call then asks).</summary>
+    private static async Task<bool> InPlanModeAsync(IHookApi api, DurableContext context)
+    {
+        try { return (await PiSharp.Durable.Tools.PlanMode.StateAsync(api, api.ConversationId, context).ConfigureAwait(false))?.Active == true; }
+        catch (Exception error) when (error is not OperationCanceledException) { return true; }
     }
 
     private static JsonObjectValue ToMemo(ApprovalDecision decision)

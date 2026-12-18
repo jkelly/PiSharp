@@ -559,7 +559,7 @@ public sealed partial class HostedSession
                 [.. SystemPrompts.Load(host.PromptsDirectory).Select(prompt => new AgentPrompt(prompt.Id, prompt.Description, prompt.Text, checkedPrompts.Contains(prompt.Id)))]));
         if (installed.GetExtension(CommandGuard.ExtensionName) is not null)
             optional.Add(new HostedExtension(CommandGuard.ExtensionName, "Command guard",
-                "Checks every bash and powershell command before it runs and blocks destructive or irreversible ones. Each verdict is a durable memo, so a restart never asks twice.",
+                "Stops common destructive bash and powershell commands (recursive forced deletes, force pushes, hard resets, disk formats) before they run. A guard against accidents, not a security boundary: a command can get past it. Each verdict is a durable memo, so a restart never asks twice.",
                 selected.Contains(CommandGuard.ExtensionName), []));
         return new AgentExtensions(optional, [.. agent.Extensions.Select(extension => extension.Name).Where(extensionName => !DeviceApps.Optional.Contains(extensionName))]);
     }

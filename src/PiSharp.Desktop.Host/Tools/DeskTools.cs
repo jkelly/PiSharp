@@ -5,7 +5,8 @@
 //
 // Order: Open runs before the device opens; Install runs for every session's registry as the session opens (after the default registry
 // and web-approval); Attach runs once the device is open; Map maps the area's routes under /v1/desk; Close runs as the desk closes, before
-// the device closes. Policy answers a tool call's approval policy (WebApproval.SetPolicy): AlwaysAsk from any area wins over Allow.
+// the device closes. Policy answers a tool call's approval policy (WebApproval.SetCallPolicy): AlwaysAsk from any area wins over Allow, and
+// a call that reaches the host's data folder asks every time whatever the areas say (security review 2026-12-17, H3: DataFolderGuard).
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Routing;
 using PiSharp.Durable;
@@ -126,6 +127,11 @@ internal static partial class DeskTools
         AttachSkills(desk, host);
         AttachComputer(desk, host);
     }
+
+    /// <summary>A call's policy with its arguments (WebApproval.SetCallPolicy). Security review 2026-12-17 (H3, M2): a call that reaches the
+    /// host's data folder asks every time, before any area's answer (DataFolderGuard).</summary>
+    public static ToolCallPolicy? Policy(Desk desk, string sessionId, string tool, JsonObject arguments) =>
+        DataFolderGuard.Reaches(desk, sessionId, tool, arguments) ? ToolCallPolicy.AskEveryTime : Policy(desk, sessionId, tool);
 
     public static ToolCallPolicy? Policy(Desk desk, string sessionId, string tool)
     {

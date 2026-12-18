@@ -1,8 +1,9 @@
 // Decision 0019 (docs/desktop-host-api.md, section 1): the host's command line. --data <dir> (default PISHARP_DESKTOP_DATA, else
 // %LOCALAPPDATA%\PiSharpDesktop), --port <n> (default 4795; 0 picks a free port), --faux (faux models only, no provider code),
 // --faux-metered (--faux whose answers report usage at the Workbench FauxPricing list price, for task budgets in tests), --no-autostart
-// (don't write the HKCU Run entry) and --exit-when-parent-exits <pid> (tests). Anything else is refused, so a typo never
-// starts a host on the wrong folder or port.
+// (don't write the HKCU Run entry), --exit-when-parent-exits <pid> (tests) and --app-key-stdin (the app's session key comes as the first line
+// of standard input; security review 2026-12-17, M2, HostSecurity.cs). Anything else is refused, so a typo never starts a host on the wrong
+// folder or port.
 using System.Globalization;
 
 namespace PiSharp.Desktop.Host;
@@ -46,8 +47,11 @@ internal sealed record HostArguments
     /// <summary>Optional override for the network HTTPS port (0 picks an ephemeral port).</summary>
     public int? HttpsPort { get; init; }
 
+    /// <summary>Read the app session key from the first line of standard input (M2).</summary>
+    public bool AppKeyFromStdin { get; init; }
+
     /// <summary>The usage line.</summary>
-    public const string Usage = "Usage: PiSharp.Desktop.Host [--data <dir>] [--port <n>] [--https-port <n>] [--bind <addr>] [--network-enabled] [--faux] [--faux-metered] [--no-autostart] [--exit-when-parent-exits <pid>]";
+    public const string Usage = "Usage: PiSharp.Desktop.Host [--data <dir>] [--port <n>] [--https-port <n>] [--bind <addr>] [--network-enabled] [--faux] [--faux-metered] [--no-autostart] [--exit-when-parent-exits <pid>] [--app-key-stdin]";
 
     /// <summary>Reads <paramref name="args"/>.</summary>
     /// <exception cref="ArgumentException">An unknown argument or a missing or bad value.</exception>
@@ -63,6 +67,7 @@ internal sealed record HostArguments
         bool? networkEnabled = null;
         string? bindAddress = null;
         int? httpsPort = null;
+        var appKeyFromStdin = false;
         for (var index = 0; index < args.Count; index++)
         {
             var arg = args[index];
@@ -91,6 +96,7 @@ internal sealed record HostArguments
                     httpsPort = int.TryParse(httpsText, NumberStyles.None, CultureInfo.InvariantCulture, out var hport) && hport is >= 0 and <= 65535
                         ? hport : throw new ArgumentException($"--https-port takes 0 to 65535, not {httpsText}.");
                     break;
+                case AppSession.LaunchArgument: appKeyFromStdin = true; break;
                 default: throw new ArgumentException($"Unknown argument {arg}. {Usage}");
             }
         }
@@ -109,6 +115,7 @@ internal sealed record HostArguments
             NetworkEnabled = networkEnabled,
             BindAddress = bindAddress,
             HttpsPort = httpsPort,
+            AppKeyFromStdin = appKeyFromStdin,
         };
     }
 }

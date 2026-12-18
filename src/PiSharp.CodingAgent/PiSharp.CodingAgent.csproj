@@ -25,4 +25,8 @@
     <!-- Pi v1.5.0 published configuration schemas (packages/coding-agent/schemas), byte-for-byte. -->
     <EmbeddedResource Include="Schemas/*.schema.json" LogicalName="PiSharp.CodingAgent.Schemas.%(Filename)%(Extension)" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Security review 2026-12-17 (H2): programs started by bare name are looked up on PATH only (shared with PiSharp.Tui). -->
+    <Compile Include="../PiSharp.Tui/Internal/ExecutablePath.cs" Link="Internal/ExecutablePath.cs" />
+  </ItemGroup>
 </Project>

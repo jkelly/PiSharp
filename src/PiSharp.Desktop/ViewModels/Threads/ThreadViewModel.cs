@@ -232,7 +232,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
             if ((IsSettled || IsArchived) && await services.Host.Desk.UpdateThreadAsync(SessionId, settled: IsSettled ? false : null,
                     archived: IsArchived ? false : null).ConfigureAwait(true) is { } reopened) UpdateThread(reopened);
             if (IsExternalHarness)
-                await services.Host.Desk.SendExternalMessageAsync(SessionId, content, Guid.NewGuid().ToString("N"), whenBusy).ConfigureAwait(true);
+                await SendExternalAsync(content, whenBusy).ConfigureAwait(true);
             else
                 await services.Host.Device.SendMessageAsync(SessionId, AgentId, content, Guid.NewGuid().ToString("N"), whenBusy).ConfigureAwait(true);
         }
@@ -240,6 +240,22 @@ public sealed partial class ThreadViewModel : ObservableObject, IThreadActions, 
         {
             Error = failure.Message;
             throw;
+        }
+    }
+
+    // Security review 2026-12-17 (M8): the host refuses (forbidden) to start an external harness in a folder nobody trusted, for example a
+    // thread made before folder trust existed. Ask once, then send again.
+    private async Task SendExternalAsync(string content, string whenBusy)
+    {
+        var requestId = Guid.NewGuid().ToString("N");
+        try
+        {
+            await services.Host.Desk.SendExternalMessageAsync(SessionId, content, requestId, whenBusy).ConfigureAwait(true);
+        }
+        catch (DurableApiException failure) when (failure.Code == DurableErrorCodes.Forbidden && Thread.ProjectId is { Length: > 0 })
+        {
+            if (!await HarnessTrustPrompt.EnsureAsync(services, Thread.ProjectId!, Thread.HarnessLabel ?? Thread.Harness).ConfigureAwait(true)) throw;
+            await services.Host.Desk.SendExternalMessageAsync(SessionId, content, requestId, whenBusy).ConfigureAwait(true);
         }
     }
 

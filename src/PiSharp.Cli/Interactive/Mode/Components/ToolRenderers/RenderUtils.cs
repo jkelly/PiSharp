@@ -147,8 +147,9 @@ internal static partial class RenderUtils
         var textBlocks = content.Where(c => ToolJson.GetString(c, "type") == "text").ToList();
         var imageBlocks = content.Where(c => ToolJson.GetString(c, "type") == "image").ToList();
 
-        var output = string.Join("\n", textBlocks.Select(c =>
-            ShellAnsiText.SanitizeBinaryOutput(ShellAnsiText.StripAnsi(ToolJson.TruthyString(ToolJson.Get(c, "text")))).Replace("\r", "", StringComparison.Ordinal)));
+        // Security review 2026-12-17 (M10): C1 controls (CSI U+009B, OSC U+009D, ...) and DEL are removed too.
+        var output = string.Join("\n", textBlocks.Select(c => TextUtils.SanitizeUntrustedText(
+            ShellAnsiText.SanitizeBinaryOutput(ShellAnsiText.StripAnsi(ToolJson.TruthyString(ToolJson.Get(c, "text")))).Replace("\r", "", StringComparison.Ordinal))));
 
         var caps = TerminalImage.GetCapabilities();
         if (imageBlocks.Count > 0 && (caps.Images == ImageProtocol.None || !showImages))

@@ -86,7 +86,7 @@
         }
         <span>@DateTimeOffset.FromUnixTimeMilliseconds(Display.Long(artifact, "createdAt") ?? 0).ToString("u", System.Globalization.CultureInfo.InvariantCulture)</span>
         <a class="ms-auto" href="@Model.Api($"artifacts/{Uri.EscapeDataString(id)}/export")" download="@(id).json">Export JSON</a>
-        <a href="@Model.Api($"artifacts/{Uri.EscapeDataString(id)}/export?format=text")" target="_blank" rel="noopener">Text</a>
+        <a href="@Model.Api($"artifacts/{Uri.EscapeDataString(id)}/export?format=text")" download="@(id).txt">Text</a>
       </footer>
     </article>
   }

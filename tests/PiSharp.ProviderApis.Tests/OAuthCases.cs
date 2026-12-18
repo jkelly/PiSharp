@@ -99,6 +99,13 @@ internal static partial class Program
         Check(url!.StartsWith("https://auth.example/api/accounts/authorize?client_id=dynamic_agent_client&agent_name_hint=Pi&ext_agent_host_id=urn%3Auuid%3A0f8fad5b-d9cb-469f-a165-70867728950e&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A" + port, StringComparison.Ordinal), "authorize " + url);
         using (var browser = new HttpClient())
         {
+            // Security review 2026-12-17 (L10): ?error= without the login's state is refused and does not end the login.
+            foreach (var query in new[] { "error=access_denied", "error=access_denied&state=wrong" })
+            {
+                var aborted = await browser.GetAsync($"http://127.0.0.1:{port}/auth/callback?{query}");
+                Equal(HttpStatusCode.BadRequest, aborted.StatusCode, "error without state page");
+                Check(!login.IsCompleted, "an error callback without the state must not end the login: " + query);
+            }
             var wrong = await browser.GetAsync($"http://127.0.0.1:{port}/auth/callback?code=c&state=wrong&client_id=x");
             Equal(HttpStatusCode.BadRequest, wrong.StatusCode, "wrong state page");
             var page = await browser.GetStringAsync($"http://127.0.0.1:{port}/auth/callback?code=c1&state={QueryOf(url, "state")}&client_id=client-xyz");

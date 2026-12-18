@@ -157,12 +157,15 @@ internal partial class PiPackageProcesses
     }
 
     /// <summary>Source runCommandSync: the trimmed output (stdout, else stderr), or <c>"Failed to run …"</c>.</summary>
-    internal virtual string RunSync(string command, IReadOnlyList<string> args)
+    internal virtual string RunSync(string command, IReadOnlyList<string> args) => RunSync(command, args, null);
+
+    /// <summary><see cref="RunSync(string, IReadOnlyList{string})"/> in <paramref name="cwd"/> (null: this process's current folder).</summary>
+    internal virtual string RunSync(string command, IReadOnlyList<string> args, string? cwd)
     {
         string stdout, stderr; int code;
         try
         {
-            using var process = Start(command, args, null, null, capture: true);
+            using var process = Start(command, args, cwd, null, capture: true);
             var output = process.StandardOutput.ReadToEndAsync(); var error = process.StandardError.ReadToEndAsync();
             process.WaitForExit();
             stdout = output.GetAwaiter().GetResult(); stderr = error.GetAwaiter().GetResult(); code = process.ExitCode;
@@ -230,7 +233,8 @@ internal partial class PiPackageProcesses
         if (OperatingSystem.IsWindows())
         {
             // cross-spawn (shared with the MCP host): .exe/.com run directly, batch files and npm .cmd shims through cmd.exe with
-            // cmd escaping. A command that does not resolve fails as cross-spawn reports it (ENOENT).
+            // cmd escaping. A command that does not resolve fails as cross-spawn reports it (ENOENT). A bare name is looked up on PATH
+            // only, never in the working or current folder (security review 2026-12-17, H2: a repository's git.cmd or npm.cmd).
             var environment = info.Environment.Where(pair => pair.Value is not null).ToDictionary(pair => pair.Key, pair => pair.Value!, StringComparer.OrdinalIgnoreCase);
             var directory = cwd ?? System.Environment.CurrentDirectory;
             if (PiSharp.Cli.Mcp.WindowsCommand.Which(command, directory, environment) is null) throw new PiPackageException($"spawn {command} ENOENT");

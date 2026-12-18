@@ -107,6 +107,8 @@ The HTML page is Pi's export page, drawn in your current theme.
 
 `/share` uses the GitHub CLI. Install [`gh`](https://cli.github.com/) and run `gh auth login` first. PiSharp uploads the HTML page as a secret gist and prints two links: the gist, and a viewer link made of `PI_SHARE_VIEWER_URL` (default `https://pi.dev/session/`), `#` and the gist id. Point `PI_SHARE_VIEWER_URL` at your own viewer to keep links off pi.dev. If you are signed in to Radius, `/share` uploads to Radius instead, visible to your organization, as Pi does. Set [`sessionShareDestination`](/docs/reference/settings/) to `gist` or `radius` to force one destination; with `radius` and no Radius sign-in, `/share` stops with "Radius authentication is not configured. Run '/login radius' first."
 
+Before it uploads, `/share` replaces strings shaped like API keys and tokens (for example `sk-…`, `ghp_…`, `AKIA…`, JSON web tokens and private key blocks) with `[REDACTED]`, in the page and in the session data. This is a pattern match, not a guarantee: read the session before you share it if it may hold other secrets. The page is written to a temporary folder only you can read, which is removed after the upload. `/export` writes the session as it is.
+
 ## Copy and migrate session files
 
 `pisharp session` has three commands for session files. They take absolute paths and never change the source.

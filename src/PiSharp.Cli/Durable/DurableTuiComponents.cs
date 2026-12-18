@@ -98,8 +98,9 @@ internal sealed class DurableCompactionComponent : Box
         Clear();
         AddChild(new Text(theme.Fg("customMessageLabel", theme.Bold("[compaction]")), 0, 0));
         AddChild(new Spacer(1));
+        // Security review 2026-12-17 (M10): the summary is model text; its control characters do not reach the terminal.
         AddChild(expanded
-            ? new Markdown(summary, 0, 0, Themes.GetMarkdownTheme(), new DefaultTextStyle(Color: text => theme.Fg("customMessageText", text)))
+            ? new Markdown(TextUtils.SanitizeUntrustedText(summary), 0, 0, Themes.GetMarkdownTheme(), new DefaultTextStyle(Color: text => theme.Fg("customMessageText", text)))
             : new Text(
                 theme.Fg("customMessageText", "Earlier context summarized (") +
                     theme.Fg("dim", KeybindingHints.KeyText("app.tools.expand")) +

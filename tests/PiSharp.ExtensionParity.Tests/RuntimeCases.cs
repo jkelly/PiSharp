@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 using PiSharp.Cli.Extensions.Pi;
@@ -13,6 +12,7 @@ internal static partial class Program
         ("runtime.tsx-extension-through-pi-jiti-and-real-packages", RealPackagesTsx),
         ("runtime.offline-fallback-is-reported", OfflineFallback),
         ("runtime.integrity-mismatch-rejects-the-install", IntegrityMismatch),
+        ("runtime.install-is-npm-ci-ignore-scripts-from-the-shipped-lockfile", LockedInstall),
     ];
 
     private static Task InstalledProvenance()
@@ -96,44 +96,104 @@ internal static partial class Program
         Check(LogLines(sandbox).Single().StartsWith("""["offline",""", StringComparison.Ordinal), "extension ran: " + string.Join("|", LogLines(sandbox)));
     }
 
-    // Every lockfile package's integrity must equal the registry's dist.integrity of that version.
-    private static async Task IntegrityMismatch()
+    // Security review 2026-12-17 (M11): the installed tree must be exactly the shipped lockfile's packages, at its versions and integrity.
+    private static Task IntegrityMismatch()
     {
         using var sandbox = new Sandbox("integrity");
         var directory = Path.Combine(sandbox.Root, "runtime");
-        Directory.CreateDirectory(directory);
-        File.WriteAllText(Path.Combine(directory, "package-lock.json"), """
+        var lockfile = Encoding.UTF8.GetBytes("""
             {"lockfileVersion":3,"packages":{"":{"name":"x"},
               "node_modules/@earendil-works/pi-ai":{"version":"1.1.0","resolved":"https://registry.example/@earendil-works/pi-ai/-/pi-ai-1.1.0.tgz","integrity":"sha512-good"},
-              "node_modules/a/node_modules/b":{"version":"2.0.0","resolved":"https://registry.example/b/-/b-2.0.0.tgz","integrity":"sha512-bee"},
-              "node_modules/c/node_modules/d":{"version":"1.0.0","inBundle":true}}}
+              "node_modules/a/node_modules/b":{"version":"2.0.0","resolved":"https://registry.example/b/-/b-2.0.0.tgz","integrity":"sha512-bee"}}}
             """);
-        var asked = new List<string>();
-        HttpClient Client(string bIntegrity) => new(new Registry(asked, bIntegrity));
-        var provenance = await PiNodeRuntime.VerifyAsync(directory, () => Client("sha512-bee"), CancellationToken.None);
-        Names(["https://registry.example/@earendil-works%2fpi-ai/1.1.0", "https://registry.example/b/2.0.0"], asked.Order(StringComparer.Ordinal), "registry lookups");
+        FakeNpmCi(directory, lockfile);
+        var provenance = PiNodeRuntime.Verify(directory, lockfile);
         Names(["@earendil-works/pi-ai", "b"], provenance["packages"]!.AsArray().Select(item => item!["name"]!.GetValue<string>()), "verified packages");
-        Names(["https://registry.example"], provenance["registries"]!.AsArray().Select(item => item!.GetValue<string>()), "registries");
-        var error = await Assert<InvalidDataException>(() => PiNodeRuntime.VerifyAsync(directory, () => Client("sha512-other"), CancellationToken.None));
-        Check(error.Message.Contains("b@2.0.0 integrity differs from the registry", StringComparison.Ordinal), error.Message);
-        Check(!PiNodeRuntime.IsInstalled(directory), "an unverified folder is not an installed runtime");
-    }
-
-    private static async Task<T> Assert<T>(Func<Task> run) where T : Exception
-    {
-        try { await run(); } catch (T error) { return error; }
-        throw new InvalidOperationException("expected " + typeof(T).Name);
-    }
-
-    private sealed class Registry(List<string> asked, string bIntegrity) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(lockfile)), provenance["lockfileSha256"]!.GetValue<string>(), "lockfile hash");
+        Equal("npm ci --ignore-scripts --no-audit --no-fund --loglevel=error", provenance["install"]!.GetValue<string>(), "install command");
+        void Rejects(string what, Action tamper, string message)
         {
-            var url = request.RequestUri!.OriginalString;
-            lock (asked) asked.Add(url);
-            var integrity = url.EndsWith("/b/2.0.0", StringComparison.Ordinal) ? bIntegrity : "sha512-good";
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            { Content = new StringContent("{\"dist\":{\"integrity\":\"" + integrity + "\"}}", Encoding.UTF8, "application/json") });
+            FakeNpmCi(directory, lockfile);
+            tamper();
+            var error = Assert<InvalidDataException>(() => PiNodeRuntime.Verify(directory, lockfile));
+            Check(error.Message.Contains(message, StringComparison.Ordinal), what + ": " + error.Message);
         }
+        var hidden = Path.Combine(directory, "node_modules", ".package-lock.json");
+        Rejects("another version installed", () => File.WriteAllText(Path.Combine(directory, "node_modules", "a", "node_modules", "b", "package.json"), """{"name":"b","version":"2.0.1"}"""),
+            "b installed at 2.0.1, not the locked 2.0.0");
+        Rejects("a locked package missing", () => Directory.Delete(Path.Combine(directory, "node_modules", "a"), true), "b@2.0.0 was not installed");
+        Rejects("a package the lockfile lacks", () => File.WriteAllText(hidden, File.ReadAllText(hidden).Replace("\"node_modules/a/node_modules/b\"", "\"node_modules/evil\":{\"version\":\"1.0.0\"},\"node_modules/a/node_modules/b\"", StringComparison.Ordinal)),
+            "node_modules/evil was installed but is not in package-lock.json");
+        Rejects("another integrity recorded", () => File.WriteAllText(hidden, File.ReadAllText(hidden).Replace("sha512-bee", "sha512-other", StringComparison.Ordinal)),
+            "node_modules/a/node_modules/b was installed with another version or integrity");
+        Rejects("the lockfile rewritten", () => File.WriteAllText(Path.Combine(directory, "package-lock.json"), "{}"), "package-lock.json changed during the install");
+        Rejects("no install record", () => File.Delete(hidden), "npm left no node_modules/.package-lock.json");
+        Check(!PiNodeRuntime.IsInstalled(directory), "an unverified folder is not an installed runtime");
+        return Task.CompletedTask;
+    }
+
+    // Security review 2026-12-17 (M11, H2): the first install is `npm ci --ignore-scripts` of the shipped lockfile (the committed fixture's),
+    // and the npm and node probes run in the agent folder, never in the current folder.
+    private static async Task LockedInstall()
+    {
+        using var sandbox = new Sandbox("locked-install");
+        var agentDir = Path.Combine(sandbox.Root, "agent-dir");
+        var runtimes = Path.Combine(sandbox.Root, "runtimes");
+        string? Env(string name) => name == "PISHARP_PI_RUNTIME_DIR" ? runtimes : null;
+        var npm = new FakeNpm();
+        var (modules, fallback) = await PiNodeRuntime.EnsureAsync(agentDir, Env, TextWriter.Null, npm, CancellationToken.None);
+        Equal(null, fallback, "no fallback");
+        var directory = PiNodeRuntime.Directory(agentDir, Env);
+        Equal(Path.Combine(directory, "node_modules"), modules, "installed node_modules");
+        var install = npm.Installs.Single();
+        Names(["ci", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"], install.Args, "npm ci without scripts");
+        Check(install.LockfileWritten, "the shipped lockfile was in place before npm ran");
+        Check(npm.Probes.Count == 3 && npm.Probes.All(probe => probe.Cwd == Path.GetFullPath(agentDir)), "probes in the agent folder: " + string.Join("|", npm.Probes));
+        Check(PiNodeRuntime.IsInstalled(directory), "verified and admitted");
+        var provenance = JsonNode.Parse(File.ReadAllText(Path.Combine(directory, PiNodeRuntime.ProvenanceFile)))!;
+        Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(PiNodeRuntime.Lockfile())), provenance["lockfileSha256"]!.GetValue<string>(), "provenance names the lockfile");
+        Check(PiNodeRuntime.Lockfile().AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(directory, "package-lock.json"))), "installed from the shipped lockfile");
+    }
+
+    /// <summary>What <c>npm ci</c> leaves: every locked package's package.json and npm's own record of the install.</summary>
+    private static void FakeNpmCi(string directory, byte[] lockfile)
+    {
+        if (Directory.Exists(directory)) Directory.Delete(directory, true);
+        Directory.CreateDirectory(directory);
+        File.WriteAllBytes(Path.Combine(directory, "package-lock.json"), lockfile);
+        var packages = JsonNode.Parse(lockfile)!["packages"]!.AsObject();
+        var record = new JsonObject();
+        foreach (var (key, value) in packages)
+        {
+            if (key.Length == 0) continue;
+            var folder = Path.Combine(directory, key.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "package.json"), new JsonObject { ["name"] = key[(key.LastIndexOf("node_modules/", StringComparison.Ordinal) + 13)..], ["version"] = value!["version"]!.GetValue<string>() }.ToJsonString());
+            record[key] = value.DeepClone();
+        }
+        File.WriteAllText(Path.Combine(directory, "node_modules", ".package-lock.json"), new JsonObject { ["lockfileVersion"] = 3, ["packages"] = record }.ToJsonString());
+    }
+
+    private sealed class FakeNpm : PiSharp.Cli.Packages.PiPackageProcesses
+    {
+        internal List<(string Command, string? Cwd)> Probes { get; } = [];
+        internal List<(IReadOnlyList<string> Args, bool LockfileWritten)> Installs { get; } = [];
+        internal override string RunSync(string command, IReadOnlyList<string> args, string? cwd)
+        { Probes.Add((command, cwd)); return "10.9.0"; }
+        internal override Task RunAsync(string command, IReadOnlyList<string> args, string? cwd, CancellationToken cancellationToken)
+        {
+            var lockfile = File.ReadAllBytes(Path.Combine(cwd!, "package-lock.json"));
+            Installs.Add((args.ToArray(), lockfile.AsSpan().SequenceEqual(PiNodeRuntime.Lockfile())));
+            var manifest = File.ReadAllBytes(Path.Combine(cwd!, "package.json"));
+            FakeNpmCi(cwd!, lockfile);
+            File.WriteAllBytes(Path.Combine(cwd!, "package.json"), manifest);
+            return Task.CompletedTask;
+        }
+    }
+
+    private static T Assert<T>(Action run) where T : Exception
+    {
+        try { run(); } catch (T error) { return error; }
+        throw new InvalidOperationException("expected " + typeof(T).Name);
     }
 }

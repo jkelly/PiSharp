@@ -27,6 +27,7 @@ internal sealed class ExternalHarnessManager : IAsyncDisposable
 {
     private readonly Desk desk;
     private readonly HarnessSettingsStore settingsStore;
+    private readonly HarnessTrustStore trustStore;
     private readonly Dictionary<string, IHarnessAdapter> adapters;
     private readonly ConcurrentDictionary<string, ExternalThreadRuntime> threads = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, HarnessProbeResult> probeCache = new(StringComparer.Ordinal);
@@ -36,6 +37,7 @@ internal sealed class ExternalHarnessManager : IAsyncDisposable
     {
         this.desk = desk;
         settingsStore = new HarnessSettingsStore(desk.Folder.HarnessesSettingsFile);
+        trustStore = new HarnessTrustStore(Path.Join(desk.Folder.Root, "harness-trust.json"));
         adapters = arguments.Faux
             ? new Dictionary<string, IHarnessAdapter>(StringComparer.Ordinal)
             {
@@ -52,6 +54,37 @@ internal sealed class ExternalHarnessManager : IAsyncDisposable
     }
 
     public HarnessSettingsStore Settings => settingsStore;
+
+    // ─── Folder trust (security review 2026-12-17, M8; see HarnessTrustStore) ─────────
+
+    /// <summary>Whether external harnesses may start in project <paramref name="projectId"/>'s folder, and what agent configuration it holds.</summary>
+    public HarnessFolderTrust FolderTrust(string projectId)
+    {
+        var project = desk.Store.Project(projectId) ?? throw new DeskException("not_found", $"No project {projectId}.");
+        return new HarnessFolderTrust(project.Id, project.Path, trustStore.IsTrusted(project.Path), HarnessTrustStore.Inspect(project.Path));
+    }
+
+    /// <summary>Trusts (or stops trusting) project <paramref name="projectId"/>'s folder for external harnesses.</summary>
+    public HarnessFolderTrust SetFolderTrust(string projectId, bool trusted)
+    {
+        var project = desk.Store.Project(projectId) ?? throw new DeskException("not_found", $"No project {projectId}.");
+        trustStore.Set(project.Path, trusted);
+        desk.Events.Signal(DeskEventKinds.Harnesses);
+        return FolderTrust(projectId);
+    }
+
+    /// <summary>Refuses to start <paramref name="harnessId"/> in a folder nobody trusted: the project's folder, else
+    /// <paramref name="cwd"/>. The refusal names the agent configuration <paramref name="cwd"/> holds.</summary>
+    /// <exception cref="DeskException"><c>forbidden</c>: the folder is not trusted.</exception>
+    public void RequireTrustedFolder(string harnessId, string? projectId, string cwd)
+    {
+        var folder = projectId is { Length: > 0 } id && desk.Store.Project(id) is { } project ? project.Path : cwd;
+        if (trustStore.IsTrusted(folder)) return;
+        var warnings = HarnessTrustStore.Inspect(cwd);
+        throw new DeskException("forbidden",
+            $"Trust the folder {folder} before running {DisplayNameOf(harnessId)} in it: an external harness loads the folder's own agent settings " +
+            "as soon as it starts." + (warnings.Count > 0 ? " The folder holds " + string.Join("; ", warnings) + "." : ""));
+    }
 
     /// <summary>Rehydrates persisted external threads from <c>desk.json</c> when the host opens.</summary>
     public void RestorePersistedThreads()
@@ -134,6 +167,7 @@ internal sealed class ExternalHarnessManager : IAsyncDisposable
     {
         if (!adapters.TryGetValue(harnessId, out var adapter))
             throw new DeskException("invalid", $"Unknown harness \"{harnessId}\".");
+        RequireTrustedFolder(harnessId, project.Id, cwd);
 
         var probe = await ProbeInternalAsync(harnessId, force: false, cancellationToken).ConfigureAwait(false);
         if (!probe.Available)

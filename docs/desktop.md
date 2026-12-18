@@ -18,7 +18,7 @@ It is experimental: it is not on NuGet, and its Windows installer and portable z
 
 ## Install
 
-Two Windows x64 distributions ship with GitHub releases (both self-contained; neither needs a separate .NET runtime, and neither is code-signed yet so SmartScreen may warn the first time):
+Two Windows x64 distributions ship with GitHub releases (both self-contained; neither needs a separate .NET runtime, and neither is code-signed yet so SmartScreen may warn the first time; releases after 1.9.0.2 list both in `SHA256SUMS` with a build provenance attestation you can check with `gh attestation verify <file> --repo jkelly/PiSharp`):
 
 - **Windows installer (recommended, from 1.8.0):** download `PiSharp.Desktop-win-x64-<version>-setup.exe` from the [latest GitHub release](https://github.com/jkelly/PiSharp/releases/latest) and run it. By default it installs per-user into `%LOCALAPPDATA%\Programs\PiSharp Desktop` with no administrator prompt (or choose **Install for all users** for `Program Files\PiSharp Desktop`), creates Start Menu and optional Desktop shortcuts, and registers an **Apps & Features** uninstaller. Uninstall from Windows **Settings › Apps › Installed apps** (the uninstaller stops any running PiSharp Desktop app/host and removes the `PiSharp Desktop Host` sign-in entry for that installation while keeping your data in `%LOCALAPPDATA%\PiSharpDesktop`).
 - **Portable zip:** download `PiSharp.Desktop-win-x64-<version>.zip` (every release from 1.7.0.2 on carries it), unzip it anywhere, and run `PiSharp.Desktop.exe`. To remove a portable copy, turn off **Settings › Host › Start at sign-in** (or delete the `PiSharp Desktop Host` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`), stop the host, and delete the folder. Your data stays in the data folder until you delete it.
@@ -61,13 +61,13 @@ A runtime-specific restore rewrites every `packages.lock.json` in the build. The
   - `desk.json` holds the projects and what each thread adds to its session.
   - `harnesses.json` holds Settings › Harnesses overrides, and `harnesses\` holds persisted transcripts for external harness threads.
   - `worktrees\` holds the threads' and task runs' git worktrees.
-  - `token` is the bearer token, readable only by you. `host.json` says where the running host listens.
+  - `token` is the bearer token, readable only by you. `host.json` says where the running host listens. Agents run as you and can read the token too, so it can't answer approvals, questions or plan reviews, make a thread's access mode looser than **Ask**, add or trust MCP servers, trust script tools or harness folders, change the harness settings, let an Agent Task run tools without asking, set a program path, an API key or a provider, see a pairing code, change paired devices, or send work to a thread that runs tools without asking: only the app can, with a session key it keeps in memory. A thread started with the token alone asks before tools run, whatever **Settings › Tools** says.
   - `logs\host-YYYYMMDD.log` is the host's log.
   - `WebView2\` is the terminal panel's browser profile (the app's, not the host's).
-- **Address:** `http://127.0.0.1:4795` by default (`--port`), loopback only. Every `/v1` route needs the token.
+- **Address:** `http://127.0.0.1:4795` by default (`--port`). Every `/v1` route needs the token. With **Settings › Network › Allow network connections** on, the host also listens on HTTPS (`0.0.0.0:4796` by default) for paired devices; that listener refuses the token.
 - **One host per data folder.** A second host on the same folder exits with code 2.
 - **Autostart:** the host adds `PiSharp Desktop Host` to your HKCU Run key when it starts, so it starts at sign-in and tasks run without the window. **Settings › Host › Start at sign-in** turns it off; `--no-autostart` and `--faux` never write it. It's a per-user process, not a Windows service, so it sees your git, `gh` and credentials.
-- **Finding the host:** the app reads `host.json` and `token`, calls `/healthz`, and starts `PiSharp.Desktop.Host.exe` from its own folder when nothing answers. **Settings › Host** shows the address, PID and data folder, and can stop, start or restart the host.
+- **Finding the host:** the app reads `host.json` and `token`, asks the host to prove it holds the token (without sending it), and starts `PiSharp.Desktop.Host.exe` from its own folder when nothing proves itself. **Settings › Host** shows the address, PID and data folder, and can stop, start or restart the host.
 - **`--faux`** uses scripted models only and reads no provider keys or environment accounts. Use it to try the app without a provider.
 
 ## Projects and threads
@@ -181,7 +181,7 @@ Nobody is there to approve an unattended run, so each task chooses a policy:
 - **`ask`** pauses on every call that writes.
 - **`deny`** runs the `allow` rules and refuses everything else without asking.
 
-Rules are `{ "tool": "bash", "prefix": "dotnet test" }`: a tool, and for `bash` or `powershell` a command prefix. A paused run has status `waiting`.
+Rules are `{ "tool": "bash", "prefix": "dotnet test" }`: a tool, and for `bash` or `powershell` a command prefix. "Always" on a paused run's approval adds that exact command (`"exact": true`), not a prefix. A paused run has status `waiting`.
 
 ### Limits
 
@@ -214,7 +214,7 @@ curl -X POST http://127.0.0.1:4795/v1/tasks/t_8f3e21aa/trigger \
   -d '{ "detail": "build 4711 finished" }'
 ```
 
-It answers `202` with the run. A repeated delivery with the same `Idempotency-Key` answers the same run. A task without a webhook trigger answers `400`, and a paused task `409`. The host listens on loopback only, so a webhook from another machine needs a tunnel or a reverse proxy that you set up.
+It answers `202` with the run. A repeated delivery with the same `Idempotency-Key` answers the same run. A task without a webhook trigger answers `400`, and a paused task `409`. The host's address is loopback only (the network listener is for paired devices), so a webhook from another machine needs a tunnel or a reverse proxy that you set up.
 
 ### Tasks from the command line
 
@@ -246,4 +246,6 @@ pisharp durable tasks cancel <run> --device $device
 - **A task doesn't run:** check that it is enabled, that **Pause all** is off, and the next run time on the Tasks screen. A skipped run says why. `missed: skip` doesn't catch up slots that passed while the host was off.
 - **A run is `waiting`:** it needs an approval. Open the Inbox, or change the task's approval policy.
 - **No models:** add an account in **Settings › Accounts**, or start the host with `--faux` to try the app with scripted models.
-- **Stale `host.json` after a crash:** the app sees that `/healthz` doesn't answer and starts a new host. You can delete `host.json` safely while no host runs.
+- **Stale `host.json` after a crash:** the app sees that nothing at that address proves it holds the token and starts a new host. You can delete `host.json` safely while no host runs.
+- **"Only the PiSharp Desktop app can answer approvals":** the host started at sign-in and couldn't confirm the app (a development build, or the app isn't next to the host). Restart the host from **Settings › Host**.
+- **"The host running for this data folder is an older version":** stop `PiSharp.Desktop.Host.exe` in Task Manager and open the app again.

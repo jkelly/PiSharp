@@ -68,6 +68,17 @@ internal static partial class Program
                 ReducedMotion = ReducedMotion.Reduce,
             });
             context.SetDefaultTimeout(15_000);
+            // Security review 2026-12-17 (M1): the profile signs in as a user does, with a one-time launch link (minted with the hub's token)
+            // opened on /api/network, so no page loads before the case's own.
+            using (var minted = await hub.Http.PostAsync(new Uri(hub.Base, PiSharp.Web.Common.LocalAccess.LaunchLinkPath), null))
+            {
+                var text = await minted.Content.ReadAsStringAsync();
+                Check(minted.IsSuccessStatusCode, "a launch link: " + text);
+                var code = System.Text.Json.Nodes.JsonNode.Parse(text)!["code"]!.GetValue<string>();
+                var landed = await context.APIRequest.GetAsync(new Uri(hub.Base, "/api/network?launch=" + Uri.EscapeDataString(code)).ToString());
+                try { Check(landed.Status == 200, "the launch link signs the profile in: " + landed.Status); }
+                finally { await landed.DisposeAsync(); }
+            }
             var window = new Window(hub, context);
             window.Page = await window.NewPageAsync();
             return window;

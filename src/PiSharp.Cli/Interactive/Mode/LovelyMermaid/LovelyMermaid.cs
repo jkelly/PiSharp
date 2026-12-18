@@ -84,11 +84,13 @@ internal static partial class LovelyMermaid
                 theme.TryGetValue(span.Role, out var fallback);
                 var style = ResolveClassStyle(span.Classes, art.ClassDefs);
                 var sgr = style is null ? fallback : ClassSgr(style, span.Role, fallback);
-                if (span.Href is not null) text.Append("\u001b]8;;").Append(span.Href).Append("\u001b\\");
+                // Security review 2026-12-17 (M10): a link target with a control character is dropped, not written into the OSC 8.
+                var href = span.Href is { } target && !PiSharp.Tui.Pi.TextUtils.HasControlCharacters(target) ? target : null;
+                if (href is not null) text.Append("\u001b]8;;").Append(href).Append("\u001b\\");
                 if (sgr is not null) text.Append("\u001b[").Append(sgr).Append('m');
                 text.Append(span.Text);
                 if (sgr is not null) text.Append("\u001b[0m");
-                if (span.Href is not null) text.Append("\u001b]8;;\u001b\\");
+                if (href is not null) text.Append("\u001b]8;;\u001b\\");
             }
             return text.ToString();
         }).ToList();

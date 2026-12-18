@@ -17,8 +17,12 @@ internal sealed record ToolRenderResultOptions(bool Expanded, bool IsPartial);
 /// <summary>Context passed to tool renderers.</summary>
 internal sealed class ToolRenderContext
 {
-    /// <summary>Current tool call arguments. Shared across call/result renders for the same tool call.</summary>
+    /// <summary>Current tool call arguments. Shared across call/result renders for the same tool call. Control characters in their
+    /// strings are written as visible escapes (security review 2026-12-17, M10).</summary>
     public JsonNode? Args { get; init; }
+    /// <summary>The arguments as the model sent them, for work that needs the exact text (an edit preview's oldText). Never draw
+    /// them: they may hold terminal escape sequences.</summary>
+    public JsonNode? RawArgs { get; init; }
     /// <summary>Unique id for this tool execution. Stable across call/result renders for the same tool call.</summary>
     public string ToolCallId { get; init; } = "";
     /// <summary>Invalidate just this tool execution component for redraw.</summary>

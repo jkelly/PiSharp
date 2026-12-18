@@ -93,7 +93,7 @@
                     <DockPanel>
                       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE72E;" Content="Trust…" Command="{Binding TrustCommand}" Margin="0,0,10,0"
-                                Visibility="{Binding NeedsTrust, Converter={StaticResource Vis}}" ToolTip="Let the host start this project server" />
+                                Visibility="{Binding NeedsTrust, Converter={StaticResource Vis}}" ToolTip="Let the host start this server" />
                         <Button Style="{StaticResource BtnSm}" c:Ui.Glyph="&#xE8D7;" Content="{Binding SignInText}" Command="{Binding SignInCommand}" Margin="0,0,10,0"
                                 Visibility="{Binding CanSignIn, Converter={StaticResource Vis}}" ToolTip="Sign in to this server in your browser (OAuth)" />
                         <TextBlock Text="Signing in…" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource Muted}"
@@ -137,7 +137,7 @@
                         <StackPanel Orientation="Horizontal">
                           <TextBlock Text="&#xE7BA;" Style="{StaticResource Icon}" FontSize="12" Foreground="{DynamicResource Warn}" Margin="0,0,8,0" VerticalAlignment="Top" />
                           <TextBlock FontSize="12.5" TextWrapping="Wrap" MaxWidth="680"
-                                     Text="Not trusted, so it stays off. A project server runs a command (or reaches a URL) on this PC with your permissions. Trust it only if you know what it does." />
+                                     Text="Not trusted, so it stays off. A server runs a command (or reaches a URL) on this PC with your permissions. Trust it only if you know what it does." />
                         </StackPanel>
                       </Border>
                       <Button Style="{StaticResource BtnSmGhost}" HorizontalAlignment="Left" Margin="-10,6,0,0" Command="{Binding ToggleExpandedCommand}">
@@ -233,7 +233,7 @@
       <DockPanel Margin="0,0,0,12">
         <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" c:Ui.Glyph="&#xE72C;" Content="Reload" Command="{Binding ReloadScriptsCommand}" />
         <TextBlock Style="{StaticResource MutedText}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0"
-                   Text="*.tool.json files that run a command with the arguments as JSON on stdin. Read tools never ask; write and exec tools follow the access mode." />
+                   Text="*.tool.json files that run a command with the arguments as JSON on stdin. A tool runs once you trust it; any change to a file in its folder untrusts it. Your trusted read tools never ask; project tools and write and exec tools follow the access mode." />
       </DockPanel>
       <Border Style="{StaticResource Card}">
         <StackPanel>
@@ -245,9 +245,9 @@
                 <Border Style="{StaticResource Row}">
                   <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                      <StackPanel Orientation="Horizontal" Visibility="{Binding IsProject, Converter={StaticResource Vis}}">
+                      <StackPanel Orientation="Horizontal">
                         <TextBlock Text="Trusted" Style="{StaticResource FaintText}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <ToggleButton Style="{StaticResource Switch}" IsChecked="{Binding IsTrusted}" ToolTip="Let threads of this project run it" />
+                        <ToggleButton Style="{StaticResource Switch}" IsChecked="{Binding IsTrusted}" ToolTip="Let threads run it" />
                       </StackPanel>
                     </StackPanel>
                     <StackPanel Margin="0,0,12,0">

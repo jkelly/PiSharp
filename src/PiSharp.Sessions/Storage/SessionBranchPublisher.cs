@@ -193,7 +193,7 @@ public sealed class SessionBranchPublisher
     private sealed class LocalFiles : ISessionBranchFileSystem
     {
         public ValueTask<ISessionBranchOutput> CreateNewTemporaryAsync(string path) => ValueTask.FromResult<ISessionBranchOutput>(new LocalOutput(
-            new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 8192, FileOptions.Asynchronous | FileOptions.SequentialScan)));
+            new FileStream(path, SessionFileModes.Options(FileMode.CreateNew, FileAccess.Write, FileShare.None, 8192, FileOptions.Asynchronous | FileOptions.SequentialScan))));
         public ValueTask PublishNewAsync(string temporaryPath, string destinationPath)
         { File.Move(temporaryPath, destinationPath, overwrite: false); return ValueTask.CompletedTask; }
         public ValueTask DeleteOwnedAsync(string path) { File.Delete(path); return ValueTask.CompletedTask; }

@@ -70,6 +70,24 @@ internal static partial class Program
 
     private static IEnumerable<(string, Func<Task>)> NetworkCases() =>
     [
+        Case("network.pair-dialog-offers-observe-only-by-default", async () =>
+        {
+            // Security review 2026-12-17 (M3): a new pairing only looks until the person ticks more.
+            await using var host = await FakeHost.StartAsync();
+            host.Respond = req => req.Path == "/v1/desk/network/pair/start"
+                ? (200, """{"code":"123456","expiresAt":4102444800000,"scopes":["observe"],"attemptsRemaining":5,"pairString":"pisharp-pair://h:1?code=123456"}""")
+                : (200, "{}");
+            var services = await host.ServicesAsync();
+            var dialog = new PairHostDialogViewModel(services, "AA:BB", () => Task.CompletedTask);
+            Equal(true, dialog.ScopeObserve, "observe ticked");
+            Equal(false, dialog.ScopeControl, "control not ticked");
+            Equal(false, dialog.ScopeDelegate, "delegation not ticked");
+            Equal(false, dialog.ScopeGpu, "GPU not ticked");
+            await dialog.StartAsync();
+            var start = host.Calls.Single(call => call.Path == "/v1/desk/network/pair/start");
+            Equal("[\"observe\"]", start.Body?["scopes"]?.ToJsonString(), "asks the host for observe only");
+        }),
+
         Case("network.host-switcher-proxy-prefix-and-remote-panel-guard", async () =>
         {
             await using var host = await FakeHost.StartAsync();
@@ -77,7 +95,7 @@ internal static partial class Program
             var netReads = 0;
             host.Respond = req =>
             {
-                seenPaths.Add(req.Path);
+                lock (seenPaths) seenPaths.Add(req.Path);
                 if (req.Method == "GET" && req.Path == "/v1/desk/network")
                 {
                     netReads++;
@@ -106,14 +124,16 @@ internal static partial class Program
             Equal(false, main.IsRemoteHost, "starts on local host");
 
             // Switch to paired remote peer: Desk requests MUST be prefixed through /v1/desk/network/peers/peer_ws1/proxy/...
-            seenPaths.Clear();
+            lock (seenPaths) seenPaths.Clear();
             await main.SwitchHostAsync("peer_ws1", "RTX Workstation", "desktop-host");
             Equal(true, main.IsRemoteHost, "IsRemoteHost true after switch");
             Equal("RTX Workstation", main.ActiveHostName, "ActiveHostName updated");
             Equal("Remote: RTX Workstation", main.HostPill, "HostPill reflects remote host");
-            Check(seenPaths.Contains("/v1/desk/network/peers/peer_ws1/proxy/v1/desk/projects"), "projects routed via proxy: " + string.Join(", ", seenPaths));
-            Check(seenPaths.Contains("/v1/desk/network/peers/peer_ws1/proxy/v1/desk/threads"), "threads routed via proxy");
-            Check(seenPaths.Contains("/v1/desk/network"), "LocalDesk still reads /v1/desk/network locally");
+            bool Seen(string path) { lock (seenPaths) return seenPaths.Contains(path); }
+            Check(Seen("/v1/desk/network/peers/peer_ws1/proxy/v1/desk/projects"), "projects routed via proxy");
+            Check(Seen("/v1/desk/network/peers/peer_ws1/proxy/v1/desk/threads"), "threads routed via proxy");
+            // LoadAllAsync starts the network read without awaiting it, so wait for it rather than checking at once.
+            await WaitUntilAsync(() => Task.FromResult(Seen("/v1/desk/network")), "LocalDesk still reads /v1/desk/network locally", TimeSpan.FromSeconds(5));
 
             // Remote RightPanelViewModel MUST NOT call local ContentFactory.
             var factoryCalls = 0;

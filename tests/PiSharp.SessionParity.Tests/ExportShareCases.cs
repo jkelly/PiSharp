@@ -383,6 +383,75 @@ internal static partial class Program
             var broken = session with { Source = () => throw new InvalidOperationException("gone") }; var brokenUi = new RecordingUi();
             await new SessionShare { TempRoot = root }.ShareSessionAsync(broken, brokenUi.Ui);
             Equal("error:Failed to export session: gone", brokenUi.Log, "jsonl export failure");
+        }),
+
+        // Security review 2026-12-17 (L11): key-shaped strings never leave the machine and the export folder is owner-only.
+        Case("export-share.share.redacts-key-shapes-and-uses-a-private-temp-folder", async () =>
+        {
+            var root = Temp("redact");
+            var anthropic = "sk-ant-api03-" + new string('A', 40); var github = "ghp_" + new string('b', 36);
+            // The header is split so secret scanners don't read this fake, truncated key as a real one.
+            var pem = "-----BEGIN OPENSSH " + "PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH " + "PRIVATE KEY-----";
+            var fixture = Path.Combine(root, "secret.jsonl");
+            File.WriteAllText(fixture, "{\"type\":\"session\",\"version\":3,\"id\":\"s1\",\"timestamp\":\"2026-10-01T00:00:00.000Z\",\"cwd\":\"/work\"}\n" +
+                "{\"type\":\"message\",\"id\":\"u1\",\"parentId\":null,\"timestamp\":\"2026-10-01T00:00:01.000Z\",\"message\":{\"role\":\"user\",\"content\":" +
+                Js.Stringify("key\n" + anthropic + " and " + github + "\n" + pem + "\nend") + ",\"timestamp\":1}}\n");
+            bool Leaks(string text) => text.Contains(anthropic, StringComparison.Ordinal) || text.Contains(github, StringComparison.Ordinal) ||
+                text.Contains("b3BlbnNzaC1rZXktdjEAAAAA", StringComparison.Ordinal);
+            var state = () => new SessionExportAgentState("system " + anthropic, []);
+            // Radius: the uploaded JSONL is redacted line by line and stays valid JSON.
+            var handler = new FakeHttp((HttpStatusCode.OK, "OK", "{\"artifact\":{\"canonical_url\":\"https://radius.pi.dev/a/1\"}}"));
+            var radiusUi = new RecordingUi();
+            await new SessionShare { Http = new HttpMessageInvoker(handler), TempRoot = root, Processes = new FakeProcesses() }.ShareSessionAsync(
+                new SessionShareSession(() => SessionExportSource.Open(fixture), state, (_, _) => throw new InvalidOperationException("no html"),
+                    new FakeRadius(new ShareProviderAuth("tok"))), radiusUi.Ui);
+            Equal("loader:Uploading to Radius...|restore|status:Share URL: " + Link("https://radius.pi.dev/a/1"), radiusUi.Log, "radius output unchanged");
+            var body = Encoding.UTF8.GetString(handler.Requests.Single().Body);
+            Check(!Leaks(body) && body.Contains("key\\n[REDACTED] and [REDACTED]\\n[REDACTED]\\nend", StringComparison.Ordinal) &&
+                body.Contains("\"systemPrompt\":\"system [REDACTED]\"", StringComparison.Ordinal), "radius body redacted: " + body);
+            foreach (var line in body.Split('\n', StringSplitOptions.RemoveEmptyEntries)) Check(Js.ParseJson(line) is JsObject, "redacted line is JSON");
+            // Gist: the base64 session data of the page is redacted, the template around it is kept.
+            var json = "{\"header\":{\"id\":\"s1\"},\"systemPrompt\":" + Js.Stringify("p " + anthropic) + ",\"entries\":[" + Js.Stringify(github) + "]}";
+            var page = "<html><script id=\"session-data\" type=\"application/json\">" + Convert.ToBase64String(Encoding.UTF8.GetBytes(json)) + "</script><p>static</p></html>";
+            var processes = new FakeProcesses { Gist = new(0, "https://gist.github.com/user/abc123\n", "") };
+            var gistUi = new RecordingUi();
+            await new SessionShare { Processes = processes, TempRoot = root, Environment = NoEnvironment }.ShareSessionAsync(
+                new SessionShareSession(() => SessionExportSource.Open(fixture), state, (path, _) => File.WriteAllTextAsync(path, page), new FakeRadius(null)), gistUi.Ui);
+            Equal("loader:Creating gist...|restore|status:Share URL: " + Link("https://pi.dev/session/#abc123") + "\nGist: " + Link("https://gist.github.com/user/abc123"),
+                gistUi.Log, "gist output unchanged");
+            var uploaded = processes.GistText!;
+            Equal("{\"header\":{\"id\":\"s1\"},\"systemPrompt\":\"p [REDACTED]\",\"entries\":[\"[REDACTED]\"]}", SessionDataJson(uploaded), "session data redacted");
+            Check(!Leaks(uploaded) && uploaded.StartsWith("<html><script id=\"session-data\"", StringComparison.Ordinal) &&
+                uploaded.EndsWith("</script><p>static</p></html>", StringComparison.Ordinal), "template kept");
+            if (!OperatingSystem.IsWindows())
+                Equal((UnixFileMode?)(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute), processes.FolderMode, "pi-share folder is 0700");
+            // A page without the session data script is redacted as text; undecodable session data stops the share.
+            var plain = new FakeProcesses();
+            await new SessionShare { Processes = plain, TempRoot = root, Environment = NoEnvironment }.ShareSessionAsync(
+                new SessionShareSession(() => SessionExportSource.Open(fixture), state, (path, _) => File.WriteAllTextAsync(path, "<pre>" + github + "</pre>"), new FakeRadius(null)),
+                new RecordingUi().Ui);
+            Equal("<pre>[REDACTED]</pre>", plain.GistText, "plain page redacted");
+            var brokenUi = new RecordingUi(); var refused = new FakeProcesses();
+            await new SessionShare { Processes = refused, TempRoot = root, Environment = NoEnvironment }.ShareSessionAsync(
+                new SessionShareSession(() => SessionExportSource.Open(fixture), state,
+                    (path, _) => File.WriteAllTextAsync(path, "<script id=\"session-data\" type=\"application/json\">not base64!</script>"), new FakeRadius(null)), brokenUi.Ui);
+            Equal("error:Failed to export session: The exported session data could not be checked for secrets.", brokenUi.Log, "undecodable data is not uploaded");
+            Equal("gh auth status", string.Join(";", refused.Commands), "no gist for undecodable data");
+        }),
+
+        // Security review 2026-12-17 (L12): session files are created 0600 and tightened when reopened (Unix; Windows keeps ACLs).
+        Case("security-review.l12.session-log-files-owner-only", async () =>
+        {
+            var root = Temp("session-modes"); var path = Path.Combine(root, "s.jsonl");
+            var codec = new PiSharp.Sessions.Serialization.SessionEntryCodec();
+            var header = codec.Parse("{\"type\":\"session\",\"version\":3,\"id\":\"s1\",\"timestamp\":\"2026-10-01T00:00:00.000Z\",\"cwd\":\"/w\"}");
+            await using (var store = await PiSharp.Sessions.Storage.SessionLogStore.CreateNewAsync(path, header)) { }
+            Check(File.Exists(path), "session file written");
+            if (OperatingSystem.IsWindows()) return;
+            Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path), "new session file 0600");
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+            await using (var reopened = await PiSharp.Sessions.Storage.SessionLogStore.OpenAsync(path)) { }
+            Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path), "reopened session file tightened");
         })
     ];
 
@@ -429,11 +498,15 @@ internal static partial class Program
         public bool HangGist { get; init; }
         public readonly TaskCompletionSource GistEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly List<string> Commands = [];
+        public string? GistText { get; private set; }
+        public UnixFileMode? FolderMode { get; private set; }
         public async Task<ShareProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, CancellationToken token)
         {
             Commands.Add(fileName + " " + string.Join(" ", arguments));
             if (arguments[0] == "auth") { if (AuthThrows) throw new InvalidOperationException("spawn failed"); return Auth; }
             Check(File.Exists(arguments[^1]), "gist file exists while gh runs");
+            GistText = File.ReadAllText(arguments[^1]);
+            if (!OperatingSystem.IsWindows()) FolderMode = File.GetUnixFileMode(Path.GetDirectoryName(arguments[^1])!);
             if (HangGist) { GistEntered.TrySetResult(); try { await Task.Delay(Timeout.Infinite, token); } catch (OperationCanceledException) { return new(null, "", ""); } }
             return Gist;
         }

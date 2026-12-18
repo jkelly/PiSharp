@@ -40,8 +40,20 @@ internal static partial class Program
             {
                 ["name"] = "has space", ["scope"] = "user", ["config"] = FixtureConfig(),
             })).Status, "a bad name");
-            Equal(400, (await app.SendAsync(HttpMethod.Patch, "/v1/desk/mcp/servers/fix", new JsonObject { ["trusted"] = false })).Status,
-                "user servers are always trusted");
+            // Security review 2026-12-17 (H3): a user server needs trust too; one the person added through the desk has it.
+            var untrustedUser = (await app.Expect(200, HttpMethod.Patch, "/v1/desk/mcp/servers/fix", new JsonObject { ["trusted"] = false })).AsObject();
+            Equal(false, (bool)untrustedUser["trusted"]!, "a user server can be untrusted");
+            Equal("untrusted", (string)untrustedUser["state"]!, "an untrusted user server does not connect");
+            Equal(true, (bool)(await app.Expect(200, HttpMethod.Patch, "/v1/desk/mcp/servers/fix", new JsonObject { ["trusted"] = true })).AsObject()["trusted"]!,
+                "and trusted again");
+            // One written to <data>\mcp.json outside the desk (an agent's write, say) waits for trust.
+            var userFile = JsonNode.Parse(File.ReadAllText(Path.Join(app.Data, "mcp.json")))!.AsObject();
+            userFile["mcpServers"]!["planted"] = FixtureConfig();
+            await File.WriteAllTextAsync(Path.Join(app.Data, "mcp.json"), userFile.ToJsonString());
+            var planted = await ServerAsync(app, "planted", null);
+            Equal(false, (bool)planted["trusted"]!, "a user server added outside the desk is not trusted");
+            Equal("untrusted", (string)planted["state"]!, "and does not connect");
+            Equal(204, (await app.SendAsync(HttpMethod.Delete, "/v1/desk/mcp/servers/planted")).Status, "remove the planted server");
 
             // A project server, written to <project>\.pisharp\mcp.json outside the desk, is off until it is trusted.
             var project = await app.ProjectAsync();

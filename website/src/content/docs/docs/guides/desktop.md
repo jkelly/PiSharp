@@ -30,7 +30,7 @@ The app is a client of the host. The contract between them is [desktop-host-api.
 - **Windows installer (recommended):** [download `PiSharp.Desktop-win-x64-{{PISHARP_VERSION}}-setup.exe`](https://github.com/jkelly/PiSharp/releases/download/v{{PISHARP_VERSION}}/PiSharp.Desktop-win-x64-{{PISHARP_VERSION}}-setup.exe) from the [PiSharp {{PISHARP_VERSION}} release](https://github.com/jkelly/PiSharp/releases/tag/v{{PISHARP_VERSION}}) and run it (ships from 1.8.0 onward). It installs per-user into `%LOCALAPPDATA%\Programs\PiSharp Desktop` by default (no administrator prompt required, with an optional all-users choice for `Program Files\PiSharp Desktop`), adds Start Menu and optional Desktop shortcuts, and registers an **Apps & Features** uninstaller that cleans up the `PiSharp Desktop Host` sign-in entry while preserving your data in `%LOCALAPPDATA%\PiSharpDesktop`.
 - **Portable zip:** [download `PiSharp.Desktop-win-x64-{{PISHARP_VERSION}}.zip`](https://github.com/jkelly/PiSharp/releases/download/v{{PISHARP_VERSION}}/PiSharp.Desktop-win-x64-{{PISHARP_VERSION}}.zip) from the [PiSharp {{PISHARP_VERSION}} release](https://github.com/jkelly/PiSharp/releases/tag/v{{PISHARP_VERSION}}) (each release from 1.7.0.2 on carries the zip), unzip it anywhere, and run `PiSharp.Desktop.exe`. To remove a portable copy, turn off **Settings › Host › Start at sign-in** (or delete the `PiSharp Desktop Host` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`), stop the host, and delete the folder.
 
-Both distributions are self-contained and do not require a separate .NET runtime. Nothing is code-signed yet, so SmartScreen may warn the first time. You can also build both yourself (see [Publish](#publish)).
+Both distributions are self-contained and do not require a separate .NET runtime. Nothing is code-signed yet, so SmartScreen may warn the first time. Releases after 1.9.0.2 list both files in the release's `SHA256SUMS` and carry a signed build provenance attestation, so you can check a download with `gh attestation verify <file> --repo jkelly/PiSharp`. You can also build both yourself (see [Publish](#publish)).
 
 ## Build and run from source
 
@@ -69,13 +69,13 @@ A runtime-specific restore rewrites every `packages.lock.json` in the build. The
   - `models.json`, `local-models.json` and `network.json` (plus `network-cert.pfx` when networking is enabled) hold custom providers, local GGUF model configs and paired peers.
   - `harnesses.json` holds Settings › Harnesses overrides, and `harnesses\` holds persisted transcripts for external harness threads.
   - `worktrees\` holds the threads' and task runs' git worktrees.
-  - `token` is the bearer token, readable only by you. `host.json` says where the running host listens.
+  - `token` is the bearer token, readable only by you. `host.json` says where the running host listens. Agents run as you and can read the token too, so it can't answer approvals, questions or plan reviews, make a thread's access mode looser than **Ask**, add or trust MCP servers, trust script tools or harness folders, change the harness settings, let an Agent Task run tools without asking, set a program path, an API key or a provider, see a pairing code, change paired devices, or send work to a thread that runs tools without asking: only the app can, with a session key it keeps in memory. A thread started with the token alone asks before tools run, whatever **Settings › Tools** says.
   - `logs\host-YYYYMMDD.log` is the host's log.
   - `WebView2\` is the terminal panel's browser profile (the app's, not the host's).
-- **Address:** `http://127.0.0.1:4795` by default (`--port`), loopback only. Every `/v1` route needs the token.
+- **Address:** `http://127.0.0.1:4795` by default (`--port`). Every `/v1` route needs the token. With **Settings › Network › Allow network connections** on, the host also listens on HTTPS (`0.0.0.0:4796` by default) for paired devices; that listener refuses the token.
 - **One host per data folder.** A second host on the same folder exits with code 2.
 - **Autostart:** the host adds `PiSharp Desktop Host` to your HKCU Run key when it starts, so it starts at sign-in and tasks run without the window. **Settings › Host › Start at sign-in** turns it off; `--no-autostart` and `--faux` never write it. It's a per-user process, not a Windows service, so it sees your git, `gh` and credentials.
-- **Finding the host:** the app reads `host.json` and `token`, calls `/healthz`, and starts `PiSharp.Desktop.Host.exe` from its own folder when nothing answers. **Settings › Host** shows the address, PID and data folder, and can stop, start or restart the host.
+- **Finding the host:** the app reads `host.json` and `token`, asks the host to prove it holds the token (without sending it), and starts `PiSharp.Desktop.Host.exe` from its own folder when nothing proves itself. **Settings › Host** shows the address, PID and data folder, and can stop, start or restart the host.
 - **`--faux`** uses scripted models only and reads no provider keys or environment accounts. Use it to try the app without a provider.
 
 ## Projects and threads
@@ -126,6 +126,9 @@ Interactive threads can also run on locally installed, unmodified coding-agent C
 - **Custom providers (`Settings › Custom providers`):** manage `models.json` directly in the app (OpenAI Chat Completions, OpenAI Responses, Azure OpenAI Responses, Anthropic Messages, Google Generative AI, Mistral Conversations, Pi Messages, and llama.cpp endpoint discovery), test endpoints, import/export from the CLI's `~/.pi/agent/models.json`, and configure built-in model overrides. API keys are stored encrypted with DPAPI and never written to `models.json`.
 - **Local GGUF models & GPU manager (`Settings › Local models`):** inspect local `.gguf` files in-process (including multi-shard splits, companion `mmproj*.gguf` vision projectors, and reasoning templates), monitor live GPU VRAM (NVML / `nvidia-smi` / DXGI), estimate VRAM fit, and run managed `llama-server` instances with multi-model co-residency, pinning, and LRU idle eviction. Configured models appear under `Local llama.cpp (GGUF)` and load on demand; agents can also inspect and manage them with `desk_gpu_status` and `desk_llama_*`.
 - **Network peers (`Settings › Network`):** optionally connect PiSharp Desktop instances and headless `pisharp durable serve` hosts over pinned-TLS HTTPS (`0.0.0.0:4796`) using single-use 6-digit pairing codes, scoped peer tokens (`observe`, `control`, `delegate`, `gpu`), and optional LAN multicast discovery. Switch between hosts from the title-bar Host Switcher, share remote GPU models under `Remote GPU · <PeerName>`, or delegate work across machines with `peer_*` tools. See sections 7–9 of [desktop-host-api.md](https://github.com/jkelly/PiSharp/blob/main/docs/desktop-host-api.md).
+  - A new pairing grants `observe` only; tick more in the pairing dialog. `delegate` (while **Allow remote agent delegation** is on) starts threads in your projects that ask you before tools run, and messages only those; `control` changes any thread, but answers approvals, questions and plan reviews only in threads that device started (this PC's own threads are answered here). Agent Tasks, webhook credentials and folder browsing stay yours. Revoking a device archives the threads it started, which stops them.
+  - Pairing proves the code over both PCs' certificate fingerprints, so update both PCs: an older PiSharp Desktop can't pair with a newer one, either way. A LAN beacon is only a hint: compare the fingerprint both dialogs show, or paste the pairing link, which carries it.
+  - Add a Desktop Host by pairing, not with its device token: the network listener refuses that token.
 
 ## Panels
 
@@ -195,7 +198,7 @@ Nobody is there to approve an unattended run, so each task chooses a policy:
 - **`ask`** pauses on every call that writes.
 - **`deny`** runs the `allow` rules and refuses everything else without asking.
 
-Rules are `{ "tool": "bash", "prefix": "dotnet test" }`: a tool, and for `bash` or `powershell` a command prefix. A paused run has status `waiting`.
+Rules are `{ "tool": "bash", "prefix": "dotnet test" }`: a tool, and for `bash` or `powershell` a command prefix. "Always" on a paused run's approval adds that exact command (`"exact": true`), not a prefix. A paused run has status `waiting`.
 
 ### Limits
 
@@ -228,7 +231,7 @@ curl -X POST http://127.0.0.1:4795/v1/tasks/t_8f3e21aa/trigger \
   -d '{ "detail": "build 4711 finished" }'
 ```
 
-It answers `202` with the run. A repeated delivery with the same `Idempotency-Key` answers the same run. A task without a webhook trigger answers `400`, and a paused task `409`. The host listens on loopback only, so a webhook from another machine needs a tunnel or a reverse proxy that you set up.
+It answers `202` with the run. A repeated delivery with the same `Idempotency-Key` answers the same run. A task without a webhook trigger answers `400`, and a paused task `409`. The host's address is loopback only (the network listener is for paired devices), so a webhook from another machine needs a tunnel or a reverse proxy that you set up.
 
 ### Tasks from the command line
 
@@ -260,4 +263,6 @@ pisharp durable tasks cancel <run> --device $device
 - **A task doesn't run:** check that it is enabled, that **Pause all** is off, and the next run time on the Tasks screen. A skipped run says why. `missed: skip` doesn't catch up slots that passed while the host was off.
 - **A run is `waiting`:** it needs an approval. Open the Inbox, or change the task's approval policy.
 - **No models:** add an account in **Settings › Accounts**, configure a local CLI in **Settings › Harnesses**, or start the host with `--faux` to try the app with scripted models.
-- **Stale `host.json` after a crash:** the app sees that `/healthz` doesn't answer and starts a new host. You can delete `host.json` safely while no host runs.
+- **Stale `host.json` after a crash:** the app sees that nothing at that address proves it holds the token and starts a new host. You can delete `host.json` safely while no host runs.
+- **"Only the PiSharp Desktop app can answer approvals":** the host started at sign-in and couldn't confirm the app (a development build, or the app isn't next to the host). Restart the host from **Settings › Host**.
+- **"The host running for this data folder is an older version":** stop `PiSharp.Desktop.Host.exe` in Task Manager and open the app again.

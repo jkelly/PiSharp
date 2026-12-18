@@ -190,13 +190,27 @@
         {
           var call = Model.Approvals[0];
           var request = call.Request;
+          @* Security review 2026-12-17 (L2): a long call says how much is cut and offers the rest; hidden characters show as marks. *@
+          var preview = AgentColumnView.CallPreview(request);
           <div class="awaiting-card p-3 mt-3" role="group" aria-labelledby="ac-@(key)-approval" data-ac-approval>
             <div class="d-flex align-items-center gap-2 mb-2">
               <i class="bi @(request.Command is null ? "bi-pencil-square" : "bi-terminal") text-ps-faint" aria-hidden="true"></i>
               <span class="fw-semibold fs-7" id="ac-@(key)-approval">Run <span class="ps-mono">@request.Tool</span>?</span>
               <span class="ms-auto fs-8 text-ps-faint">waiting <span data-ac-elapsed data-since="@call.Since.ToUnixTimeMilliseconds()">@AgentText.Duration((long)Math.Max(0, (Model.Now - call.Since).TotalMilliseconds))</span></span>
             </div>
-            <div class="ps-term"><pre class="wrap"><code>@AgentColumnView.CallText(request)</code></pre></div>
+            <div class="ps-term"><pre class="wrap"><code>@preview.Text</code></pre></div>
+            @if (preview.Left > 0)
+            {
+              <div class="fs-8 text-ps-warn mt-1" data-ac-approval-cut>Cut: @preview.Left.ToString("N0") more characters are not shown above. Read them all before you allow.</div>
+              <details class="mt-1">
+                <summary class="fs-8">Show it all</summary>
+                <div class="ps-term mt-1"><pre class="wrap"><code>@AgentColumnView.CallText(request)</code></pre></div>
+              </details>
+            }
+            @if (preview.Marked)
+            {
+              <div class="fs-8 text-ps-warn mt-1" data-ac-approval-marked>The call holds hidden or direction-changing characters, shown as [U+…] marks.</div>
+            }
             <div class="d-flex flex-wrap gap-2 mt-2">
               <button class="btn btn-sm btn-primary" type="button" data-ac-approve="allow" data-slot="@Model.Slot" data-task-id="@request.TaskId"><i class="bi bi-check2 me-1" aria-hidden="true"></i>Allow</button>
               <button class="btn btn-sm btn-outline-danger" type="button" data-ac-approve="deny" data-slot="@Model.Slot" data-task-id="@request.TaskId">Deny</button>

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { desktopAssets, publishGitHubRelease } from './publish-github-release.mjs';
+import { desktopAssets, metadataAssets, publishGitHubRelease } from './publish-github-release.mjs';
 
 const sha = 'a'.repeat(40);
 const tagObjectSha = 'b'.repeat(40);
@@ -11,7 +12,7 @@ const response = (status, body, code = status === 200 ? 0 : 1) => ({ code, stder
   stdout: `HTTP/2.0 ${status} status\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(body)}\n` });
 const absent = () => response(404, { message: 'Not Found' });
 
-async function fixture(run, { version = '1.5.0.1', notes = true, desktop } = {}) {
+async function fixture(run, { version = '1.5.0.1', notes = true, desktop, metadata } = {}) {
   const cwd = await mkdtemp(join(tmpdir(), 'pisharp release '));
   try {
     await mkdir(join(cwd, 'packages'));
@@ -23,8 +24,10 @@ async function fixture(run, { version = '1.5.0.1', notes = true, desktop } = {})
       await mkdir(join(cwd, 'desktop'));
       for (const [name, content] of Object.entries(desktop)) await writeFile(join(cwd, 'desktop', name), content);
     }
+    if (metadata) await metadata(cwd, version);
     await run({ cwd, version, tag: `v${version}`, repo: 'jkelly/PiSharp', expectedSourceSha: sha,
-      eventName: 'push', refType: 'tag', packageDirectory: 'packages', notesDirectory: 'notes', desktopDirectory: 'desktop' });
+      eventName: 'push', refType: 'tag', packageDirectory: 'packages', notesDirectory: 'notes', desktopDirectory: 'desktop',
+      metadataDirectory: 'metadata' });
   } finally { await rm(cwd, { recursive: true, force: true }); }
 }
 
@@ -336,5 +339,82 @@ test('desktop assets for another version, missing zip or installer, stray files 
 test('without a desktop directory an optional run attaches packages only', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'pisharp desktop '));
   try { assert.deepEqual(await desktopAssets(join(cwd, 'missing'), '1.5.0.1'), []); }
+  finally { await rm(cwd, { recursive: true, force: true }); }
+});
+// Security review 2026-12-17 (M13): the SBOM and SHA256SUMS from the release's provenance job.
+const desktopFiles = { 'PiSharp.Desktop-win-x64-1.5.0.1.zip': 'desktop zip fixture', 'PiSharp.Desktop-win-x64-1.5.0.1-setup.exe': 'desktop installer fixture' };
+const digest = async path => createHash('sha256').update(await readFile(path)).digest('hex');
+
+// Writes the SBOM and a SHA256SUMS that lists every asset, then lets a case change either before publication.
+const releaseMetadata = ({ edit = lines => lines, extra } = {}) => async (cwd, version) => {
+  await mkdir(join(cwd, 'metadata'));
+  await writeFile(join(cwd, 'metadata', `PiSharp-${version}.cdx.json`), '{"bomFormat":"CycloneDX"}');
+  const files = [];
+  for (const directory of ['packages', 'desktop', 'metadata']) {
+    let names = [];
+    try { names = await readdir(join(cwd, directory)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    for (const name of names) files.push([name, join(cwd, directory, name)]);
+  }
+  const lines = [];
+  for (const [name, path] of files.sort(([a], [b]) => a < b ? -1 : 1)) lines.push(`${await digest(path)}  ${name}`);
+  await writeFile(join(cwd, 'metadata', 'SHA256SUMS'), edit(lines).join('\n') + '\n');
+  if (extra) await writeFile(join(cwd, 'metadata', extra), 'stray');
+};
+
+test('the SBOM and SHA256SUMS are attached after the packages and Desktop files', async () => fixture(async options => {
+  const fake = fakeGh(options);
+  const result = await publishGitHubRelease({ ...options, requireDesktop: true, requireMetadata: true }, fake);
+  assert.equal(result.assets, 6);
+  assert.deepEqual(fake.writes()[0].slice(-2), [
+    join(options.cwd, 'metadata', 'PiSharp-1.5.0.1.cdx.json'), join(options.cwd, 'metadata', 'SHA256SUMS'),
+  ]);
+}, { desktop: desktopFiles, metadata: releaseMetadata() }));
+
+test('a draft gets the SBOM and SHA256SUMS too', async () => fixture(async options => {
+  const fake = fakeGh(options, { release: { id: 23, tag_name: options.tag, draft: true } });
+  await publishGitHubRelease({ ...options, requireDesktop: true, requireMetadata: true }, fake);
+  assert.deepEqual(fake.writes()[0].slice(-2), [
+    join(options.cwd, 'metadata', 'PiSharp-1.5.0.1.cdx.json'), join(options.cwd, 'metadata', 'SHA256SUMS'),
+  ]);
+}, { desktop: desktopFiles, metadata: releaseMetadata() }));
+
+test('required release metadata that is missing stops publication before any GitHub call', async () => fixture(async options => {
+  const fake = fakeGh(options);
+  await assert.rejects(publishGitHubRelease({ ...options, requireDesktop: true, requireMetadata: true }, fake), /SBOM and SHA256SUMS are required/);
+  assert.equal(fake.commands.length, 0);
+}, { desktop: desktopFiles }));
+
+test('SHA256SUMS that does not match the assets exactly refuses publication before any GitHub call', async () => {
+  const wrong = 'f'.repeat(64);
+  for (const [metadata, message] of [
+    [releaseMetadata({ edit: lines => lines.map(line => line.endsWith('PiSharp.AI.1.5.0.1.nupkg') ? `${wrong}  PiSharp.AI.1.5.0.1.nupkg` : line) }), /does not match PiSharp\.AI/],
+    [releaseMetadata({ edit: lines => lines.filter(line => !line.endsWith('-setup.exe')) }), /does not list PiSharp\.Desktop-win-x64-1\.5\.0\.1-setup\.exe/],
+    [releaseMetadata({ edit: lines => [...lines, `${wrong}  PiSharp.Extra.1.5.0.1.nupkg`] }), /lists PiSharp\.Extra\.1\.5\.0\.1\.nupkg, which is not a release asset/],
+    [releaseMetadata({ edit: lines => [...lines, lines[0]] }), /twice/],
+    [releaseMetadata({ edit: lines => [...lines, 'not a checksum line'] }), /malformed/],
+    [releaseMetadata({ edit: lines => lines.map(line => line.replace('  ', '  ../')) }), /malformed/],
+    [releaseMetadata({ edit: lines => lines.filter(line => !line.endsWith('.cdx.json')) }), /does not list PiSharp-1\.5\.0\.1\.cdx\.json/],
+    [releaseMetadata({ extra: 'notes.txt' }), /Unexpected file in the release metadata directory: notes\.txt/],
+    [releaseMetadata({ extra: 'PiSharp-1.5.0.cdx.json' }), /Unexpected file in the release metadata directory/],
+  ]) await fixture(async options => {
+    const fake = fakeGh(options);
+    await assert.rejects(publishGitHubRelease({ ...options, requireDesktop: true, requireMetadata: true }, fake), message);
+    assert.equal(fake.commands.length, 0);
+  }, { desktop: desktopFiles, metadata });
+});
+
+test('an empty SBOM or SHA256SUMS is refused', async () => {
+  for (const name of ['PiSharp-1.5.0.1.cdx.json', 'SHA256SUMS']) {
+    await fixture(async options => {
+      const fake = fakeGh(options);
+      await assert.rejects(publishGitHubRelease({ ...options, requireMetadata: true }, fake), /nonempty regular files/);
+      assert.equal(fake.commands.length, 0);
+    }, { metadata: async (cwd, version) => { await releaseMetadata()(cwd, version); await writeFile(join(cwd, 'metadata', name), ''); } });
+  }
+});
+
+test('without a metadata directory an optional run attaches no metadata', async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'pisharp metadata '));
+  try { assert.deepEqual(await metadataAssets(join(cwd, 'missing'), '1.5.0.1', []), []); }
   finally { await rm(cwd, { recursive: true, force: true }); }
 });

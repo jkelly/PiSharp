@@ -43,12 +43,14 @@ internal static partial class Program
         private readonly Process process;
         private readonly StringBuilder log;
         private readonly bool ownsRoot;
+        private readonly CookieContainer cookies = new();
 
         private WebAgentApp(Process process, StringBuilder log, string root, Uri baseUri, bool ownsRoot)
         {
             this.process = process;
             this.log = log;
             this.ownsRoot = ownsRoot;
+            Http = new HttpClient(new HttpClientHandler { CookieContainer = cookies }) { Timeout = TimeSpan.FromSeconds(60) };
             Root = root;
             Base = baseUri;
         }
@@ -62,7 +64,33 @@ internal static partial class Program
         /// <summary>The origin of <see cref="Base"/>, for same-origin writes.</summary>
         public string Origin => Base.GetLeftPart(UriPartial.Authority);
 
-        public HttpClient Http { get; } = new() { Timeout = TimeSpan.FromSeconds(60) };
+        /// <summary>A client for the app, which sends <see cref="Token"/> as its bearer header.</summary>
+        public HttpClient Http { get; }
+
+        /// <summary>The app's access file (security review 2026-12-17, M1): <c>access.json</c> in its data folder.</summary>
+        public string AccessFile { get; private init; } = "";
+
+        /// <summary>This start's token, from <see cref="AccessFile"/>.</summary>
+        public string? Token { get; private set; }
+
+        /// <summary>A client of its own for the app (with its own handler, such as one that does not follow redirects), signed in with
+        /// <see cref="Token"/>.</summary>
+        public HttpClient NewClient(HttpMessageHandler? handler = null)
+        {
+            var client = handler is null ? new HttpClient() : new HttpClient(handler);
+            client.BaseAddress = Base;
+            client.Timeout = TimeSpan.FromSeconds(60);
+            client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", Token);
+            return client;
+        }
+
+        /// <summary>The access file of an app started as <paramref name="start"/> says.</summary>
+        public static string AccessFileOf(AppStart start)
+        {
+            ArgumentNullException.ThrowIfNull(start);
+            var data = start.DataDirectory ?? start.EnvironmentData ?? throw new InvalidOperationException("No data folder.");
+            return Path.GetFullPath(Path.Join(data, "access.json"));
+        }
 
         /// <summary>The app's console output so far.</summary>
         public string Log { get { lock (log) return log.ToString(); } }
@@ -87,9 +115,20 @@ internal static partial class Program
             process.ErrorDataReceived += (_, e) => { lock (log) log.AppendLine(e.Data); };
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
-            var app = new WebAgentApp(process, log, root, baseUri, ownsRoot);
+            var app = new WebAgentApp(process, log, root, baseUri, ownsRoot) { AccessFile = AccessFileOf(start) };
             try
             {
+                // Security review 2026-12-17 (M1): every request needs this start's token, which the app writes to access.json in its data
+                // folder once it listens (with its process id, so a file left by an earlier start is not read).
+                await WaitUntilAsync(() =>
+                {
+                    if (process.HasExited) throw new InvalidOperationException($"The app exited ({process.ExitCode}): " + app.Log);
+                    app.Token = LocalAccess.ReadToken(app.AccessFile, process.Id);
+                    return Task.FromResult(app.Token is not null);
+                }, "the app writes its access file", TimeSpan.FromSeconds(60));
+                app.Http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", app.Token);
+                // HttpClient drops the Authorization header when it follows a redirect, so it also holds the sign-in cookie a browser would.
+                app.cookies.Add(baseUri, new Cookie($"pisharp-webagent-{port}", app.Token) { Path = "/" });
                 await WaitUntilAsync(async () =>
                 {
                     if (process.HasExited) throw new InvalidOperationException($"The app exited ({process.ExitCode}): " + app.Log);

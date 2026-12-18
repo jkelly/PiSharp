@@ -79,6 +79,8 @@ internal static partial class Program
             ("mcp.session.global-config-direct-background-failure-report-and-no-mcp", McpProductionSession),
             ("mcp.session.oauth-server-sends-stored-mcp-auth-token", McpOAuthServerUsesStoredTokens),
             ("mcp.session.windows-command-resolution-and-cmd-escaping", McpStdioWindowsCommand),
+            ("mcp.session.windows-command-never-taken-from-the-working-folder", McpStdioWindowsCommandIgnoresTheWorkingFolder),
+            ("process.bare-program-names-never-come-from-the-current-folder", BareProgramNamesNeverComeFromTheCurrentFolder),
             ("wire.agent-settled.json-mode-record-with-aborted", JsonModeAgentSettled),
             ("wire.agent-settled.native-extension-observation-and-reported-failure", ExtensionAgentSettled),
             ("wire.rpc-bash.interactive-bang-commands-abort-and-bounded-deltas", InteractiveUserBash)
@@ -89,7 +91,7 @@ internal static partial class Program
         cases = [.. cases, .. Sync160McpCases()];
         var results = new List<object>(); var failures = 0;
         // The MCP stdio process layer is Windows-only (McpProcessLease), so its cross-spawn resolution case runs on Windows only.
-        cases = [.. cases.Where(test => OperatingSystem.IsWindows() || test.Id != "mcp.session.windows-command-resolution-and-cmd-escaping")];
+        cases = [.. cases.Where(test => OperatingSystem.IsWindows() || !test.Id.StartsWith("mcp.session.windows-command-", StringComparison.Ordinal))];
         foreach (var test in cases)
         {
             try { await test.Run(); results.Add(new { test.Id, status = "PASS_AUTHORED_NATIVE_ONLY" }); }

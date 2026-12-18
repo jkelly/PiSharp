@@ -57,6 +57,10 @@
          output, by PiSharp.ModelRuntime, with the registry (by link, same resource names and output path). -->
     <!-- The highlight.js 10.7.3 grammars (tools/HljsGrammars/extract-grammars.mjs), read by HljsGrammarData. -->
     <EmbeddedResource Include="Interactive/Mode/Theme/Highlight/hljs-grammars.json.gz" LogicalName="PiSharp.Cli.Hljs.grammars.json.gz" />
+    <!-- Security review 2026-12-17 (M11): the lockfile of the Pi packages TypeScript extensions run against, the one CI installs and
+         tests. PiNodeRuntime installs it with `npm ci ignore-scripts` and checks the result against it. Move it with PiNodeRuntime.PiVersion. -->
+    <EmbeddedResource Include="../../tools/NodeBridge/runtime-fixture-190/package-lock.json" LogicalName="PiSharp.Cli.PiRuntime.package-lock.json"
+                      Link="Extensions/Pi/pi-runtime-package-lock.json" />
   </ItemGroup>
   <ItemGroup>
     <!-- The read tool's SkiaSharp image codec (owner decision 0004) and its native Skia components. -->

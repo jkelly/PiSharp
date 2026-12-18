@@ -3,10 +3,10 @@ title: TypeScript extensions
 description: Run Pi's TypeScript and JavaScript extensions in PiSharp through the Node bridge.
 ---
 
-PiSharp runs Pi's TypeScript and JavaScript extensions unchanged. It starts Node, loads each extension with Pi's own packages, and connects the extension to the C# session. Write extensions as Pi's [Extensions](https://github.com/earendil-works/pi/blob/v1.7.0/packages/coding-agent/docs/extensions.md) page describes.
+PiSharp runs Pi's TypeScript and JavaScript extensions unchanged. It starts Node, loads each extension with Pi's own packages, and connects the extension to the C# session. Write extensions as Pi's [Extensions](https://github.com/earendil-works/pi/blob/v1.9.0/packages/coding-agent/docs/extensions.md) page describes.
 
-:::note[Runtime in 1.7.0]
-PiSharp 1.7.0 installs exact Pi 1.7.0 packages into a separate `1.7.0-no-default-attribution-v1` cache, pins `undici` to 8.12.4 and regenerates the fallback modules from the pinned 1.7.0 source. `typebox` 1.3.27 and `jiti` 2.7.0 are unchanged. It preserves older caches and explicit extension identities. The SDK's default attribution remains disabled in the bridge.
+:::note[Runtime in 1.9.0]
+PiSharp installs exact Pi 1.9.0 packages into a separate `1.9.0-no-default-attribution-v1` cache, from a lockfile that ships with PiSharp, pins `undici` to 8.12.4 and regenerates the fallback modules from the pinned 1.9.0 source. `typebox` 1.3.27 and `jiti` 2.7.0 are unchanged. It preserves older caches and explicit extension identities. The SDK's default attribution remains disabled in the bridge.
 :::
 
 :::note[Earlier runtime changes in 1.5.2 and 1.5.0.1]
@@ -25,20 +25,20 @@ Project extensions load only when you trust the project. `--no-extensions` turns
 
 ## What you need
 
-- **Node.js 22.19 or later**, on your `PATH` or named by `PISHARP_NODE`, for the installed Pi 1.7.0 packages.
+- **Node.js 22.19 or later**, on your `PATH` or named by `PISHARP_NODE`, for the installed Pi 1.9.0 packages.
 - **npm**, the first time an extension loads (see below).
 
 PiSharp starts Node only when an extension needs it. Without extensions, or with only [C# extensions](/docs/extensions/build-an-extension/), Node isn't needed.
 
 ## Pi's own packages
 
-The first time a TypeScript extension loads, PiSharp installs Pi 1.7.0's npm packages (`@earendil-works/pi-coding-agent`, `pi-ai`, `pi-tui` and `pi-agent-core`, with `typebox` 1.3.27 and `jiti` 2.7.0) into `~/.pi/agent/pisharp/pi-runtime/1.7.0-no-default-attribution-v1`, using your npm. The Pi packages are pinned to exactly 1.7.0 and `undici` to 8.12.4. Every package's lockfile integrity is checked against the npm registry before installation is admitted. Extensions load through Pi's own `jiti` setup and share the installed packages' module identities. PiSharp clears the installed agent-core's default Pi attribution before extensions load; an extension's explicit request identity remains effective.
+The first time a TypeScript extension loads, PiSharp installs Pi 1.9.0's npm packages (`@earendil-works/pi-coding-agent`, `pi-ai`, `pi-tui` and `pi-agent-core`, with `typebox` 1.3.27 and `jiti` 2.7.0) into `~/.pi/agent/pisharp/pi-runtime/1.9.0-no-default-attribution-v1`, using your npm. PiSharp ships the `package-lock.json` its tests run against and installs it with `npm ci --ignore-scripts`: every package, including every dependency, is pinned by version and by integrity hash, npm refuses a download whose hash differs, and no package's install script runs. After the install, PiSharp checks that the installed packages are exactly the locked ones before it uses them. Extensions load through Pi's own `jiti` setup and share the installed packages' module identities. PiSharp clears the installed agent-core's default Pi attribution before extensions load; an extension's explicit request identity remains effective.
 
 `PISHARP_PI_RUNTIME_DIR` selects the parent of the version and policy folder. Existing caches, including Pi 1.2.0 and 1.5.2 caches and earlier configured runtime directories, remain untouched for rollback. An unverified existing target is preserved and causes an explicit fallback.
 
 The Node child defaults `PI_TELEMETRY` to `0` for compatibility with earlier bridge releases. Pi 1.7 removed install telemetry. Within the extension host, an explicit truthy value still enables the upstream SDK’s Pi attribution; it does not restore the removed install reporting.
 
-If the install can't run (offline, no npm, or a failed install), extensions still load against PiSharp's built-in copies of those modules, and PiSharp warns that they aren't running against the Pi 1.7.0 packages. The built-in copies don't support `.tsx` files or built-in tool factories with custom `operations`.
+If the install can't run (offline, no npm, or a failed install), extensions still load against PiSharp's built-in copies of those modules, and PiSharp warns that they aren't running against the Pi 1.9.0 packages. The built-in copies don't support `.tsx` files or built-in tool factories with custom `operations`.
 
 ## What works
 

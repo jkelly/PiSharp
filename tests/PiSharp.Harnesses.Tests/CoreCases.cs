@@ -78,6 +78,39 @@ internal static partial class Program
             Check(!HarnessIds.IsKnown("unknown"), "unknown rejected");
         });
 
+        // Security review 2026-12-17 (H2): a .cmd shim runs through a fully qualified COMSPEC or System32's cmd.exe, never a bare cmd.exe
+        // (found in the current folder first), with cmd's own lookups kept off the working folder; relative PATH entries are skipped.
+        yield return Case("core.binary-discovery-never-uses-the-current-folder", () =>
+        {
+            var tempDir = Path.Combine(Path.GetTempPath(), "pisharp-harness-test-" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(tempDir);
+            var previous = (ComSpec: Environment.GetEnvironmentVariable("COMSPEC"), Path: Environment.GetEnvironmentVariable("PATH"), Cwd: Environment.CurrentDirectory);
+            try
+            {
+                File.WriteAllText(Path.Combine(tempDir, OperatingSystem.IsWindows() ? "pi-h2-harness.exe" : "pi-h2-harness"), "planted");
+                Environment.CurrentDirectory = tempDir;
+                Environment.SetEnvironmentVariable("PATH", "." + Path.PathSeparator + previous.Path);
+                Equal(null, BinaryDiscovery.Resolve(null, "pi-h2-harness"), "a relative PATH entry is not the current folder");
+                if (!OperatingSystem.IsWindows()) return;
+                var system = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe");
+                Environment.SetEnvironmentVariable("COMSPEC", "cmd.exe");
+                var shim = BinaryDiscovery.CreateStartInfo(Path.Combine(tempDir, "tool.cmd"), ["x"]);
+                Equal(system, shim.FileName, "a bare COMSPEC is not trusted");
+                Equal("1", shim.Environment["NoDefaultCurrentDirectoryInExePath"], "cmd.exe looks programs up on PATH only");
+                Environment.SetEnvironmentVariable("COMSPEC", null);
+                Equal(system, BinaryDiscovery.CreateStartInfo(Path.Combine(tempDir, "tool.cmd"), []).FileName, "no COMSPEC");
+                Environment.SetEnvironmentVariable("COMSPEC", system);
+                Equal(system, BinaryDiscovery.CreateStartInfo(Path.Combine(tempDir, "tool.bat"), []).FileName, "a fully qualified COMSPEC is used");
+            }
+            finally
+            {
+                Environment.CurrentDirectory = previous.Cwd;
+                Environment.SetEnvironmentVariable("COMSPEC", previous.ComSpec);
+                Environment.SetEnvironmentVariable("PATH", previous.Path);
+                Directory.Delete(tempDir, recursive: true);
+            }
+        });
+
         yield return Case("core.binary-discovery-override", () =>
         {
             var tempDir = Path.Combine(Path.GetTempPath(), "pisharp-harness-test-" + Guid.NewGuid().ToString("N")[..8]);
@@ -132,7 +165,7 @@ internal static partial class Program
                 OnPermissionRequest = (req, _) =>
                 {
                     asked = true;
-                    Equal("bash", req.Tool, "tool name");
+                    Equal("execute", req.Tool, "tool name (ACP's shell kind)");
                     return Task.FromResult(new HarnessPermissionResponse(HarnessPermissionChoice.AllowOnce));
                 },
             }, CancellationToken.None).ConfigureAwait(false);
@@ -156,5 +189,44 @@ internal static partial class Program
             Check(asked, "permission callback invoked");
             Check(text.Contains("hello-from-faux", StringComparison.Ordinal), "tool output reflected in reply");
         });
+
+        // Security review 2026-12-17 (L1): a missing permission callback means deny; the faux harness names its shell tool as the real
+        // harness does (Claude Code's Bash, ACP's execute) and can ask for any command.
+        yield return Case("core.faux-harness-denies-without-a-callback-and-names-shell-tools", async () =>
+        {
+            var claude = new FauxHarnessAdapter(HarnessIds.Claude, "Claude Code", "stream-json");
+            Equal("Bash", claude.ShellToolName, "Claude Code's shell tool");
+            Equal("execute", new FauxHarnessAdapter(HarnessIds.Antigravity, "Antigravity", "ACP").ShellToolName, "ACP's shell kind");
+            Equal("bash", new FauxHarnessAdapter(HarnessIds.Codex, "Codex", "JSON-RPC").ShellToolName, "Codex's shell tool");
+
+            await using (var unattended = await claude.StartSessionAsync(new HarnessSessionOptions { WorkingDirectory = Path.GetTempPath() }, CancellationToken.None))
+                Check((await FauxReplyAsync(unattended, "Please run [[tool]]")).Contains("Tool call denied", StringComparison.Ordinal), "no callback means deny");
+
+            string? command = null;
+            await using var session = await claude.StartSessionAsync(new HarnessSessionOptions
+            {
+                WorkingDirectory = Path.GetTempPath(),
+                OnPermissionRequest = (req, _) =>
+                {
+                    command = req.Arguments["command"]?.GetValue<string>();
+                    return Task.FromResult(new HarnessPermissionResponse(HarnessPermissionChoice.Deny, "no"));
+                },
+            }, CancellationToken.None);
+            await FauxReplyAsync(session, "Please run [[tool:rm -rf build]]");
+            Equal("rm -rf build", command, "the asked command");
+        });
+    }
+
+    private static async Task<string> FauxReplyAsync(IHarnessSession session, string prompt)
+    {
+        await session.SendPromptAsync(prompt, CancellationToken.None).ConfigureAwait(false);
+        var text = "";
+        while (await session.Events.WaitToReadAsync(CancellationToken.None).ConfigureAwait(false))
+            while (session.Events.TryRead(out var ev))
+            {
+                if (ev is HarnessTextDeltaEvent delta) text += delta.Delta;
+                if (ev is HarnessTurnCompletedEvent) return text;
+            }
+        return text;
     }
 }

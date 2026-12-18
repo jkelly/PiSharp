@@ -2,7 +2,8 @@
   "profiles": {
     "PiSharp.WebAgent": {
       "commandName": "Project",
-      "launchBrowser": true,
+      "commandLineArgs": "--open",
+      "launchBrowser": false,
       "applicationUrl": "http://127.0.0.1:5180",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
@@ -10,8 +11,8 @@
     },
     "PiSharp.WebAgent (faux)": {
       "commandName": "Project",
-      "commandLineArgs": "--faux",
-      "launchBrowser": true,
+      "commandLineArgs": "--faux --open",
+      "launchBrowser": false,
       "applicationUrl": "http://127.0.0.1:5180",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
@@ -19,8 +20,8 @@
     },
     "PiSharp.WebAgent (faux metered)": {
       "commandName": "Project",
-      "commandLineArgs": "--faux-metered",
-      "launchBrowser": true,
+      "commandLineArgs": "--faux-metered --open",
+      "launchBrowser": false,
       "applicationUrl": "http://127.0.0.1:5180",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"

@@ -686,7 +686,7 @@ public static class RpcSessionCommand
                 if (PiSharp.Cli.Pi.PiSessions.ReadHeader(full) is null)
                     throw new InvalidDataException($"Session file is not a valid {PiSharp.Cli.Pi.PiConfig.AppName} session: {full}");
             }
-            else await File.WriteAllTextAsync(full, NewHeader() + "\n", new UTF8Encoding(false), token).ConfigureAwait(false);
+            else await PiSharp.Cli.Pi.PiOwnerOnly.WriteAllTextAsync(full, NewHeader() + "\n", cancellationToken: token).ConfigureAwait(false);
             return () =>
             {
                 if (File.Exists(full))
@@ -702,8 +702,9 @@ public static class RpcSessionCommand
             await StageAsync(backend!, full, Encoding.UTF8.GetBytes(NewHeader() + "\n"), token).ConfigureAwait(false);
             return async () => { if (!File.Exists(full)) await backend!.DeleteOwnedAsync(full).ConfigureAwait(false); };
         }
-        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        await File.WriteAllTextAsync(full, NewHeader() + "\n", new UTF8Encoding(false), token).ConfigureAwait(false);
+        // Security review 2026-12-17 (L12): session folders are created 0700 and session files 0600 on Unix.
+        PiSharp.Cli.Pi.PiOwnerOnly.CreateDirectory(Path.GetDirectoryName(full)!);
+        await PiSharp.Cli.Pi.PiOwnerOnly.WriteAllTextAsync(full, NewHeader() + "\n", cancellationToken: token).ConfigureAwait(false);
         return () => { if (File.Exists(full)) File.Delete(full); return ValueTask.CompletedTask; };
 
         string NewHeader()

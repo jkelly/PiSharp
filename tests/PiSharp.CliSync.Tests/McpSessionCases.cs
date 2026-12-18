@@ -218,12 +218,68 @@ internal static partial class Program
         Equal(Path.Combine(bin, "server.EXE"), direct.Executable, "PATH resolution with the PATHEXT spelling (node-which)");
         Names(["--flag", "a b"], direct.Arguments, "direct arguments");
         Equal(null, direct.VerbatimArguments, "no shell for .exe");
+        // Security review 2026-12-17 (H2): cmd.exe gets the resolved absolute path (caret-escaped), never the bare name it would look up
+        // in its working folder first.
+        static string Caret(string path) => System.Text.RegularExpressions.Regex.Replace(path, @"([()\][%!^""`<>&|;, *?])", "^$1");
         var npx = WindowsCommand.Resolve("npx", ["-y", "@scope/server", "a&b", "say \"hi\""], root, environment);
         Equal(@"C:\Windows\System32\cmd.exe", npx.Executable, "batch files run through ComSpec");
-        Equal("/d /s /c \"npx ^\"-y^\" ^\"@scope/server^\" ^\"a^&b^\" ^\"say^ \\^\"hi\\^\"^\"\"", npx.VerbatimArguments, "cmd escaping");
+        Equal("1", npx.Environment.GetValueOrDefault(WindowsCommand.NoCurrentDirectoryVariable), "cmd.exe (and the shim's node) never looks in the working folder");
+        Check(!direct.Environment.ContainsKey(WindowsCommand.NoCurrentDirectoryVariable), "an .exe runs with the environment as given");
+        Equal($"/d /s /c \"{Caret(Path.Combine(bin, "npx.CMD"))} ^\"-y^\" ^\"@scope/server^\" ^\"a^&b^\" ^\"say^ \\^\"hi\\^\"^\"\"", npx.VerbatimArguments, "cmd escaping");
         var shim = WindowsCommand.Resolve("tool", ["x y"], root, environment);
-        Equal("/d /s /c \"tool ^^^\"x^^^ y^^^\"\"", shim.VerbatimArguments, "npm shims are escaped twice");
+        Equal($"/d /s /c \"{Caret(Path.Combine(shimDirectory, "tool.CMD"))} ^^^\"x^^^ y^^^\"\"", shim.VerbatimArguments, "npm shims are escaped twice");
         Equal(null, WindowsCommand.Which("missing", root, environment), "unresolved command");
         Equal(Path.Combine(bin, "npx.CMD"), WindowsCommand.Which(@".\bin\npx", root, environment), "relative path resolves against the cwd");
+    });
+
+    // Security review 2026-12-17 (H2): node-which looks in the working folder before PATH, so a repository's npx.cmd or server.exe would
+    // run when an MCP server (or npm, git) is started there. A bare name is found on PATH only, relative PATH entries are skipped, an
+    // unresolved name fails with ENOENT instead of reaching cmd.exe, and cmd.exe itself is never started by a bare name.
+    private static Task McpStdioWindowsCommandIgnoresTheWorkingFolder() => WithLiveRoot("mcp-stdio-cwd", async root =>
+    {
+        var bin = Path.Combine(root, "bin"); Directory.CreateDirectory(bin);
+        await File.WriteAllTextAsync(Path.Combine(root, "npx.cmd"), "@echo planted");
+        await File.WriteAllTextAsync(Path.Combine(root, "server.exe"), "planted");
+        await File.WriteAllTextAsync(Path.Combine(bin, "server.exe"), "");
+        var environment = new Dictionary<string, string> { ["Path"] = bin, ["PATHEXT"] = ".COM;.EXE;.BAT;.CMD", ["ComSpec"] = @"C:\Windows\System32\cmd.exe" };
+        Equal(null, WindowsCommand.Which("npx", root, environment), "npx.cmd in the working folder is not found");
+        var missing = Throws<FileNotFoundException>(() => WindowsCommand.Resolve("npx", ["-y", "x"], root, environment), "npx");
+        Equal("spawn npx ENOENT", missing.Message, "unresolved: no cmd.exe fallback");
+        Equal(Path.Combine(bin, "server.EXE"), WindowsCommand.Resolve("server", [], root, environment).Executable, "PATH wins over the working folder");
+        Equal(null, WindowsCommand.Which("npx", root, new Dictionary<string, string> { ["Path"] = ".;bin", ["PATHEXT"] = ".CMD" }), "relative PATH entries are skipped");
+        Equal(Path.Combine(root, "npx.CMD"), WindowsCommand.Which(@".\npx", root, environment), "an explicit relative path still works");
+        Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe"), WindowsCommand.CommandShell("cmd.exe"), "a bare ComSpec is not trusted");
+        Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe"), WindowsCommand.CommandShell(null), "no ComSpec");
+        Equal(@"D:\tools\cmd.exe", WindowsCommand.CommandShell(@"D:\tools\cmd.exe"), "a fully qualified ComSpec is used");
+    });
+
+    // Security review 2026-12-17 (H2): the PATH-only lookup that PiSharp.Tui, PiSharp.CodingAgent, PiSharp.Durable.Hosting and
+    // PiSharp.Chord.Hosting share (CodingAgent's copy here), and the gh runner of /share that uses it. A gh.exe in the current (project)
+    // folder must not run in place of the real one.
+    private static Task BareProgramNamesNeverComeFromTheCurrentFolder() => WithLiveRoot("bare-program", async root =>
+    {
+        var bin = Path.Combine(root, "bin"); var project = Path.Combine(root, "project");
+        Directory.CreateDirectory(bin); Directory.CreateDirectory(project);
+        var suffix = OperatingSystem.IsWindows() ? ".exe" : "";
+        await File.WriteAllTextAsync(Path.Combine(project, "pi-h2-gh" + suffix), "planted");
+        await File.WriteAllTextAsync(Path.Combine(bin, "pi-h2-tool" + suffix), "");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(Path.Combine(project, "pi-h2-gh"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            File.SetUnixFileMode(Path.Combine(bin, "pi-h2-tool"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        string? Env(string name) => name == "PATH" ? string.Join(Path.PathSeparator, ".", "project", "", bin) : null;
+        var previous = Environment.CurrentDirectory;
+        try
+        {
+            Environment.CurrentDirectory = project;
+            Equal(null, PiSharp.Internal.ExecutablePath.Find("pi-h2-gh", Env), "neither the current folder nor a relative PATH entry");
+            Equal(Path.Combine(bin, "pi-h2-tool" + suffix), PiSharp.Internal.ExecutablePath.Find("pi-h2-tool", Env), "the first absolute PATH entry");
+            Equal("./pi-h2-gh", PiSharp.Internal.ExecutablePath.Find("./pi-h2-gh", Env), "an explicit path is kept as given");
+            var share = await new PiSharp.CodingAgent.Export.SystemShareProcessRunner().RunAsync("pi-h2-gh", ["auth", "status"], CancellationToken.None);
+            Equal(null, share.ExitCode, "gh did not start");
+            Equal("spawn pi-h2-gh ENOENT", share.Stderr, "the planted gh.exe was not run");
+        }
+        finally { Environment.CurrentDirectory = previous; }
     });
 }

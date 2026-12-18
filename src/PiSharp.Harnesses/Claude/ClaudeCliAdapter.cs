@@ -577,19 +577,16 @@ public sealed class ClaudeCliSession : IHarnessSession
             || string.Equals(toolName, "ExitPlanMode", StringComparison.OrdinalIgnoreCase)
             || string.Equals(toolName, "AskUserQuestion", StringComparison.OrdinalIgnoreCase);
 
-        var response = new HarnessPermissionResponse(HarnessPermissionChoice.AllowOnce);
-        if (options.OnPermissionRequest is { } ask)
+        HarnessPermissionResponse response;
+        try
         {
-            try
-            {
-                response = await ask(
-                    new HarnessPermissionRequest(callId, toolName, input, Title: description, RequiresUserInteraction: requiresUserInteraction),
-                    stop.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                response = new HarnessPermissionResponse(HarnessPermissionChoice.Deny, "Cancelled");
-            }
+            response = await HarnessPermissions.AskAsync(options,
+                new HarnessPermissionRequest(callId, toolName, input, Title: description, RequiresUserInteraction: requiresUserInteraction),
+                stop.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            response = new HarnessPermissionResponse(HarnessPermissionChoice.Deny, "Cancelled");
         }
 
         JsonObject inner = response.Allowed

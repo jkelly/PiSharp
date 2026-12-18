@@ -56,7 +56,13 @@ internal static partial class Program
         /// <summary>The app's address; a restart moves it to a new port.</summary>
         public Uri Base { get; private set; }
 
-        public HttpClient Http { get; } = new() { Timeout = TimeSpan.FromSeconds(60) };
+        private readonly CookieContainer cookies = new();
+
+        /// <summary>A client for the app with its token: the bearer header, and the sign-in cookie for the redirects it follows (HttpClient
+        /// drops the Authorization header on a redirect).</summary>
+        public HttpClient Http => http ??= new HttpClient(new HttpClientHandler { CookieContainer = cookies }) { Timeout = TimeSpan.FromSeconds(60) };
+
+        private HttpClient? http;
 
         /// <summary>The app's console output so far, across restarts.</summary>
         public string Log { get { lock (log) return log.ToString(); } }
@@ -151,6 +157,10 @@ internal static partial class Program
         private Task ReadyAsync() => WaitUntilAsync(async () =>
         {
             if (process.HasExited) throw new InvalidOperationException($"The app exited ({process.ExitCode}): " + Log);
+            // Security review 2026-12-17 (M1): every request needs this start's token (a restart has a new one), from access.json.
+            if (AccessToken(Data, process.Id) is not { } token) return false;
+            Http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            cookies.Add(Base, new Cookie($"pisharp-webagent-{Base.Port}", token) { Path = "/" });
             try { return (await Http.GetAsync(new Uri(Base, "/api/health"))).IsSuccessStatusCode; }
             catch (HttpRequestException) { return false; }
         }, "the app answers /api/health", TimeSpan.FromSeconds(60));

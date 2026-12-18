@@ -70,26 +70,31 @@ internal static partial class Program
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
+    /// <summary>Pins for a fake release server: each archive pinned at its version with its own SHA-256.</summary>
+    private static Dictionary<(string Tool, string Target), PiToolsManager.ToolPin> Pins(params (string Tool, string Target, string Version, byte[] Archive)[] pins) =>
+        pins.ToDictionary(pin => (pin.Tool, pin.Target), pin => new PiToolsManager.ToolPin(pin.Version, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(pin.Archive))));
+
     private static IEnumerable<(string, Func<Task>)> ToolsManagerCases() =>
     [
+        // Security review 2026-12-17 (L14): the version is the pinned one (no releases/latest lookup) and the archive matches its SHA-256.
         ("tools-manager.download-resolves-latest-follows-redirects-retries-and-extracts-into-bin", async () =>
         {
             using var sandbox = new Sandbox("tools-download");
             var bin = Path.Combine(sandbox.AgentDir, "bin");
             var statuses = new List<string>();
             void Status(PiToolStatus status) => statuses.Add(status.Type + ":" + status.Message);
-            // ripgrep on linux/x64: the latest tag has no prefix; the first asset attempt is a retryable 503.
-            var releases = new Releases().Latest("BurntSushi/ripgrep", "14.1.1")
+            // ripgrep on linux/x64: the tag has no prefix; the first asset attempt is a retryable 503.
+            var rgArchive = TarGz("ripgrep-14.1.1-x86_64-unknown-linux-musl/rg", "RG-LINUX"u8.ToArray());
+            var releases = new Releases()
                 .Route("https://gh.test/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz",
                     () => new(HttpStatusCode.ServiceUnavailable), () => Releases.Redirect("https://objects.test/rg.tar.gz"))
-                .Route("https://objects.test/rg.tar.gz", () => new(HttpStatusCode.OK)
-                { Content = new ByteArrayContent(TarGz("ripgrep-14.1.1-x86_64-unknown-linux-musl/rg", "RG-LINUX"u8.ToArray())) });
-            var linux = new PiToolsManager(bin, _ => null, () => releases, "https://gh.test") { Platform = "linux", Architecture = "x64" };
+                .Route("https://objects.test/rg.tar.gz", () => new(HttpStatusCode.OK) { Content = new ByteArrayContent(rgArchive) });
+            var linux = new PiToolsManager(bin, _ => null, () => releases, "https://gh.test", Pins(("rg", "x86_64-unknown-linux-musl.tar.gz", "14.1.1", rgArchive)))
+            { Platform = "linux", Architecture = "x64" };
             var rg = await linux.EnsureToolAsync("rg", Status, CancellationToken.None);
             Equal(Path.Join(bin, "rg"), rg, "binary path");
             Equal("RG-LINUX", File.ReadAllText(rg!), "extracted binary");
-            Names(["https://gh.test/BurntSushi/ripgrep/releases/latest",
-                "https://gh.test/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz",
+            Names(["https://gh.test/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz",
                 "https://gh.test/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz",
                 "https://objects.test/rg.tar.gz"], releases.Seen, "requests");
             Names(["info:ripgrep not found. Downloading...", "info:ripgrep installed to " + Path.Join(bin, "rg")], statuses, "status messages");
@@ -99,20 +104,56 @@ internal static partial class Program
             Equal(rg, await linux.EnsureToolAsync("rg", Status, CancellationToken.None), "the bin copy is reused");
             Equal(0, releases.Seen.Count, "no request once installed");
 
-            // fd on darwin/x64 is pinned to 10.3.0 (no latest lookup); fd on win32/arm64 strips the v of the latest tag.
+            // fd on darwin/x64 (a .tar.gz) and on win32/arm64 (a .zip, the tag with its v).
             var fdBin = Path.Combine(sandbox.Root, "bin-fd");
-            releases = new Releases().Asset("sharkdp/fd", "v10.3.0", "fd-v10.3.0-x86_64-apple-darwin.tar.gz",
-                TarGz("fd-v10.3.0-x86_64-apple-darwin/fd", "FD-DARWIN"u8.ToArray()));
-            var darwin = new PiToolsManager(fdBin, _ => null, () => releases, "https://gh.test") { Platform = "darwin", Architecture = "x64" };
+            var darwinArchive = TarGz("fd-v10.3.0-x86_64-apple-darwin/fd", "FD-DARWIN"u8.ToArray());
+            releases = new Releases().Asset("sharkdp/fd", "v10.3.0", "fd-v10.3.0-x86_64-apple-darwin.tar.gz", darwinArchive);
+            var darwin = new PiToolsManager(fdBin, _ => null, () => releases, "https://gh.test", Pins(("fd", "x86_64-apple-darwin.tar.gz", "10.3.0", darwinArchive)))
+            { Platform = "darwin", Architecture = "x64" };
             Equal("FD-DARWIN", File.ReadAllText((await darwin.EnsureToolAsync("fd", null, CancellationToken.None))!), "darwin fd");
-            Check(!releases.Seen.Any(url => url.EndsWith("/releases/latest", StringComparison.Ordinal)), "fd 10.3.0 is pinned on darwin/x64");
             var winBin = Path.Combine(sandbox.Root, "bin-win");
-            releases = new Releases().Latest("sharkdp/fd", "v10.2.0").Asset("sharkdp/fd", "v10.2.0", "fd-v10.2.0-aarch64-pc-windows-msvc.zip",
-                Zip("fd-v10.2.0-aarch64-pc-windows-msvc/fd.exe", "FD-WIN"u8.ToArray()));
-            var windows = new PiToolsManager(winBin, _ => null, () => releases, "https://gh.test") { Platform = "win32", Architecture = "arm64" };
+            var windowsArchive = Zip("fd-v10.2.0-aarch64-pc-windows-msvc/fd.exe", "FD-WIN"u8.ToArray());
+            releases = new Releases().Asset("sharkdp/fd", "v10.2.0", "fd-v10.2.0-aarch64-pc-windows-msvc.zip", windowsArchive);
+            var windows = new PiToolsManager(winBin, _ => null, () => releases, "https://gh.test", Pins(("fd", "aarch64-pc-windows-msvc.zip", "10.2.0", windowsArchive)))
+            { Platform = "win32", Architecture = "arm64" };
             var fd = await windows.EnsureToolAsync("fd", null, CancellationToken.None);
             Equal(Path.Join(winBin, "fd.exe"), fd, "win32 binary name");
             Equal("FD-WIN", File.ReadAllText(fd!), "win32 fd");
+        }),
+        // Security review 2026-12-17 (L14): every supported target has a pinned release, fd stays at 10.3.0 on darwin/x64 as upstream.
+        ("tools-manager.pinned-releases-cover-every-target", () =>
+        {
+            foreach (var tool in new[] { "fd", "rg" })
+                foreach (var platform in new[] { "darwin", "linux", "win32" })
+                    foreach (var architecture in new[] { "x64", "arm64" })
+                    {
+                        var target = PiToolsManager.ReleaseTarget(platform, architecture)!;
+                        Check(PiToolsManager.PinnedReleases.TryGetValue((tool, target), out var pin), $"{tool} {target} is pinned");
+                        Check(pin!.Sha256.Length == 64 && pin.Sha256.All(char.IsAsciiHexDigitLower), $"{tool} {target} SHA-256: {pin.Sha256}");
+                    }
+            Equal(12, PiToolsManager.PinnedReleases.Count, "no other pins");
+            Equal("10.3.0", PiToolsManager.PinnedReleases[("fd", "x86_64-apple-darwin.tar.gz")].Version, "fd darwin/x64");
+            Equal(12, PiToolsManager.PinnedReleases.Values.Select(pin => pin.Sha256).Distinct().Count(), "a hash per asset");
+            return Task.CompletedTask;
+        }),
+        // Security review 2026-12-17 (L14): an archive that is not the pinned one (a replaced release asset, a tampering mirror) is
+        // refused before it is opened, and nothing is left in the bin directory.
+        ("tools-manager.archive-with-another-sha256-is-discarded-before-extraction", async () =>
+        {
+            using var sandbox = new Sandbox("tools-tampered");
+            var bin = Path.Combine(sandbox.AgentDir, "bin");
+            var statuses = new List<string>();
+            var pin = PiToolsManager.PinnedReleases[("rg", "x86_64-unknown-linux-musl.tar.gz")];
+            var asset = PiToolsManager.Tools["rg"].AssetName(pin.Version, "x86_64-unknown-linux-musl.tar.gz");
+            var tampered = TarGz(asset[..^7] + "/rg", "NOT RIPGREP"u8.ToArray());
+            var releases = new Releases().Asset("BurntSushi/ripgrep", pin.Version, asset, tampered);
+            var linux = new PiToolsManager(bin, _ => null, () => releases, "https://gh.test") { Platform = "linux", Architecture = "x64" };
+            Equal(null, await linux.EnsureToolAsync("rg", status => statuses.Add(status.Type + ":" + status.Message), CancellationToken.None), "refused");
+            var actual = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(tampered));
+            Equal($"warning:Failed to download ripgrep: {asset} has SHA-256 {actual}, not the pinned {pin.Sha256}; the download was discarded", statuses[^1], "status");
+            Equal($"https://gh.test/BurntSushi/ripgrep/releases/download/{pin.Version}/{asset}", releases.Seen[0], "the pinned asset, no latest lookup");
+            Check(!Directory.EnumerateFileSystemEntries(bin).Any(), "no binary, archive or extraction directory: " + string.Join(", ", Directory.EnumerateFileSystemEntries(bin)));
+            Equal(null, linux.GetToolPath("rg"), "nothing installed");
         }),
         ("tools-manager.offline-path-and-bin-precedence-and-download-failures", async () =>
         {
@@ -132,18 +173,16 @@ internal static partial class Program
             Equal(fdfind, await manager.EnsureToolAsync("fd", null, CancellationToken.None), "fdfind on PATH");
             var local = sandbox.Write(Path.Combine(bin, "fd" + ExecutableSuffix), "managed fd"); MakeExecutable(local);
             Equal(local, manager.GetToolPath("fd"), "the managed bin copy wins over PATH");
-            // A latest page without a redirect, and an asset that answers 404, fail with upstream's messages and leave nothing behind.
-            env.Remove("PI_OFFLINE"); statuses.Clear();
-            releases.Route("https://gh.test/BurntSushi/ripgrep/releases/latest", () => new(HttpStatusCode.OK));
-            Equal(null, await manager.EnsureToolAsync("rg", status => statuses.Add(status.Type + ":" + status.Message), CancellationToken.None), "no redirect");
-            Names(["info:ripgrep not found. Downloading...",
-                "warning:Failed to download ripgrep: Failed to resolve latest BurntSushi/ripgrep release: HTTP 200 without redirect"], statuses, "failure status");
+            // An asset that answers 404 fails with upstream's message and leaves nothing behind.
             statuses.Clear();
-            var linux = new PiToolsManager(Path.Combine(sandbox.Root, "bin-404"), _ => null, () => releases, "https://gh.test") { Platform = "linux", Architecture = "arm64" };
-            releases.Latest("BurntSushi/ripgrep", "15.0.0");
+            var linux = new PiToolsManager(Path.Combine(sandbox.Root, "bin-404"), _ => null, () => releases, "https://gh.test",
+                new Dictionary<(string, string), PiToolsManager.ToolPin> { [("rg", "aarch64-unknown-linux-musl.tar.gz")] = new("15.0.0", new string('0', 64)) })
+            { Platform = "linux", Architecture = "arm64" };
             Equal(null, await linux.EnsureToolAsync("rg", status => statuses.Add(status.Type + ":" + status.Message), CancellationToken.None), "missing asset");
-            Equal("warning:Failed to download ripgrep: Download failed with HTTP 404: https://gh.test/BurntSushi/ripgrep/releases/download/15.0.0/ripgrep-15.0.0-aarch64-unknown-linux-musl.tar.gz",
-                statuses[^1], "asset failure");
+            Names(["info:ripgrep not found. Downloading...",
+                "warning:Failed to download ripgrep: Download failed with HTTP 404: https://gh.test/BurntSushi/ripgrep/releases/download/15.0.0/ripgrep-15.0.0-aarch64-unknown-linux-musl.tar.gz"],
+                statuses, "asset failure");
+            Check(!releases.Seen.Any(url => url.EndsWith("/releases/latest", StringComparison.Ordinal)), "no latest lookup");
             Check(!Directory.Exists(Path.Combine(sandbox.Root, "bin-404")) || !Directory.EnumerateFileSystemEntries(Path.Combine(sandbox.Root, "bin-404")).Any(), "nothing left behind");
         }),
         ("tools.grep-and-find-registered-in-the-pi-entry-report-missing-binaries-offline", async () =>
@@ -177,9 +216,12 @@ internal static partial class Program
                 return asset.EndsWith(".zip", StringComparison.Ordinal) ? Zip(entry, File.ReadAllBytes(binary)) : TarGz(entry, File.ReadAllBytes(binary));
             }
             var fdVersion = probe.Platform == "darwin" && probe.Architecture == "x64" ? "10.3.0" : "10.2.0";
+            var target = PiToolsManager.ReleaseTarget(probe.Platform, probe.Architecture)!;
+            var rgArchive = Pack("rg", "14.1.1", realRg); var fdArchive = Pack("fd", fdVersion, realFd);
             var releases = new Releases()
-                .Latest("BurntSushi/ripgrep", "14.1.1").Asset("BurntSushi/ripgrep", "14.1.1", PiToolsManager.Tools["rg"].AssetName("14.1.1", PiToolsManager.ReleaseTarget(probe.Platform, probe.Architecture)!), Pack("rg", "14.1.1", realRg))
-                .Latest("sharkdp/fd", "v" + fdVersion).Asset("sharkdp/fd", "v" + fdVersion, PiToolsManager.Tools["fd"].AssetName(fdVersion, PiToolsManager.ReleaseTarget(probe.Platform, probe.Architecture)!), Pack("fd", fdVersion, realFd));
+                .Asset("BurntSushi/ripgrep", "14.1.1", PiToolsManager.Tools["rg"].AssetName("14.1.1", target), rgArchive)
+                .Asset("sharkdp/fd", "v" + fdVersion, PiToolsManager.Tools["fd"].AssetName(fdVersion, target), fdArchive);
+            var pins = Pins(("rg", target, "14.1.1", rgArchive), ("fd", target, fdVersion, fdArchive));
             sandbox.Write(Path.Combine(sandbox.Cwd, "notes.txt"), "first line\nthe needle is here\n");
             sandbox.Write(Path.Combine(sandbox.Cwd, "src", "other.md"), "nothing to see\n");
             sandbox.Respond = (_, index) => index switch
@@ -189,7 +231,7 @@ internal static partial class Program
                 _ => AnthropicText("done")
             };
             using var stdout = new StringWriter(); using var stderr = new StringWriter();
-            var host = sandbox.Host(stdout, stderr, null) with { ToolsHttp = () => releases, ToolsReleaseBase = "https://gh.test" };
+            var host = sandbox.Host(stdout, stderr, null) with { ToolsHttp = () => releases, ToolsReleaseBase = "https://gh.test", ToolsPins = pins };
             var code = await PiCommand.RunAsync(["-p", "--tools", "grep,find", "--provider", "anthropic", "--model", "claude-haiku-4-5", "search"], host, CancellationToken.None);
             Equal(0, code, "exit; " + stderr);
             var grep = ToolResultText(sandbox.Requests[1]); var find = ToolResultText(sandbox.Requests[2]);

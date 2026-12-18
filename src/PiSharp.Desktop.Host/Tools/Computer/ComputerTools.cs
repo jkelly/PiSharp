@@ -6,7 +6,8 @@
 // Before every action the guards hold, in every approval mode: the action waits for nobody and is refused when the person used the mouse or
 // keyboard in the last idleSeconds, when the window in front is a blocked app, a full-screen app the person has not allowed, or an
 // administrator window, and (in perApp mode) when the app in front is not one this thread may control. Actions run one at a time across the
-// host: there is only one mouse.
+// host: there is only one mouse. Blocked apps are also kept out of screenshots, and typing re-checks the window in front between chunks
+// (security review 2026-12-17, L8; ComputerGuards.cs).
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -184,7 +185,18 @@ internal static class ComputerTools
             {
                 var text = (string?)input["text"] ?? throw new DeskException("invalid", "text is required.");
                 if (text.Length > 4000) throw new DeskException("invalid", "text is longer than 4,000 characters; type it in parts.");
-                await target.TypeAsync(text, token).ConfigureAwait(false);
+                // L8: in chunks, stopping when another window comes to the front or the person takes over (ComputerGuards.cs).
+                var since = DateTimeOffset.UtcNow;
+                var typed = 0;
+                foreach (var chunk in ComputerGuards.Chunks(text))
+                {
+                    if (typed > 0 && ComputerGuards.StopTyping(front, target.Foreground(), since,
+                            settings.IdleSeconds > 0 ? target.LastPersonInputAt() : DateTimeOffset.MinValue) is { } reason)
+                        throw new DeskException("interrupted", $"Stopped after typing {typed} of {text.Length} characters into {Describe(app)}: {reason}. Take a screenshot before going on.");
+                    token.ThrowIfCancellationRequested();
+                    await target.TypeAsync(chunk, token).ConfigureAwait(false);
+                    typed += chunk.Length;
+                }
                 done = $"Typed {text.Length} character{(text.Length == 1 ? "" : "s")} into {Describe(app)}.";
                 break;
             }
@@ -232,6 +244,8 @@ internal static class ComputerTools
         if (window is { } handle)
         {
             var found = target.Windows().FirstOrDefault(item => item.Handle == handle) ?? throw new DeskException("not_found", $"No window {handle}; list them with computer_windows.");
+            if (ComputerGuards.IsBlocked(settings, found.App))
+                throw new DeskException("blocked", $"{Describe(found.App)} is blocked in Settings › Computer use, so the agent can't see it.");
             if (found.Minimized) throw new DeskException("invalid", $"{Describe(found.App)} is minimized; bring it to the front with computer_focus first.");
             area = found.Bounds;
             what = $"the window {Describe(found.App)} ({Trim(found.Title)})";
@@ -251,11 +265,17 @@ internal static class ComputerTools
             area = chosen.Bounds;
             what = $"display {chosen.Index}";
         }
+        // L8: black out blocked apps' windows, as listed before and after the capture (ComputerGuards.cs).
+        var before = target.Windows();
         var image = await target.CaptureAsync(area, settings.ScreenshotLongEdge, cancellationToken).ConfigureAwait(false);
+        var windows = before.Concat(target.Windows()).ToList();
+        var hidden = ComputerGuards.BlockedApps(windows, settings, area);
+        if (hidden.Count > 0) image = ComputerGuards.Blank(image, ComputerGuards.BlockedRegions(windows, settings, area));
         state.SetScale(sessionId, ScreenScale.Of(image));
         var front2 = target.Foreground();
         var caption = (done is null ? "" : done + " ") + $"Screenshot of {what}, {image.Width}x{image.Height} pixels" +
-            (front2 is null ? "." : $"; in front: {Describe(front2.App)} ({Trim(front2.Title)}).");
+            (front2 is null ? "." : ComputerGuards.IsBlocked(settings, front2.App) ? $"; in front: {Describe(front2.App)}." : $"; in front: {Describe(front2.App)} ({Trim(front2.Title)}).") +
+            (hidden.Count == 0 ? "" : $" Blacked out (blocked in Settings › Computer use): {string.Join(", ", hidden)}.");
         return new ToolExecutionResult
         {
             Output = Chord.JsonValue.Array([
@@ -268,10 +288,13 @@ internal static class ComputerTools
     private static string WindowsText(ComputerState state, string sessionId, IReadOnlyList<WindowInfo> windows)
     {
         var scale = state.ScaleOf(sessionId);
+        var settings = state.Store.Settings();
         var list = new JsonArray();
         foreach (var window in windows)
         {
-            var item = new JsonObject { ["handle"] = window.Handle, ["app"] = window.App, ["title"] = Trim(window.Title) };
+            // L8: a blocked app's window title stays private too.
+            var item = new JsonObject { ["handle"] = window.Handle, ["app"] = window.App, ["title"] = ComputerGuards.IsBlocked(settings, window.App) ? "" : Trim(window.Title) };
+            if (ComputerGuards.IsBlocked(settings, window.App)) item["blocked"] = true;
             if (window.Foreground) item["foreground"] = true;
             if (window.Minimized) item["minimized"] = true;
             if (window.FullScreen) item["fullScreen"] = true;

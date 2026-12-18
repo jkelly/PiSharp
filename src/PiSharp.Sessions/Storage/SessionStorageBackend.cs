@@ -190,7 +190,7 @@ public sealed class SessionStorageBackend : ISessionLogStorageFactory, ISessionC
             if (files.Remove(temporaryPath, out var stored)) files.Add(destinationPath, stored);
             else if (Local(temporaryPath))
             {
-                if (Path.GetDirectoryName(destinationPath) is { Length: > 0 } parent) System.IO.Directory.CreateDirectory(parent);
+                if (Path.GetDirectoryName(destinationPath) is { Length: > 0 } parent) SessionFileModes.CreateDirectory(parent); // 0700 on Unix (security review 2026-12-17, L12)
                 File.Move(temporaryPath, destinationPath, overwrite: false);
             }
             else throw new FileNotFoundException();
@@ -245,7 +245,7 @@ public sealed class SessionStorageBackend : ISessionLogStorageFactory, ISessionC
             {
                 // CreateNew is the cross-process arbitration barrier. A racing external destination is
                 // preserved. Once acquired, failure retains the uncertain file and closes the real lease.
-                if (Path.GetDirectoryName(path) is { Length: > 0 } parent) System.IO.Directory.CreateDirectory(parent);
+                if (Path.GetDirectoryName(path) is { Length: > 0 } parent) SessionFileModes.CreateDirectory(parent); // 0700 on Unix (security review 2026-12-17, L12)
                 disk = await SessionLogStore.DefaultStorageFactory.OpenAsync(path, true, CancellationToken.None).ConfigureAwait(false);
                 lock (owner.gate) owner.files.Remove(path);
                 await disk.WriteAsync(buffer.ToArray()).ConfigureAwait(false);

@@ -68,12 +68,14 @@ $templatesProvenance = Join-Path $inputs 'templates-provenance.json'
     baselineTag = $baseline.source.tag; baselineCommit = $baseline.source.commit; sdk = $sdk
 } | ConvertTo-Json | Set-Content -LiteralPath $templatesProvenance -Encoding utf8NoBOM
 
-# The committed lock files predate the 0.99.1 version change, so restore is not locked here.
+# Security review 2026-12-17 (L16): restore in locked mode, so the packages build only from the package graph and content
+# hashes committed in packages.lock.json; a drifted lock file fails the release (NU1004) instead of resolving anew.
+# NuGet does not check the PiSharp project-reference versions recorded in the lock files, so a version bump needs no refresh.
 $common = @(
     '-c', 'Release', '-o', $out, '--nologo',
     "-p:VersionPrefix=$versionPrefix", "-p:VersionSuffix=$versionSuffix",
     "-p:PiSharpReleaseVersion=$Version", "-p:PiSharpSourceCommit=$SourceCommit",
-    "-p:RestoreSources=$PackageSource", '-p:RestoreLockedMode=false', '-p:ContinuousIntegrationBuild=true'
+    "-p:RestoreSources=$PackageSource", '-p:RestoreLockedMode=true', '-p:ContinuousIntegrationBuild=true'
 )
 
 foreach ($library in $libraries) {

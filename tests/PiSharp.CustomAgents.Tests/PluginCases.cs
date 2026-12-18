@@ -154,9 +154,48 @@ internal static partial class Program
                 Check(refused.Message.Contains("SHA-256", StringComparison.Ordinal), refused.Message);
             }
             Check(team.Catalog.FindSource("plugin.fixture") is null, "nothing was installed");
-            var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(folder, "AgentsPluginFixture.V1.dll"))));
+            var hash = AgentPluginLoader.FolderSha256(folder);
             await using var exact = new AgentPluginLoader(team.Catalog, new AgentPluginLoaderOptions { Trust = [new PluginTrust(root, hash.ToLowerInvariant())] });
             Equal(1, (await exact.LoadAsync(folder)).Generation, "the matching hash loads");
+        });
+
+        // Security review 2026-12-17 (L13): the pin covers every file of the plugin folder, not the entry assembly alone, and what loads is
+        // what was hashed.
+        yield return Case("agents.plugins.pin-covers-every-file-in-the-folder", async () =>
+        {
+            var root = Temp("plugins");
+            var folder = CopyFixture(V1, Path.Combine(root, "fixture"));
+            var (team, _) = PluginTeam("plugin.fixture");
+            var entryOnly = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(folder, "AgentsPluginFixture.V1.dll"))));
+            await using (var old = new AgentPluginLoader(team.Catalog, new AgentPluginLoaderOptions { Trust = [new PluginTrust(root, entryOnly)] }))
+            {
+                var refused = await ThrowsAsync<PluginTrustException>(() => old.LoadAsync(folder), "an entry-assembly pin no longer matches");
+                Check(refused.Message.Contains(AgentPluginLoader.FolderSha256(folder), StringComparison.Ordinal), "the refusal names the folder hash: " + refused.Message);
+            }
+            var pin = AgentPluginLoader.FolderSha256(folder);
+            Equal(pin, AgentPluginLoader.FolderSha256(folder), "the folder hash is stable");
+            foreach (var (what, change, undo) in new (string, Action, Action)[]
+            {
+                ("a changed deps.json", () => File.AppendAllText(Path.Combine(folder, "AgentsPluginFixture.V1.deps.json"), " "), () => CopyFixture(V1, folder)),
+                ("a changed manifest", () => File.AppendAllText(Path.Combine(folder, AgentPluginLoader.ManifestName), " "), () => CopyFixture(V1, folder)),
+                ("a changed pdb", () => File.AppendAllBytes(Path.Combine(folder, "AgentsPluginFixture.V1.pdb"), [0]), () => CopyFixture(V1, folder)),
+                ("an added dependency", () => File.WriteAllBytes(Path.Combine(folder, "Extra.dll"), [1, 2, 3]), () => File.Delete(Path.Combine(folder, "Extra.dll"))),
+                ("a file in a subfolder", () => { Directory.CreateDirectory(Path.Combine(folder, "runtimes", "win-x64", "native")); File.WriteAllBytes(Path.Combine(folder, "runtimes", "win-x64", "native", "x.dll"), [1]); },
+                    () => Directory.Delete(Path.Combine(folder, "runtimes"), recursive: true)),
+                ("a hidden file", () => { var hidden = Path.Combine(folder, ".hidden.dll"); File.WriteAllBytes(hidden, [1]); File.SetAttributes(hidden, FileAttributes.Hidden); },
+                    () => { File.SetAttributes(Path.Combine(folder, ".hidden.dll"), FileAttributes.Normal); File.Delete(Path.Combine(folder, ".hidden.dll")); }),
+            })
+            {
+                change();
+                Check(AgentPluginLoader.FolderSha256(folder) != pin, what + " changes the folder hash");
+                await using (var pinned = new AgentPluginLoader(team.Catalog, new AgentPluginLoaderOptions { Trust = [new PluginTrust(root, pin)] }))
+                    await ThrowsAsync<PluginTrustException>(() => pinned.LoadAsync(folder), what + " is refused");
+                undo();
+                Equal(pin, AgentPluginLoader.FolderSha256(folder), "undone: " + what);
+            }
+            Check(team.Catalog.FindSource("plugin.fixture") is null, "nothing was installed");
+            await using var loader = new AgentPluginLoader(team.Catalog, new AgentPluginLoaderOptions { Trust = [new PluginTrust(root, pin)] });
+            Equal(1, (await loader.LoadAsync(folder)).Generation, "the pinned folder loads");
         });
 
         yield return Case("agents.plugins.load-failure-rolls-back", async () =>

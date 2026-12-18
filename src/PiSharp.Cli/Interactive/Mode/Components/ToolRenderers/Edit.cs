@@ -122,7 +122,8 @@ internal static class EditRenderers
         RenderCall: (args, theme, context) =>
         {
             var component = GetEditCallRenderComponent(context.State, context.LastComponent);
-            var previewInput = GetRenderablePreviewInput(args);
+            // The preview matches oldText against the file, so it needs the arguments as sent; the diff it draws is cleaned by RenderDiff.
+            var previewInput = GetRenderablePreviewInput(context.RawArgs ?? args);
             var argsKey = ArgsKey(previewInput);
 
             if (component.PreviewArgsKey != argsKey)
@@ -161,7 +162,7 @@ internal static class EditRenderers
         RenderResult: (result, _, theme, context) =>
         {
             var callComponent = context.State.GetValueOrDefault(CallComponentKey) as EditCallRenderComponent;
-            var argsKey = ArgsKey(GetRenderablePreviewInput(context.Args));
+            var argsKey = ArgsKey(GetRenderablePreviewInput(context.RawArgs ?? context.Args));
             var resultDiff = !context.IsError ? ToolJson.Get(ToolJson.Get(result, "details"), "diff") : null;
             var changed = false;
             if (callComponent is not null)

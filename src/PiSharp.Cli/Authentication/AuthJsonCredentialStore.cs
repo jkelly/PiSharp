@@ -14,7 +14,8 @@ namespace PiSharp.Cli.Authentication;
 /// The source <c>auth.json</c> credential store (<c>&lt;agent dir&gt;/auth.json</c>, shared with Pi) as the stored OAuth source of
 /// <see cref="StoredOAuthLifecycle"/>. Entries are <c>{"type":"oauth","refresh","access","expires",...}</c>; other providers and
 /// credential types are preserved. A modification holds a process lock and an exclusive <c>auth.json.lock</c>, re-reads the file
-/// inside it and writes the merged document as <c>JSON.stringify(data, null, 2)</c>. A new file is created owner-only (0600 on Unix).
+/// inside it and writes the merged document as <c>JSON.stringify(data, null, 2)</c> through a temporary file renamed over it, so every
+/// write leaves the file owner-only (0600 on Unix) and a missing folder is created 0700 (security review 2026-12-17, L12).
 /// It is the CLI's <see cref="IProviderCredentialSource"/> (PiSharp.ModelRuntime; its <see cref="StoredCredentialEntry"/> is one
 /// <c>auth.json</c> entry).
 /// </summary>
@@ -183,16 +184,37 @@ internal sealed class AuthJsonCredentialStore : IProviderCredentialSource
         catch (JsonException error) { throw new InvalidDataException("Failed to read auth.json: " + error.Message, error); }
     }
 
+    /// <summary>
+    /// Security review 2026-12-17 (L12): the document goes to a new temporary file next to <c>auth.json</c>, created owner-only (0600 on
+    /// Unix) before any byte is written, and is then renamed over <c>auth.json</c>. Every write therefore leaves the file 0600 (as the
+    /// source's chmodSync after each save) and a reader never sees a half-written file. A symbolic link at <see cref="AuthPath"/> is kept:
+    /// its final target is replaced. Windows ACLs are inherited from the folder, as before.
+    /// </summary>
     private async Task WriteDocumentAsync(JsonObject document)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(document, new JsonSerializerOptions
             { WriteIndented = true, IndentSize = 2, NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
-        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write, Share = FileShare.None };
-        // The mode applies only on creation so administrator-managed modes and ACLs remain intact.
-        if (!OperatingSystem.IsWindows() && !File.Exists(AuthPath)) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        await using var stream = new FileStream(AuthPath, options);
-        await stream.WriteAsync(bytes, CancellationToken.None).ConfigureAwait(false);
-        await stream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+        var target = AuthPath;
+        try { if (File.ResolveLinkTarget(AuthPath, returnFinalTarget: true) is { } linked) target = linked.FullName; }
+        catch (IOException) { }
+        var temporary = Path.Join(Path.GetDirectoryName(target), "." + Path.GetFileName(target) + "." + Guid.NewGuid().ToString("N") + ".tmp");
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        try
+        {
+            await using (var stream = new FileStream(temporary, options))
+            {
+                await stream.WriteAsync(bytes, CancellationToken.None).ConfigureAwait(false);
+                await stream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(temporary, target, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(temporary); } catch (Exception) { }
+            throw;
+        }
     }
 
     /// <summary>Creates the exclusive lock file; replaceable so tests can stand in for file-system states they cannot produce.</summary>

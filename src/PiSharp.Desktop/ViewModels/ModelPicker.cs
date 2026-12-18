@@ -32,7 +32,7 @@ public static class Choices
     [
         new("ask", "Supervised", "Ask before commands and edits outside the allow list"),
         new("allowList", "Auto-edit", "Edits in the workspace run freely, commands ask"),
-        new("auto", "Full access", "Nothing asks. The command guard still blocks destructive commands"),
+        new("auto", "Full access", "Nothing asks. The command guard catches common destructive commands, as a guard against accidents rather than a security boundary"),
     ];
 
     public static Choice ThinkingOf(string? value)

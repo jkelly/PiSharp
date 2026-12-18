@@ -32,17 +32,28 @@ public sealed partial class ApprovalRow : TranscriptRow
         this.actions = actions;
         Key = "approval-" + approval.Id;
         Title = TitleOf(approval);
-        Detail = Describe(approval);
+        // Security review 2026-12-17 (L2): hidden and direction-changing characters show as [U+XXXX] marks.
+        var described = Describe(approval);
+        Detail = VisibleText.Of(described);
+        HasHiddenCharacters = !string.Equals(Detail, described, StringComparison.Ordinal);
         AlwaysLabel = AlwaysText(approval);
-        IsAlwaysAsk = DeskToolCatalog.AlwaysAsks(approval.Tool);
+        IsAlwaysAsk = DeskToolCatalog.AlwaysAsks(approval.Tool) || approval.EveryTime;
+        CanAlways = !approval.EveryTime;
     }
 
     public DeskApproval Approval { get; }
-    /// <summary>A tool that changes the app: it asks in every access mode (decision 0020), so the card says so.</summary>
+    /// <summary>A tool that changes the app: it asks in every access mode (decision 0020), so the card says so. Also a call that reaches
+    /// the app's data folder (security review 2026-12-17, H3).</summary>
     public bool IsAlwaysAsk { get; }
+    /// <summary>Whether the card offers "Always": not for a call that asks every time (H3).</summary>
+    public bool CanAlways { get; }
+    /// <summary>Why the call asks whatever the access mode, from the host (H3, M6), else null.</summary>
+    public string? Notice => Approval.Notice;
+    /// <summary>Whether <see cref="Detail"/> shows marks for hidden or direction-changing characters (L2).</summary>
+    public bool HasHiddenCharacters { get; }
     public string Title { get; }
     public string Tool => Approval.Tool;
-    /// <summary>The command or path, as the card's code block.</summary>
+    /// <summary>The command or path, as the card's code block, in full.</summary>
     public string Detail { get; }
     public string AlwaysLabel { get; }
     [ObservableProperty] private string? resolved;
@@ -58,7 +69,7 @@ public sealed partial class ApprovalRow : TranscriptRow
     }
 
     [RelayCommand] private Task AllowOnce() => Decide(ApprovalChoices.AllowOnce, "Allowed once");
-    [RelayCommand] private Task AllowAlways() => Decide(ApprovalChoices.Always, "Always allowed");
+    [RelayCommand] private Task AllowAlways() => CanAlways ? Decide(ApprovalChoices.Always, "Always allowed") : Decide(ApprovalChoices.AllowOnce, "Allowed once");
     [RelayCommand] private Task Deny() => Decide(ApprovalChoices.Deny, "Denied");
 
     private async Task Decide(string choice, string label)
@@ -124,7 +135,8 @@ public sealed partial class ApprovalRow : TranscriptRow
         return Transcript.Describe(approval.Arguments);
     }
 
-    /// <summary>"Always allow <c>dotnet add …</c> here": the first two words of a command, or the tool.</summary>
+    /// <summary>"Always allow <c>dotnet add …</c> exactly here": the first two words of a command (the grant is that exact command, security
+    /// review 2026-12-17 L1), or the tool.</summary>
     public static string AlwaysText(DeskApproval approval)
     {
         ArgumentNullException.ThrowIfNull(approval);
@@ -135,7 +147,7 @@ public sealed partial class ApprovalRow : TranscriptRow
         {
             var words = command.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             var prefix = string.Join(' ', words.Take(2));
-            return words.Length > 2 ? $"Always allow {prefix} … {where}" : $"Always allow {prefix} {where}";
+            return words.Length > 2 ? $"Always allow {prefix} … exactly {where}" : $"Always allow {prefix} exactly {where}";
         }
         return $"Always allow {approval.Tool} {where}";
     }

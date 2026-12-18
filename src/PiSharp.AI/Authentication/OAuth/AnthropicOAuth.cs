@@ -148,25 +148,30 @@ public sealed partial class AnthropicOAuth : IAdmittedOAuthRefresh
         return Credential(body, "Anthropic token refresh returned invalid JSON. url=" + TokenUrl);
     }
 
+    /// <summary>Security review 2026-12-17 (L9): the OAuth state is its own 32 random bytes. Upstream sends the PKCE verifier as the state,
+    /// which puts the secret in the browser's address bar and history; the token exchange still sends the state it got back, as before.</summary>
+    private static string GenerateState() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+
     private async Task<OAuthCredentialSnapshot> LoginBrowserAsync(IAnthropicOAuthLoginInteraction interaction, CancellationToken cancellationToken)
     {
         var (verifier, challenge) = GeneratePkce();
+        var expectedState = GenerateState();
         // Without a callback server, login continues with the pasted redirect URL.
         var callback = TryStart(callbackPort) ?? TryStart(0);
         var redirectUri = callback?.RedirectUri ?? RedirectUri;
         try
         {
-            interaction.Notify(new(AnthropicOAuthLoginEventKind.AuthUrl, BuildAuthorizationUrl(redirectUri, challenge, verifier),
+            interaction.Notify(new(AnthropicOAuthLoginEventKind.AuthUrl, BuildAuthorizationUrl(redirectUri, challenge, expectedState),
                 "Complete login in your browser. If the browser is on another machine, paste the final redirect URL here."));
             var (callbackCode, input) = await WaitForCallbackOrManualInputAsync(interaction, callback,
                 "Complete login in your browser, or paste the authorization code / redirect URL here:", redirectUri).ConfigureAwait(false);
-            string? code; var state = verifier;
+            string? code; var state = expectedState;
             if (callbackCode is not null) code = callbackCode;
             else
             {
                 var parsed = ParseAuthorizationInput(input!);
-                if (!string.IsNullOrEmpty(parsed.State) && parsed.State != verifier) throw new InvalidOperationException("OAuth state mismatch");
-                code = parsed.Code; state = parsed.State ?? verifier;
+                if (!string.IsNullOrEmpty(parsed.State) && parsed.State != expectedState) throw new InvalidOperationException("OAuth state mismatch");
+                code = parsed.Code; state = parsed.State ?? expectedState;
             }
             if (string.IsNullOrEmpty(code)) throw new InvalidOperationException("Missing authorization code");
             interaction.Notify(new(AnthropicOAuthLoginEventKind.Progress, Message: "Exchanging authorization code for tokens..."));
@@ -176,7 +181,7 @@ public sealed partial class AnthropicOAuth : IAdmittedOAuthRefresh
 
         AnthropicOAuthCallbackServer? TryStart(int port)
         {
-            try { return AnthropicOAuthCallbackServer.Start("Anthropic", callbackHost, port, CallbackPath, "localhost", verifier, cancellationToken); }
+            try { return AnthropicOAuthCallbackServer.Start("Anthropic", callbackHost, port, CallbackPath, "localhost", expectedState, cancellationToken); }
             catch (Exception) { return null; }
         }
     }
@@ -184,14 +189,15 @@ public sealed partial class AnthropicOAuth : IAdmittedOAuthRefresh
     private async Task<OAuthCredentialSnapshot> LoginCopyCodeAsync(IAnthropicOAuthLoginInteraction interaction, CancellationToken cancellationToken)
     {
         var (verifier, challenge) = GeneratePkce();
-        interaction.Notify(new(AnthropicOAuthLoginEventKind.AuthUrl, BuildAuthorizationUrl(CopyCodeRedirectUri, challenge, verifier),
+        var expectedState = GenerateState();
+        interaction.Notify(new(AnthropicOAuthLoginEventKind.AuthUrl, BuildAuthorizationUrl(CopyCodeRedirectUri, challenge, expectedState),
             "Complete login in your browser, then copy the code Anthropic shows and paste it here."));
         var input = await interaction.PromptManualCodeAsync("Paste the code Anthropic shows after you sign in:", "code#state", cancellationToken).ConfigureAwait(false);
         var parsed = ParseAuthorizationInput(input);
-        if (!string.IsNullOrEmpty(parsed.State) && parsed.State != verifier) throw new InvalidOperationException("OAuth state mismatch");
+        if (!string.IsNullOrEmpty(parsed.State) && parsed.State != expectedState) throw new InvalidOperationException("OAuth state mismatch");
         if (string.IsNullOrEmpty(parsed.Code)) throw new InvalidOperationException("Missing authorization code");
         interaction.Notify(new(AnthropicOAuthLoginEventKind.Progress, Message: "Exchanging authorization code for tokens..."));
-        return await ExchangeAuthorizationCodeAsync(parsed.Code, parsed.State ?? verifier, verifier, CopyCodeRedirectUri, cancellationToken).ConfigureAwait(false);
+        return await ExchangeAuthorizationCodeAsync(parsed.Code, parsed.State ?? expectedState, verifier, CopyCodeRedirectUri, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>waitForCallbackOrManualInput: the browser callback or a pasted code, whichever comes first. The manual prompt is cancelled once this settles.</summary>

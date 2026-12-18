@@ -23,6 +23,7 @@ on:
 
 permissions:
   contents: read
+  attestations: read
 
 jobs:
   verify:
@@ -30,27 +31,56 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
+      # Security review 2026-12-17: the dispatch inputs reach PowerShell through env:, never through the script text, and the version
+      # is checked before the later steps put it in file and artifact names.
       - name: Verify all 31 published packages and consumer
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          ./tools/release/verify-published-release.ps1
-          -Version '${{ inputs.version }}'
-          -ExpectedCommit '${{ inputs.source_commit }}'
-          -ReleaseRunUrl '${{ inputs.release_run_url }}'
-          -MaxWaitMinutes ([int]'${{ inputs.max_wait_minutes }}')
-          -OutputJson "$env:RUNNER_TEMP/release-${{ inputs.version }}-package-verification.json"
+          VERSION: ${{ inputs.version }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+          RELEASE_RUN_URL: ${{ inputs.release_run_url }}
+          MAX_WAIT_MINUTES: ${{ inputs.max_wait_minutes }}
+        run: |
+          if ($env:VERSION -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-[0-9A-Za-z.-]+)?$') { throw "'$env:VERSION' is not a valid PiSharp version." }
+          if ($env:MAX_WAIT_MINUTES -cnotmatch '^[0-9]{1,4}$') { throw 'max_wait_minutes must be a whole number of minutes.' }
+          ./tools/release/verify-published-release.ps1 `
+            -Version $env:VERSION `
+            -ExpectedCommit $env:SOURCE_COMMIT `
+            -ReleaseRunUrl $env:RELEASE_RUN_URL `
+            -MaxWaitMinutes ([int]$env:MAX_WAIT_MINUTES) `
+            -OutputJson (Join-Path $env:RUNNER_TEMP "release-$env:VERSION-package-verification.json")
+
+      # Releases from the 2026-12-17 security review on carry SHA256SUMS and a build provenance attestation for every asset (M13).
+      - name: Check SHA256SUMS and build provenance
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qxF SHA256SUMS; then
+            echo "::notice::v$VERSION has no SHA256SUMS asset, so it predates release provenance; nothing to check."
+            exit 0
+          fi
+          dir="$RUNNER_TEMP/release-assets"
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir "$dir" --clobber
+          cd "$dir"
+          sha256sum --strict -c SHA256SUMS
+          while read -r digest name; do
+            gh attestation verify "$name" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" > /dev/null
+            echo "Build provenance verified: $name"
+          done < SHA256SUMS
 
       - name: Write summary
         shell: bash
@@ -71,7 +101,7 @@ jobs:
         env:
           VER: ${{ inputs.version }}
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ inputs.version }}-verification
           path: ${{ runner.temp }}/release-${{ inputs.version }}-package-verification.json

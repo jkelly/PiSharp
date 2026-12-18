@@ -165,8 +165,9 @@ internal static class McpRoutes
         {
             foreach (var (name, entry) in entries) servers[name] = entry.DeepClone();
         });
-        // Changed: reconciles, signals and re-reads the file.
-        return [.. entries.Select(pair => hub.Patch(pair.Name, projectId, null, null, null))];
+        // Changed: reconciles, signals and re-reads the file. Security review 2026-12-17 (H3): user servers need trust; the person imported
+        // these, so they are trusted as imported (project servers still wait for Trust).
+        return [.. entries.Select(pair => hub.Patch(pair.Name, projectId, null, projectId is null ? true : null, null))];
     }
 
     // ─── Bridge (DeskTools.McpOperation) ────────────────────────────────────

@@ -106,16 +106,106 @@ public sealed class SessionShare
         return match.Success && !match.Groups[1].Value.Contains('\n') && !match.Groups[1].Value.Contains('\r') ? match.Groups[1].Value : null;
     }
 
+    /// <summary>mkdtempSync(pi-share-). Security review 2026-12-17 (L11): on Unix the folder is created 0700, and a name that already
+    /// exists (a folder or link someone else made in a shared temp folder) is never reused, so other local users cannot read the
+    /// export before it is uploaded. On Windows the per-user temp folder's ACL applies.</summary>
     private string MakeTempDirectory()
     {
         const string alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        const UnixFileMode owner = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
         for (var attempt = 0; ; attempt++)
         {
             var suffix = string.Concat(Enumerable.Range(0, 6).Select(_ => alphabet[System.Security.Cryptography.RandomNumberGenerator.GetInt32(alphabet.Length)]));
             var path = Path.Combine(TempRoot, "pi-share-" + suffix);
-            if (Directory.Exists(path) && attempt < 100) continue;
-            Directory.CreateDirectory(path); return path;
+            if (Path.Exists(path) || new FileInfo(path).LinkTarget is not null)
+            {
+                if (attempt < 100) continue;
+                throw new IOException("Could not create a private temporary folder for the share.");
+            }
+            if (OperatingSystem.IsWindows()) { Directory.CreateDirectory(path); return path; }
+            Directory.CreateDirectory(path, owner);
+            // A folder or link that appeared between the check and the creation is refused; chmod fails on a folder of another user.
+            if (new DirectoryInfo(path).LinkTarget is not null) throw new IOException("The share's temporary folder is a link.");
+            File.SetUnixFileMode(path, owner);
+            return path;
         }
+    }
+
+    // Security review 2026-12-17 (L11): the key shapes of AiTelemetry's KeyShape (PiSharp.AI, private there) plus PEM private keys.
+    // NonBacktracking keeps the scan linear over large sessions.
+    private static readonly Regex KeyShape = new(@"\b(?:sk-[A-Za-z0-9_\-]{16,}|AIza[0-9A-Za-z_\-]{30,}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9\-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}|ya29\.[0-9A-Za-z_\-]{10,}|eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}|(?:hf|gsk)_[A-Za-z0-9]{20,}|(?:xai|pplx)-[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_\-]{20,}|npm_[A-Za-z0-9]{36}|(?:sk|rk)_live_[A-Za-z0-9]{16,})|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
+    /// <summary>The text with every key-shaped string replaced by <c>[REDACTED]</c> (security review 2026-12-17, L11).</summary>
+    internal static string RedactKeyShapes(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return KeyShape.IsMatch(text) ? KeyShape.Replace(text, "[REDACTED]") : text;
+    }
+
+    /// <summary>A parsed JSON value with <see cref="RedactKeyShapes"/> applied to every string; <paramref name="changed"/> says whether
+    /// any string was redacted. Object keys are kept.</summary>
+    private static object? RedactJson(object? value, ref bool changed)
+    {
+        switch (value)
+        {
+            case string text:
+                var redacted = RedactKeyShapes(text);
+                if (!ReferenceEquals(redacted, text)) changed = true;
+                return redacted;
+            case JsObject obj:
+                foreach (var key in obj.Keys.ToList()) obj[key] = RedactJson(obj[key], ref changed);
+                return obj;
+            case List<object?> list:
+                for (var index = 0; index < list.Count; index++) list[index] = RedactJson(list[index], ref changed);
+                return list;
+            default: return value;
+        }
+    }
+
+    /// <summary>One JSON text redacted; text that does not parse is redacted as text.</summary>
+    private static string RedactJsonText(string json)
+    {
+        object? parsed;
+        try { parsed = Js.ParseJson(json); }
+        catch (FormatException) { return RedactKeyShapes(json); }
+        var changed = false;
+        var redacted = RedactJson(parsed, ref changed);
+        return changed ? Js.Stringify(redacted) : json;
+    }
+
+    /// <summary>Redacts the share JSONL in place, line by line, before it is uploaded.</summary>
+    internal static void RedactJsonlFile(string path)
+    {
+        var original = File.ReadAllText(path);
+        var lines = original.Split('\n');
+        for (var index = 0; index < lines.Length; index++) if (lines[index].Length > 0) lines[index] = RedactJsonText(lines[index]);
+        var text = string.Join('\n', lines);
+        if (!string.Equals(text, original, StringComparison.Ordinal)) File.WriteAllText(path, text, new UTF8Encoding(false));
+    }
+
+    /// <summary>Redacts the share HTML in place before it is uploaded. The export template carries the session only as base64 JSON in
+    /// its <c>session-data</c> script, so that is decoded, redacted and encoded again and the template around it is kept; a page
+    /// without that script is redacted as text. Session data that does not decode stops the share.</summary>
+    internal static void RedactHtmlFile(string path)
+    {
+        const string marker = "<script id=\"session-data\" type=\"application/json\">";
+        var original = File.ReadAllText(path);
+        var start = original.IndexOf(marker, StringComparison.Ordinal);
+        var end = start < 0 ? -1 : original.IndexOf("</script>", start + marker.Length, StringComparison.Ordinal);
+        string html;
+        if (end < 0) html = RedactKeyShapes(original);
+        else
+        {
+            var encoded = original[(start + marker.Length)..end];
+            string json;
+            try { json = Encoding.UTF8.GetString(Convert.FromBase64String(encoded)); }
+            catch (FormatException) { throw new InvalidDataException("The exported session data could not be checked for secrets."); }
+            var redacted = RedactJsonText(json);
+            html = ReferenceEquals(redacted, json) ? original
+                : original[..(start + marker.Length)] + Convert.ToBase64String(Encoding.UTF8.GetBytes(redacted)) + original[end..];
+        }
+        if (!ReferenceEquals(html, original)) File.WriteAllText(path, html, new UTF8Encoding(false));
     }
 
     /// <summary>shareSession. Cancelling <paramref name="abort"/> while a loader is open is the loader's abort (Esc).</summary>
@@ -130,7 +220,8 @@ public sealed class SessionShare
         var jsonlFile = Path.Combine(tempDir, "session.jsonl"); var htmlFile = Path.Combine(tempDir, "session.html");
         try
         {
-            try { ExportSessionForShare(jsonlFile, session); }
+            // Security review 2026-12-17 (L11): key-shaped strings (API keys, tokens, private keys) are redacted before any upload.
+            try { ExportSessionForShare(jsonlFile, session); RedactJsonlFile(jsonlFile); }
             catch (Exception error) { ui.ShowError("Failed to export session: " + error.Message); return; }
             var destination = session.Destination is "gist" or "radius" ? session.Destination : "auto";
             if (destination != "gist")
@@ -144,7 +235,7 @@ public sealed class SessionShare
                 if (auth.ExitCode != 0) { ui.ShowError("GitHub CLI is not logged in. Run 'gh auth login' first."); return; }
             }
             catch { ui.ShowError("GitHub CLI (gh) is not installed. Install it from https://cli.github.com/"); return; }
-            try { await session.ExportToHtmlAsync(htmlFile, CancellationToken.None).ConfigureAwait(false); }
+            try { await session.ExportToHtmlAsync(htmlFile, CancellationToken.None).ConfigureAwait(false); RedactHtmlFile(htmlFile); }
             catch (Exception error) { ui.ShowError("Failed to export session: " + error.Message); return; }
             await ShareViaGistAsync(htmlFile, ui, abort).ConfigureAwait(false);
         }
@@ -259,11 +350,12 @@ public sealed class SystemShareProcessRunner : IShareProcessRunner
 {
     public async Task<ShareProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {
-        var start = new ProcessStartInfo(fileName) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+        var start = new ProcessStartInfo { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
             RedirectStandardInput = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8, CreateNoWindow = true };
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         Process process;
-        try { process = Process.Start(start) ?? throw new Win32Exception(2); }
+        // Security review 2026-12-17 (H2): gh from PATH (as Node's spawn finds it), never a gh.exe in the current (project) folder.
+        try { start.FileName = PiSharp.Internal.ExecutablePath.Require(fileName); process = Process.Start(start) ?? throw new Win32Exception(2); }
         // Pi faac585884ae2c013a6b1400f3e9e77f10b34bac session-share.ts shareViaGist: a failed spawn reports its error as the output
         // (stderr || error.message) with a null exit code; it never escapes as an unhandled error.
         catch (Win32Exception error) { return new(null, "", error.Message); }

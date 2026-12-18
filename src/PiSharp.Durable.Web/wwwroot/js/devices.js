@@ -39,10 +39,10 @@ function openAdd(device) {
   ad.id.disabled = !!editing;
   $('[data-ad-id-hint]').textContent = editing ? "The name can't change. Remove the device and add it again to rename it." : 'Lower-case letters, digits and dashes. Used in addresses like build-box/release-notes/main.';
   ad.url.value = editing ? editing.url : '';
-  $('[data-ad-url-hint]').textContent = editing ? "Changing the address forgets the device's identity and checks it again." : '';
+  $('[data-ad-url-hint]').textContent = editing ? "Changing the address forgets the device's identity and its stored token: enter the token again below." : '';
   ad.token.value = '';
   ad.token.placeholder = editing ? 'Unchanged' : 'dpi_…';
-  $('[data-ad-token-hint]').innerHTML = editing ? 'Leave blank to keep the stored token. It is never shown.' : 'Run <code>pisharp durable token</code> on the device to print it. At least 32 characters.';
+  $('[data-ad-token-hint]').innerHTML = editing ? 'Leave blank to keep the stored token (a new address drops it). It is never shown.' : 'Run <code>pisharp durable token</code> on the device to print it. At least 32 characters.';
   ad.error.hidden = true;
   ad.panes('form');
   $('[data-ad-submit]').hidden = false;
@@ -140,7 +140,7 @@ $('[data-im-preview]').addEventListener('click', async () => {
   im.error.hidden = true;
   try {
     const result = await api('POST', '/api/devices/import', { yaml: im.yaml.value, apply: false });
-    const words = { add: ['Will be added', 'ok', 'needs a token'], same: ['Already added', '', 'from this file'], update: ['Will be updated', 'ok', 'new address'], conflict: ['Skipped', 'warn', 'a device added here has this name'] };
+    const words = { add: ['Will be added', 'ok', 'needs a token'], same: ['Already added', '', 'from this file'], update: ['Will be updated', 'ok', 'new address, needs a token'], conflict: ['Skipped', 'warn', 'a device added here has this name'] };
     $('[data-im-rows]').innerHTML = result.devices.map((d) => {
       const [text, tone, note] = words[d.result];
       return `<tr><td>${escapeHtml(d.id)}</td><td><span class="ps-mono fs-7">${escapeHtml(d.url)}</span></td><td><span class="ps-chip" data-tone="${tone}">${text}</span> <span class="fs-8 text-ps-faint">${note}</span></td></tr>`;

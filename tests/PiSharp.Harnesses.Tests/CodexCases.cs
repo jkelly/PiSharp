@@ -8,6 +8,7 @@ internal static partial class Program
     private static partial async Task<int> RunMockCodexServerAsync()
     {
         string? line;
+        string? threadPolicy = null;
         while ((line = await Console.In.ReadLineAsync().ConfigureAwait(false)) is not null)
         {
             if (string.IsNullOrWhiteSpace(line)) continue;
@@ -53,6 +54,7 @@ internal static partial class Program
             }
             else if (method is "thread/start" or "thread/resume" && id is not null)
             {
+                threadPolicy = $"{parameters?["approvalPolicy"]}/{parameters?["sandbox"]}";
                 var tid = method == "thread/resume"
                     ? parameters?["threadId"]?.GetValue<string>() ?? "cx-thread-1"
                     : "cx-thread-1";
@@ -69,6 +71,7 @@ internal static partial class Program
             else if (method == "turn/start" && id is not null)
             {
                 var prompt = parameters?["input"]?[0]?["text"]?.GetValue<string>() ?? "";
+                var turnPolicy = $"{parameters?["approvalPolicy"]}/{parameters?["sandboxPolicy"]?["type"]}";
                 await WriteAcpAsync(new JsonObject
                 {
                     ["jsonrpc"] = "2.0",
@@ -124,7 +127,9 @@ internal static partial class Program
                 {
                     ["jsonrpc"] = "2.0",
                     ["method"] = "item/agentMessage/delta",
-                    ["params"] = new JsonObject { ["delta"] = $"Codex ({decision}): {prompt}" },
+                    ["params"] = new JsonObject { ["delta"] = prompt.StartsWith("policies", StringComparison.Ordinal)
+                        ? $"Codex ({decision}): thread {threadPolicy}; turn {turnPolicy}"
+                        : $"Codex ({decision}): {prompt}" },
                 }).ConfigureAwait(false);
 
                 await WriteAcpAsync(new JsonObject
@@ -201,5 +206,66 @@ internal static partial class Program
             Equal("Codex (acceptForSession): check dotnet", text, "codex reply");
             Equal(135.0, tokens, "codex token usage");
         });
+
+        // Security review 2026-12-17 (M8, L1): PiSharp pins Codex's approval policy and sandbox on the thread and on every turn (ask and
+        // allow list are "untrusted", never "on-request"), and without a permission callback a Codex approval is declined.
+        yield return Case("codex.pins-approval-policy-and-sandbox", async () =>
+        {
+            Equal("untrusted", CodexAppServerSession.ApprovalPolicyFor("ask"), "ask");
+            Equal("untrusted", CodexAppServerSession.ApprovalPolicyFor("allowList"), "allow list");
+            Equal("untrusted", CodexAppServerSession.ApprovalPolicyFor(null), "no mode");
+            Equal("untrusted", CodexAppServerSession.ApprovalPolicyFor("something-new"), "an unknown mode");
+            Equal("never", CodexAppServerSession.ApprovalPolicyFor("auto"), "full access");
+            Equal("workspace-write", CodexAppServerSession.SandboxModeFor("ask", planMode: false), "ask sandbox");
+            Equal("workspace-write", CodexAppServerSession.SandboxModeFor("allowList", planMode: false), "allow list sandbox");
+            Equal("danger-full-access", CodexAppServerSession.SandboxModeFor("auto", planMode: false), "full access sandbox");
+            Equal("read-only", CodexAppServerSession.SandboxModeFor("auto", planMode: true), "plan mode sandbox");
+            Equal("workspaceWrite", (string?)CodexAppServerSession.SandboxPolicyFor("ask", planMode: false)["type"], "ask turn sandbox");
+            Equal("readOnly", (string?)CodexAppServerSession.SandboxPolicyFor("ask", planMode: true)["type"], "plan turn sandbox");
+
+            foreach (var (mode, plan, expected) in new[]
+            {
+                ("ask", false, "thread untrusted/workspace-write; turn untrusted/workspaceWrite"),
+                ("allowList", false, "thread untrusted/workspace-write; turn untrusted/workspaceWrite"),
+                ("auto", false, "thread never/danger-full-access; turn never/dangerFullAccess"),
+                ("ask", true, "thread untrusted/read-only; turn untrusted/readOnly"),
+            })
+            {
+                var (exe, prefix) = SelfMock("codex");
+                await using var session = await CodexAppServerSession.StartAsync(exe, prefix, new HarnessSessionOptions
+                {
+                    WorkingDirectory = Path.GetTempPath(),
+                    AccessMode = mode,
+                    PlanMode = plan,
+                    OnPermissionRequest = (_, _) => Task.FromResult(new HarnessPermissionResponse(HarnessPermissionChoice.AllowOnce)),
+                }, CancellationToken.None).ConfigureAwait(false);
+                Equal($"Codex (accept): {expected}", await CodexReplyAsync(session, "policies"), $"{mode} plan={plan}");
+            }
+        });
+
+        yield return Case("codex.missing-permission-callback-declines", async () =>
+        {
+            var (exe, prefix) = SelfMock("codex");
+            await using var session = await CodexAppServerSession.StartAsync(exe, prefix, new HarnessSessionOptions
+            {
+                WorkingDirectory = Path.GetTempPath(),
+            }, CancellationToken.None).ConfigureAwait(false);
+            Equal("Codex (decline): check dotnet", await CodexReplyAsync(session, "check dotnet"), "no callback means decline");
+        });
+    }
+
+    private static async Task<string> CodexReplyAsync(IHarnessSession session, string prompt)
+    {
+        await session.SendPromptAsync(prompt, CancellationToken.None).ConfigureAwait(false);
+        var text = "";
+        while (await session.Events.WaitToReadAsync(CancellationToken.None).ConfigureAwait(false))
+        {
+            while (session.Events.TryRead(out var ev))
+            {
+                if (ev is HarnessTextDeltaEvent d) text += d.Delta;
+                if (ev is HarnessTurnCompletedEvent) return text;
+            }
+        }
+        return text;
     }
 }

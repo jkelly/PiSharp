@@ -74,6 +74,12 @@ internal sealed record DeskApproval(string Id, string SessionId, long AgentId, l
 {
     /// <summary>Decision 0021: what the call asks for, when an area names it (computer use: <c>screen</c> or an app), else null.</summary>
     public string? Subject { get; init; }
+
+    /// <summary>Security review 2026-12-17 (H3, M6): why the call asks whatever the access mode (its data folder, plan mode), else null.</summary>
+    public string? Notice { get; init; }
+
+    /// <summary>Security review 2026-12-17 (H3): the call asks every time; <c>always</c> answers it once and grants nothing.</summary>
+    public bool EveryTime { get; init; }
 }
 
 /// <summary>A model of GET /v1/desk/models.</summary>

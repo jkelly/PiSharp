@@ -125,8 +125,7 @@ internal static partial class Program
         return blank;
     }
 
-    private static HttpClient NoRedirects(WebAgentApp app) =>
-        new(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = app.Base, Timeout = TimeSpan.FromSeconds(60) };
+    private static HttpClient NoRedirects(WebAgentApp app) => app.NewClient(new HttpClientHandler { AllowAutoRedirect = false });
 
     internal static IEnumerable<(string, Func<Task>)> SetupCases() =>
     [

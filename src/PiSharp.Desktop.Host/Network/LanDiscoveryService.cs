@@ -99,18 +99,8 @@ internal sealed class UdpLanDiscoveryService : ILanDiscovery
                 var packet = JsonSerializer.Deserialize<DiscoveredPeer>(result.Buffer, DeskJson.Options);
                 if (packet is null || string.IsNullOrWhiteSpace(packet.DeviceId) || packet.DeviceId == ownId || packet.HttpsPort <= 0)
                     continue;
-                var senderIp = result.RemoteEndPoint.Address.ToString();
-                var addrs = packet.Addresses.Count > 0 ? packet.Addresses : [senderIp];
-                if (!addrs.Contains(senderIp, StringComparer.Ordinal)) addrs = [senderIp, .. addrs];
-                var updated = packet with
-                {
-                    Addresses = addrs,
-                    LastSeenAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                };
-                var isNew = !seen.TryGetValue(updated.DeviceId, out var prev) ||
-                    prev.Name != updated.Name || prev.PairingOpen != updated.PairingOpen || prev.GpuSummary != updated.GpuSummary;
-                seen[updated.DeviceId] = updated;
-                if (isNew) Changed?.Invoke();
+                if (Beacons.Accept(seen, packet, result.RemoteEndPoint.Address.ToString(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
+                    Changed?.Invoke();
             }
             catch (OperationCanceledException) { break; }
             catch (ObjectDisposedException) { break; }
@@ -148,12 +138,40 @@ internal sealed class UdpLanDiscoveryService : ILanDiscovery
     }
 }
 
+/// <summary>How a beacon joins the discovered list (security review 2026-12-17, M4). A beacon is a hint, never proof: anyone on the LAN can send
+/// one with any device id, name, fingerprint and addresses. So a beacon never replaces an entry with another certificate fingerprint (one
+/// device id with two fingerprints shows twice, and the pairing proof tells which is real), the address it came from is listed first, and the
+/// list is capped.</summary>
+internal static class Beacons
+{
+    /// <summary>The most entries kept.</summary>
+    public const int MaxEntries = 64;
+
+    /// <summary>The list key: device id and certificate fingerprint.</summary>
+    public static string KeyOf(DiscoveredPeer peer) => peer.DeviceId + "|" + NetworkCertStore.NormalizeFingerprint(peer.CertFingerprint);
+
+    /// <summary>Adds or refreshes <paramref name="packet"/>, seen from <paramref name="senderIp"/>; true when the list changed visibly.</summary>
+    public static bool Accept(ConcurrentDictionary<string, DiscoveredPeer> seen, DiscoveredPeer packet, string senderIp, long now)
+    {
+        var addresses = new List<string> { senderIp };
+        addresses.AddRange(packet.Addresses.Where(address => !string.IsNullOrWhiteSpace(address) && address != senderIp).Take(7));
+        var updated = packet with { Addresses = addresses, LastSeenAt = now };
+        var key = KeyOf(updated);
+        var exists = seen.TryGetValue(key, out var prev);
+        if (!exists && seen.Count >= MaxEntries) return false;
+        seen[key] = updated;
+        return !exists || prev!.Name != updated.Name || prev.PairingOpen != updated.PairingOpen || prev.GpuSummary != updated.GpuSummary ||
+            !prev.Addresses.SequenceEqual(updated.Addresses, StringComparer.Ordinal);
+    }
+}
+
 /// <summary>Deterministic fake LAN discovery driven by PISHARP_DESKTOP_NETWORK_FAKE for automated tests.</summary>
 internal sealed class FakeLanDiscoveryService : ILanDiscovery
 {
-    private readonly List<DiscoveredPeer> peers = [];
+    private readonly ConcurrentDictionary<string, DiscoveredPeer> peers = new(StringComparer.Ordinal);
     public event Action? Changed;
 
+    // Each entry is a beacon, in order, from its "senderIp" (else its first address), merged as the UDP listener merges them.
     public FakeLanDiscoveryService(string configPath)
     {
         if (!File.Exists(configPath)) return;
@@ -163,12 +181,14 @@ internal sealed class FakeLanDiscoveryService : ILanDiscovery
             foreach (var item in arr)
             {
                 var p = item?.Deserialize<DiscoveredPeer>(DeskJson.Options);
-                if (p is not null) peers.Add(p);
+                if (p is null) continue;
+                var sender = (string?)item?["senderIp"] ?? p.Addresses.FirstOrDefault() ?? "127.0.0.1";
+                Beacons.Accept(peers, p, sender, p.LastSeenAt);
             }
         }
     }
 
-    public IReadOnlyList<DiscoveredPeer> Discovered => peers;
+    public IReadOnlyList<DiscoveredPeer> Discovered => [.. peers.Values.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)];
 
     public void Configure(string ownDeviceId, Func<DiscoveredPeer> buildBeacon, bool enabled, bool broadcast, int port)
     {

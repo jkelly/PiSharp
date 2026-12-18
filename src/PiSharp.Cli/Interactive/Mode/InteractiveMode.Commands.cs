@@ -856,8 +856,9 @@ internal sealed partial class InteractiveMode
         foreach (var entry in SessionEntries.BuildContextEntries(state.Entries, state.LeafId))
             foreach (var message in SessionEntries.SessionEntryToContextMessages(entry)) data.Add(message.ToJsonString());
         data.Add("");
-        Directory.CreateDirectory(Path.GetDirectoryName(debugLogPath)!);
-        File.WriteAllText(debugLogPath, string.Join("\n", data));
+        // Security review 2026-12-17 (L12): the log holds the whole conversation, so it is owner-only on Unix.
+        PiSharp.Cli.Pi.PiOwnerOnly.CreateDirectory(Path.GetDirectoryName(debugLogPath)!);
+        PiSharp.Cli.Pi.PiOwnerOnly.WriteAllText(debugLogPath, string.Join("\n", data));
         chatContainer.AddChild(new Spacer(1));
         chatContainer.AddChild(new ThemedText(() => $"{theme.Fg("accent", "✓ Debug log written")}\n{theme.Fg("muted", debugLogPath)}", 1, 1));
         ui.RequestRender();

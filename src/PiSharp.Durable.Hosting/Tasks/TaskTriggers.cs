@@ -322,7 +322,8 @@ public static class GitRefs
     {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo("git")
+            // Security review 2026-12-17 (H2): git from PATH, never a git.exe in the current (project) folder.
+            using var process = Process.Start(new ProcessStartInfo(PiSharp.Internal.ExecutablePath.Require("git"))
             {
                 ArgumentList = { "-C", cwd, "rev-parse", "--verify", "--quiet", gitRef + "^{commit}" },
                 RedirectStandardOutput = true,

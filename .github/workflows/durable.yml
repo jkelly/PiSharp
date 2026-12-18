@@ -58,15 +58,15 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-15]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.source_sha || github.sha }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
@@ -167,70 +167,70 @@ jobs:
           }
           node tools/ci/write-validation-manifest.mjs @reports --output '${{ runner.temp }}/durable-manifest.json' --prerequisite "dotnet-sdk=$(dotnet --version)" --prerequisite 'faux providers; native SQLite; retention default and zero; upstream-dependent cases may explicitly skip'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: durable-manifest-${{ matrix.os }}
           path: ${{ runner.temp }}/durable-manifest.json
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: webagent-report-${{ matrix.os }}
           path: ${{ runner.temp }}/webagent-${{ matrix.os }}.json
           if-no-files-found: ignore
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: model-runtime-report-${{ matrix.os }}
           path: ${{ runner.temp }}/model-runtime-${{ matrix.os }}.json
           if-no-files-found: ignore
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: durable-web-report-${{ matrix.os }}
           path: ${{ runner.temp }}/durable-web-${{ matrix.os }}.json
           if-no-files-found: ignore
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: durable-server-report-${{ matrix.os }}
           path: ${{ runner.temp }}/durable-server-${{ matrix.os }}.json
           if-no-files-found: ignore
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: durable-hosting-report-${{ matrix.os }}
           path: ${{ runner.temp }}/durable-hosting-${{ matrix.os }}.json
           if-no-files-found: ignore
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: durable-cli-report-${{ matrix.os }}
           path: ${{ runner.temp }}/durable-cli-${{ matrix.os }}.json
           if-no-files-found: ignore
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: durable-report-${{ matrix.os }}
           path: ${{ runner.temp }}/durable-${{ matrix.os }}.json
           if-no-files-found: ignore
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: durable-retention-0-report-${{ matrix.os }}
           path: ${{ runner.temp }}/durable-retention-0-${{ matrix.os }}.json
           if-no-files-found: ignore
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: chord-report-${{ matrix.os }}
@@ -246,15 +246,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.source_sha || github.sha }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
@@ -285,14 +285,14 @@ jobs:
         run: |
           node tools/ci/write-validation-manifest.mjs --report 'Durable-MSSQL=${{ runner.temp }}/durable-mssql.json' --output '${{ runner.temp }}/durable-mssql-manifest.json' --prerequisite "dotnet-sdk=$(dotnet --version)" --prerequisite 'SQL Server 2022 container ready via SELECT 1' --reject-skips
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: durable-mssql-manifest
           path: ${{ runner.temp }}/durable-mssql-manifest.json
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: durable-mssql-report
@@ -312,11 +312,11 @@ jobs:
       matrix:
         os: [ubuntu-latest]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.source_sha || github.sha }}
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
@@ -335,7 +335,7 @@ jobs:
           dotnet run --project tests/PiSharp.Durable.Web.BrowserTests/PiSharp.Durable.Web.BrowserTests.csproj -c Release --no-build \
             -- --report "$RUNNER_TEMP/durable-web-browser-${{ matrix.os }}.json" --artifacts "$RUNNER_TEMP/durable-web-browser-artifacts"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: durable-web-browser-report-${{ matrix.os }}
@@ -357,11 +357,11 @@ jobs:
       matrix:
         os: [ubuntu-latest]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.source_sha || github.sha }}
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
@@ -379,7 +379,7 @@ jobs:
         run: |
           dotnet run --project tests/PiSharp.WebAgent.BrowserTests/PiSharp.WebAgent.BrowserTests.csproj -c Release --no-build             -- --report "$RUNNER_TEMP/webagent-browser-${{ matrix.os }}.json" --artifacts "$RUNNER_TEMP/webagent-browser-artifacts"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: webagent-browser-report-${{ matrix.os }}
@@ -407,11 +407,11 @@ jobs:
           - rid: osx-arm64
             asset: libe_sqlite3.dylib
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.source_sha || github.sha }}
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 

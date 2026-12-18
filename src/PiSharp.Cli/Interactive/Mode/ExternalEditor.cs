@@ -88,17 +88,19 @@ internal static class ExternalEditor
         if (useShell)
         {
             var commandLine = string.Join(' ', [editor, .. arguments]);
-            startInfo.FileName = Environment.GetEnvironmentVariable("ComSpec") is { Length: > 0 } comSpec ? comSpec : "cmd.exe";
+            // Security review 2026-12-17 (H2): an absolute cmd.exe, never a bare name Windows would look for in the current folder.
+            startInfo.FileName = PiSharp.Cli.Mcp.WindowsCommand.CommandShell(Environment.GetEnvironmentVariable("ComSpec"));
             startInfo.Arguments = $"/d /s /c \"{commandLine}\"";
+            // ...and cmd.exe looks the editor up on PATH, not in the project folder first.
+            startInfo.Environment[PiSharp.Cli.Mcp.WindowsCommand.NoCurrentDirectoryVariable] = "1";
         }
-        else
-        {
-            startInfo.FileName = editor;
-            foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
-        }
+        else foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
         Process process;
         try
         {
+            // Node's spawn finds a bare editor name on PATH (execvp); .NET would try the current folder first (security review
+            // 2026-12-17, H2).
+            if (!useShell) startInfo.FileName = PiSharp.Cli.Pi.ProgramPath.Require(editor);
             process = Process.Start(startInfo) ?? throw new InvalidOperationException("Process did not start.");
         }
         catch (Exception)

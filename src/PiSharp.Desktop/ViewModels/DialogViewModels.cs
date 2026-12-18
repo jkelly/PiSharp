@@ -171,7 +171,15 @@ public sealed partial class NewThreadViewModel : OverlayViewModel
         Error = null;
         try
         {
-            var thread = await services.Host.Desk.CreateThreadAsync(Request()).ConfigureAwait(true);
+            var request = Request();
+            // Security review 2026-12-17 (M8): an external harness starts only in a folder the person trusted.
+            if (request.Harness is { } harness &&
+                !await HarnessTrustPrompt.EnsureAsync(services, request.ProjectId, Picker.Provider?.Name is { Length: > 0 } name ? name : harness).ConfigureAwait(true))
+            {
+                Error = HarnessTrustPrompt.Declined;
+                return;
+            }
+            var thread = await services.Host.Desk.CreateThreadAsync(request).ConfigureAwait(true);
             Close?.Invoke();
             created(thread);
         }

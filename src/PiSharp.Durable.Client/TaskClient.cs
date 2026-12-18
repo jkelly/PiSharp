@@ -23,7 +23,12 @@ public sealed record TaskTriggerInfo(string Kind, IReadOnlyList<string>? Globs =
 public sealed record TaskChainInfo(string AfterTaskId, string On);
 
 /// <summary>An approval rule: a tool and, for <c>bash</c>, the command prefix it allows.</summary>
-public sealed record TaskToolRuleInfo(string Tool, string? Prefix = null);
+public sealed record TaskToolRuleInfo(string Tool, string? Prefix = null)
+{
+    /// <summary>Security review 2026-12-17 (L1): <see cref="Prefix"/> is the whole command, nothing after it (an "Always" answer's rule).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Exact { get; init; }
+}
 
 /// <summary>A task's approval policy: <c>auto-allow</c>, <c>ask</c> or <c>deny</c>, and its rules.</summary>
 public sealed record TaskApprovalsInfo(string Mode, IReadOnlyList<TaskToolRuleInfo>? Allow = null);

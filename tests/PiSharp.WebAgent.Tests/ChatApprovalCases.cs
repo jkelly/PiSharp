@@ -217,5 +217,72 @@ internal static partial class Program
             Equal(1, Lines(Path.Join(chat.Work, "marker.txt")).Length, "it ran");
             Equal(0, Volatile.Read(ref asked), "without asking");
         }),
+        // Security review 2026-12-17 (M6): plan mode keeps its shells, so every shell call asks in plan mode, Auto included; a whole-tool
+        // grant ("allow in this chat") does not cover the next one, an exact command grant does, and leaving plan mode restores Auto.
+        Case("chat.approval.plan-mode-shell-asks-in-auto", async () =>
+        {
+            await using var chat = await ChatHarness.StartAsync("chat-approval-plan", mode: ToolApprovalMode.Auto);
+            var binding = await chat.CreateAsync("hello", "c1");
+            var session = chat.Chats.Session(binding.SessionId);
+            Check(await session.SetPlanModeAsync(binding.AgentId, true), "plan mode is on");
+            await chat.Chats.SendAsync(binding.SessionId, new ChatSendRequest("s1", MarkerCommand));
+            var pending = await chat.PendingAsync(binding.SessionId, "bash");
+            Equal(ApprovalGrantable.CommandRules, pending.Request.Grantable, "only a command grant may answer it");
+            Check((pending.Request.Notice ?? "").Contains("Plan mode", StringComparison.Ordinal), "the prompt says why: " + pending.Request.Notice);
+            Equal(ApprovalOutcomeStatus.Decided, (await chat.Chats.DecideApprovalAsync(binding.SessionId, pending.Request.TaskId,
+                new ApprovalDecision(ApprovalChoice.AllowChat))).Status, "allowed in this chat");
+            await chat.IdleAsync(binding.SessionId);
+            Equal(1, Lines(Path.Join(chat.Work, "marker.txt")).Length, "it ran");
+
+            await chat.Chats.SendAsync(binding.SessionId, new ChatSendRequest("s2", MarkerCommand));
+            var again = await chat.PendingAsync(binding.SessionId, "bash");
+            Check(again.Request.TaskId != pending.Request.TaskId, "the whole-tool grant does not cover the next command in plan mode");
+            await chat.Broker.GrantAsync(binding.SessionId, ToolAllowList.RulesFor("bash", again.Request.Arguments));
+            await chat.IdleAsync(binding.SessionId);
+            Equal(2, Lines(Path.Join(chat.Work, "marker.txt")).Length, "a grant of that exact command answers it");
+
+            Check(!await session.SetPlanModeAsync(binding.AgentId, false), "plan mode is off");
+            var asked = 0;
+            chat.Broker.Changed += _ => Interlocked.Increment(ref asked);
+            await chat.Chats.SendAsync(binding.SessionId, new ChatSendRequest("s3", "!echo after >> marker.txt"));
+            await WaitUntilAsync(() => Task.FromResult(Lines(Path.Join(chat.Work, "marker.txt")).Length == 3), "Auto runs it again", TimeSpan.FromSeconds(30));
+            await chat.IdleAsync(binding.SessionId);
+            Equal(0, Volatile.Read(ref asked), "without asking once plan mode is off");
+        }),
+        // Security review 2026-12-17 (H3): a call policy may say a call asks every time: Auto asks, a session's grants don't answer it, and
+        // ApprovalBroker.Covers follows what a request takes.
+        Case("chat.approval.ask-every-time-is-not-granted", async () =>
+        {
+            await using var chat = await ChatHarness.StartAsync("chat-approval-every-time", mode: ToolApprovalMode.Auto);
+            WebApproval.SetCallPolicy(chat.Broker, (_, tool, arguments) =>
+                tool == "bash" && (ToolAllowList.CommandOf(tool, arguments) ?? "").Contains("guarded", StringComparison.Ordinal) ? ToolCallPolicy.AskEveryTime : null);
+            try
+            {
+                var binding = await chat.CreateAsync("hello", "c1");
+                await chat.Broker.GrantAsync(binding.SessionId, [new ToolAllowRule("bash")]);
+                await chat.Chats.SendAsync(binding.SessionId, new ChatSendRequest("s1", "!echo guarded >> marker.txt"));
+                var pending = await chat.PendingAsync(binding.SessionId, "bash");
+                Equal(ApprovalGrantable.Never, pending.Request.Grantable, "no grant may answer it");
+                Check(!ApprovalBroker.Covers([new ToolAllowRule("bash"), new ToolAllowRule("bash", "echo guarded >> marker.txt")], pending.Request), "Covers says so");
+                await chat.Broker.GrantAsync(binding.SessionId, ToolAllowList.RulesFor("bash", pending.Request.Arguments));
+                await Task.Delay(300);
+                Equal(1, chat.Broker.Pending(binding.SessionId).Count, "a grant made while it waits does not answer it");
+                Equal(ApprovalOutcomeStatus.Decided, (await chat.Chats.DecideApprovalAsync(binding.SessionId, pending.Request.TaskId,
+                    new ApprovalDecision(ApprovalChoice.Deny, "no"))).Status, "denied");
+                await chat.IdleAsync(binding.SessionId);
+                Equal(0, Lines(Path.Join(chat.Work, "marker.txt")).Length, "it never ran");
+                await chat.Chats.SendAsync(binding.SessionId, new ChatSendRequest("s2", MarkerCommand));
+                await WaitUntilAsync(() => Task.FromResult(Lines(Path.Join(chat.Work, "marker.txt")).Length == 1), "another command runs in Auto", TimeSpan.FromSeconds(30));
+
+                var plain = new ApprovalRequest("s", 1, 1, "c", "bash", new System.Text.Json.Nodes.JsonObject { ["command"] = "ls" });
+                Check(ApprovalBroker.Covers([new ToolAllowRule("bash")], plain), "an ordinary call takes a whole-tool grant");
+                Check(!ApprovalBroker.Covers([new ToolAllowRule("bash")], plain with { Grantable = ApprovalGrantable.CommandRules }), "a plan-mode call does not");
+                Check(ApprovalBroker.Covers([new ToolAllowRule("bash", "ls")], plain with { Grantable = ApprovalGrantable.CommandRules }), "but takes a command grant");
+            }
+            finally
+            {
+                WebApproval.SetCallPolicy(chat.Broker, null);
+            }
+        }),
     ];
 }

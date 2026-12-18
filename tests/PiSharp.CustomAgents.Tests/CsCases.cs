@@ -75,9 +75,36 @@ internal static partial class Program
             Equal(0, second.Compilations, "without compiling");
             second.Compile<CsGlobals, int>("return N + 2;");
             Equal(1, second.Compilations, "other code compiles");
-            Equal(4, Directory.GetFiles(directory).Length, "two images, each a dll and a pdb");
+            Equal(6, Directory.GetFiles(directory).Length, "two images, each a dll, a pdb and their .sha256");
             await a.UnloadAsync();
             await ThrowsAsync<ObjectDisposedException>(() => a.RunAsync(new CsGlobals()), "an unloaded script does not run");
+        });
+
+        // Security review 2026-12-17 (L13): a cached image is checked against its .sha256 before it loads; a swapped one is compiled again.
+        // With TrustedSourceHashes the disk cache is not read.
+        yield return Case("agents.cs.cache-checks-images-before-loading", async () =>
+        {
+            var directory = Temp("cs-cache-check");
+            var first = new CSharpScriptHost(new CSharpScriptOptions { CacheDirectory = directory });
+            var good = first.Compile<CsGlobals, int>("return N + 1;");
+            var other = first.Compile<CsGlobals, int>("return N * 100;");
+            // The attack: another script's image put in place of this one's.
+            File.Copy(Path.Join(directory, other.Hash + ".dll"), Path.Join(directory, good.Hash + ".dll"), overwrite: true);
+            var second = new CSharpScriptHost(new CSharpScriptOptions { CacheDirectory = directory });
+            var again = second.Compile<CsGlobals, int>("return N + 1;");
+            Check(!again.FromCache && second.Compilations == 1, "a swapped image is not loaded");
+            Equal(4, await again.RunAsync(new CsGlobals { N = 3 }), "the script's own code runs");
+            var third = new CSharpScriptHost(new CSharpScriptOptions { CacheDirectory = directory });
+            Check(third.Compile<CsGlobals, int>("return N + 1;").FromCache, "the rewritten image is a cache hit again");
+
+            File.Delete(Path.Join(directory, good.Hash + ".sha256"));
+            var fourth = new CSharpScriptHost(new CSharpScriptOptions { CacheDirectory = directory });
+            Check(!fourth.Compile<CsGlobals, int>("return N + 1;").FromCache, "an image without its .sha256 is compiled again");
+
+            var pinned = new CSharpScriptHost(new CSharpScriptOptions { CacheDirectory = directory, TrustedSourceHashes = [CSharpScriptHost.HashOf("return N + 1;")] });
+            var fresh = pinned.Compile<CsGlobals, int>("return N + 1;");
+            Check(!fresh.FromCache && pinned.Compilations == 1, "with trusted source hashes the disk cache is not read");
+            Equal(4, await fresh.RunAsync(new CsGlobals { N = 3 }), "the pinned script runs");
         });
 
         yield return Case("agents.cs.directives-rejected", () =>

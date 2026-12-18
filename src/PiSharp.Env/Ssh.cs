@@ -72,7 +72,7 @@ public sealed class SshConnection : IAsyncDisposable
                 var artifact = options.Catalog.Select(Remote.Platform, Remote.Arch);
                 selected = artifact;
                 var path = await Ssh.DeployDaemonAsync(options, Remote, options.Catalog, artifact, options.UploadTimeout, cancellationToken);
-                return [options.Ssh, .. Ssh.Arguments(options), Ssh.LaunchCommand(Remote, path, options.LoginShell)];
+                return [Ssh.ProgramPath(options), .. Ssh.Arguments(options), Ssh.LaunchCommand(Remote, path, options.LoginShell)];
             },
             OnLog = options.OnLog,
             ValidateHello = info =>
@@ -96,6 +96,37 @@ public static class Ssh
     private const string ProbeMarker = "PI-ENV-PROBE";
     private const string PosixProbe = "sh -c 'echo PI-ENV-PROBE; uname -s; uname -m; uname -o 2>/dev/null || echo -; printf \"%s\\n\" \"$HOME\" \"${TMPDIR:--}\" \"${LD_PRELOAD:--}\"'";
     private const string HashFunction = "hash() { if command -v sha256sum >/dev/null 2>&1; then sha256sum \"$1\" | cut -d' ' -f1; elif command -v shasum >/dev/null 2>&1; then shasum -a 256 \"$1\" | cut -d' ' -f1; elif command -v openssl >/dev/null 2>&1; then openssl dgst -sha256 \"$1\" | sed 's/.*= //'; else echo none; fi; }";
+
+    /// <summary>
+    /// The ssh program to start for <paramref name="target"/>. A bare name (the default <c>ssh</c>) is looked up in the absolute PATH
+    /// entries only and becomes that full path: started by its bare name, Windows' CreateProcess (and .NET's own lookup elsewhere) would
+    /// try this application's folder and the current folder first, so an ssh.exe in a project folder would receive the connection
+    /// (security review 2026-12-17). A name with a directory part is used as given. Not found: the transport cannot start.
+    /// </summary>
+    internal static string ProgramPath(SshTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        var name = target.Ssh;
+        if (string.IsNullOrEmpty(name) || name.Contains('\0')) throw new SshException("Could not start SSH transport.", null, "");
+        if (Path.IsPathRooted(name) || name.Contains('/') || OperatingSystem.IsWindows() && name.IndexOfAny(['\\', ':']) >= 0) return name;
+        // Windows: the name as given when it has an extension, and with .exe (ssh.exe).
+        string[] files = !OperatingSystem.IsWindows() ? [name] : Path.HasExtension(name) ? [name, name + ".exe"] : [name + ".exe"];
+        foreach (var entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
+        {
+            var directory = entry.Trim().Trim('"');
+            if (!Path.IsPathFullyQualified(directory)) continue;
+            foreach (var file in files)
+            {
+                string candidate;
+                try { candidate = Path.GetFullPath(Path.Join(directory, file)); }
+                catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException) { continue; }
+                if (File.Exists(candidate) && (OperatingSystem.IsWindows() ||
+                    (File.GetUnixFileMode(candidate) & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0))
+                    return candidate;
+            }
+        }
+        throw new SshException("Could not start SSH transport.", null, "");
+    }
 
     public static IReadOnlyList<string> Arguments(SshTarget target)
     {
@@ -287,7 +318,7 @@ public static class Ssh
     {
         cancellationToken.ThrowIfCancellationRequested();
         Timeout(timeout ?? target.CommandTimeout);
-        var start = new ProcessStartInfo(target.Ssh) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        var start = new ProcessStartInfo(ProgramPath(target)) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var argument in Arguments(target)) start.ArgumentList.Add(scanKeys && argument == "StrictHostKeyChecking=yes" ? "StrictHostKeyChecking=accept-new" : argument);
         start.ArgumentList.Add(command);
         using var process = new Process { StartInfo = start };

@@ -2,8 +2,16 @@ name: Release
 
 # Push a version tag (v1.6.0, or a fourth-segment C#-only patch) to build, validate,
 # publish every package to NuGet with trusted publishing, and create the GitHub release
-# with the packages and the PiSharp Desktop zip as assets.
+# with the packages, the PiSharp Desktop zip and installer, an SBOM and SHA256SUMS as assets.
 # Run manually to do a dry run: it builds and validates the packages but publishes nothing.
+#
+# Security review 2026-12-17:
+# - M12: the gate job fails a tag push whose commit is not on main, and every other job waits for it.
+# - M13: the release suites run third-party code (the Pi npm packages), so they get their own job; the build job packs in a
+#   fresh checkout that runs no tests, and the templates smoke test runs in another job on the uploaded packages. The
+#   provenance job writes SHA256SUMS for every release asset and attests their build provenance before anything is published.
+# - L16: packing restores in locked mode from the committed packages.lock.json files.
+# - L17: every action is pinned to a full commit SHA, with its version in a comment; Dependabot proposes updates.
 on:
   push:
     tags: ['v*']
@@ -32,64 +40,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  core-validation:
-    uses: ./.github/workflows/core.yml
-    with:
-      source_sha: ${{ github.sha }}
-
-  durable-validation:
-    uses: ./.github/workflows/durable.yml
-    with:
-      source_sha: ${{ github.sha }}
-      include_web: false
-
-  custom-validation:
-    uses: ./.github/workflows/custom-agents.yml
-
-  gap-validation:
-    uses: ./.github/workflows/gap-regressions.yml
-    with:
-      source_sha: ${{ github.sha }}
-
-  native-env-validation:
-    uses: ./.github/workflows/env-native.yml
-    with:
-      source_sha: ${{ github.sha }}
-
-  # PiSharp Desktop (experimental, Windows only): its suites, the self-contained zip stamped with the release version, and a smoke run.
-  # NuGet publication waits for it, so a desktop failure stops the release before anything is published.
-  desktop:
-    needs: [build]
-    uses: ./.github/workflows/desktop.yml
-    with:
-      source_sha: ${{ github.sha }}
-      version: ${{ needs.build.outputs.version }}
-
-  build:
-    name: Build, pack and validate
+  # Resolves the version and, for a tag push, refuses a commit that is not on main. A dry run may come from any branch,
+  # since it publishes nothing.
+  gate:
+    name: Check the release source
     runs-on: ubuntu-latest
-    env:
-      RELEASE_SUITES: >-
-        PiSharp.AzureResponses.Tests PiSharp.MistralConversations.Tests PiSharp.AnthropicAuthSync.Tests PiSharp.McpSync.Tests
-        PiSharp.ProviderSync.Tests PiSharp.WireSync.Tests PiSharp.ToolSearch.Tests PiSharp.Classifiers.Tests
-        PiSharp.Telemetry.Tests PiSharp.Extensions.AI.Tests PiSharp.Codemode.Tests PiSharp.ProviderApis.Tests
-        PiSharp.CliParity.Tests PiSharp.McpParity.Tests PiSharp.SessionParity.Tests PiSharp.InteractiveParity.Tests
-        PiSharp.ExtensionParity.Tests
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
-
-      # PiSharp.ExtensionParity.Tests runs TypeScript extensions with Node.js 22.13 or later (module.stripTypeScriptTypes) and
-      # uses the exact Pi 1.9.0 packages; the runner image's default Node.js may be older.
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-
       - name: Resolve version
         id: version
         shell: bash
@@ -101,6 +59,101 @@ jobs:
             echo "::error::'$v' is not a valid PiSharp version"; exit 1
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push'
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .github
+
+      # Fetch main explicitly rather than trusting whatever refs the checkout brought. The checkout is shallow, and an ancestry
+      # walk that meets a shallow boundary can fail or answer wrongly, so the fetch unshallows it first.
+      - name: Require the tagged commit to be on main
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+            git fetch --no-tags --unshallow origin '+refs/heads/main:refs/remotes/origin/main'
+          else
+            git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          fi
+          main=$(git rev-parse --verify refs/remotes/origin/main)
+          if git merge-base --is-ancestor "$SOURCE_SHA" "$main"; then
+            echo "$SOURCE_SHA is on main (main is at $main)."
+          else
+            echo "::error::The tagged commit $SOURCE_SHA is not on main (main is at $main). Merge it to main, then tag the merged commit."
+            exit 1
+          fi
+
+  core-validation:
+    needs: gate
+    uses: ./.github/workflows/core.yml
+    with:
+      source_sha: ${{ github.sha }}
+
+  durable-validation:
+    needs: gate
+    uses: ./.github/workflows/durable.yml
+    with:
+      source_sha: ${{ github.sha }}
+      include_web: false
+
+  custom-validation:
+    needs: gate
+    uses: ./.github/workflows/custom-agents.yml
+
+  gap-validation:
+    needs: gate
+    uses: ./.github/workflows/gap-regressions.yml
+    with:
+      source_sha: ${{ github.sha }}
+
+  native-env-validation:
+    needs: gate
+    uses: ./.github/workflows/env-native.yml
+    with:
+      source_sha: ${{ github.sha }}
+
+  # PiSharp Desktop (experimental, Windows only): its suites, then the self-contained zip and installer stamped with the release
+  # version, built in a separate job with a fresh checkout, and a smoke run. NuGet publication waits for it, so a desktop failure
+  # stops the release before anything is published.
+  desktop:
+    needs: gate
+    uses: ./.github/workflows/desktop.yml
+    with:
+      source_sha: ${{ github.sha }}
+      version: ${{ needs.gate.outputs.version }}
+
+  # The release-only suites. They run third-party code (the Pi 1.9.0 npm packages and extension fixtures), so nothing from this
+  # workspace is published: the build job packs in its own checkout.
+  tests:
+    name: Release suites
+    needs: gate
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_SUITES: >-
+        PiSharp.AzureResponses.Tests PiSharp.MistralConversations.Tests PiSharp.AnthropicAuthSync.Tests PiSharp.McpSync.Tests
+        PiSharp.ProviderSync.Tests PiSharp.WireSync.Tests PiSharp.ToolSearch.Tests PiSharp.Classifiers.Tests
+        PiSharp.Telemetry.Tests PiSharp.Extensions.AI.Tests PiSharp.Codemode.Tests PiSharp.ProviderApis.Tests
+        PiSharp.CliParity.Tests PiSharp.McpParity.Tests PiSharp.SessionParity.Tests PiSharp.InteractiveParity.Tests
+        PiSharp.ExtensionParity.Tests
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # PiSharp.ExtensionParity.Tests runs TypeScript extensions with Node.js 22.13 or later (module.stripTypeScriptTypes) and
+      # uses the exact Pi 1.9.0 packages; the runner image's default Node.js may be older.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
 
       # The other Ubuntu suites are covered by the gap, Durable and custom agent gates.
       - name: Verify historical model catalog evidence
@@ -124,7 +177,7 @@ jobs:
           export PISHARP_TEST_DOTNET="$(command -v dotnet)"
           for t in $RELEASE_SUITES; do
             dotnet run --project "tests/$t/$t.csproj" -c Release \
-              -p:RestoreSources=https://api.nuget.org/v3/index.json -p:RestoreLockedMode=false \
+              -p:RestoreSources=https://api.nuget.org/v3/index.json -p:RestoreLockedMode=true \
               -- --report "$RUNNER_TEMP/release-reports/$t.json"
           done
 
@@ -135,33 +188,40 @@ jobs:
           reports=()
           for t in $RELEASE_SUITES; do reports+=(--report "$t=$RUNNER_TEMP/release-reports/$t.json"); done
           node tools/ci/write-validation-manifest.mjs "${reports[@]}" --output "$RUNNER_TEMP/release-reports/manifest.json" --prerequisite "dotnet-sdk=$(dotnet --version)" --prerequisite "node=$(node --version); npm and frozen fixtures; no provider keys"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && (github.event_name == 'push' || !inputs.skip_tests)
         with:
           name: release-suite-reports
           path: ${{ runner.temp }}/release-reports
           if-no-files-found: error
 
+  # Packs in a fresh checkout after the release suites pass, and runs no tests: what it uploads is what gets published.
+  build:
+    name: Pack and validate
+    needs: [gate, tests]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
       - name: Pack and validate
         shell: pwsh
-        run: >
-          ./tools/release/build-release-packages.ps1
-          -Version '${{ steps.version.outputs.version }}'
-          -SourceCommit '${{ github.sha }}'
-
-      - name: Smoke-test PiSharp.Templates
-        shell: pwsh
-        run: >
-          ./tools/ci/test-templates.ps1
-          -PackageDirectory artifacts/packages
-          -Version '${{ steps.version.outputs.version }}'
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: ./tools/release/build-release-packages.ps1 -Version $env:VERSION -SourceCommit $env:SOURCE_SHA
 
       # Decision 0005: `pisharp durable` stores its sessions in SQLite. The tool must carry the durable assemblies, Microsoft.Data.Sqlite,
       # their licenses, and SQLitePCLRaw's e_sqlite3 build for each release platform, byte for byte as restored. Reads the archive only.
       - name: Check the tool's durable SQLite payload
         shell: bash
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.gate.outputs.version }}
         run: |
           tool="artifacts/packages/PiSharp.Cli.$VERSION.nupkg"
           prefix=tools/net10.0/any
@@ -187,7 +247,7 @@ jobs:
             echo "::error::$tool exceeds 80 MiB budget ($tool_bytes bytes)"; exit 1
           fi
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages
           path: |
@@ -195,21 +255,168 @@ jobs:
             artifacts/validation/*.json
           if-no-files-found: error
 
+  # Builds and runs the three templates against the uploaded packages, in its own job so the generated projects' restores and
+  # runs never share a workspace with the packages being published.
+  templates:
+    name: Smoke-test PiSharp.Templates
+    needs: [gate, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: artifacts
+
+      - name: Smoke-test PiSharp.Templates
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: ./tools/ci/test-templates.ps1 -PackageDirectory artifacts/packages -Version $env:VERSION
+
+  # A CycloneDX SBOM of what ships: the locked dependency graph of every packed project and of PiSharp Desktop, and the files in
+  # the Desktop zip, which include the .NET runtime it bundles.
+  sbom:
+    name: Software bill of materials
+    needs: [gate, build, desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: src
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: artifacts
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pisharp-desktop-win-x64
+          path: artifacts/desktop
+
+      - name: Stage the shipped dependency graph and Desktop files
+        shell: bash
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/sbom-input"
+          mkdir -p "$stage/locks" "$stage/desktop" "$RUNNER_TEMP/sbom"
+          ids=(PiSharp.Desktop PiSharp.Desktop.Host)
+          for package in artifacts/packages/*.nupkg; do ids+=("$(basename "$package" ".$VERSION.nupkg")"); done
+          for id in "${ids[@]}"; do
+            # PiSharp.Templates has no lock file: it packs template sources only.
+            if [ -f "src/$id/packages.lock.json" ]; then
+              mkdir -p "$stage/locks/$id"
+              cp "src/$id/packages.lock.json" "$stage/locks/$id/"
+            fi
+          done
+          # unzip exits 1 for warnings only (such as backslash separators); anything higher is an error.
+          unzip -q "artifacts/desktop/PiSharp.Desktop-win-x64-$VERSION.zip" -d "$stage/desktop" || [ $? -eq 1 ]
+          echo "SBOM input: $(find "$stage/locks" -name packages.lock.json | wc -l) lock files and the Desktop zip"
+
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: ${{ runner.temp }}/sbom-input
+          format: cyclonedx-json
+          output-file: ${{ runner.temp }}/sbom/PiSharp-${{ needs.gate.outputs.version }}.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+          dependency-snapshot: false
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-sbom
+          path: ${{ runner.temp }}/sbom/PiSharp-${{ needs.gate.outputs.version }}.cdx.json
+          if-no-files-found: error
+
+  # SHA256SUMS lists every release asset, and a signed SLSA build provenance attestation covers each of them. This job only hashes
+  # and attests files that earlier jobs built and runs no build or test code; besides the NuGet publish job, it is the only job that
+  # can mint an OIDC token.
+  # Check a download with `sha256sum -c SHA256SUMS --ignore-missing` or `gh attestation verify <file> --repo jkelly/PiSharp`.
+  provenance:
+    name: Checksums and build provenance
+    needs: [gate, build, desktop, sbom]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: artifacts
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pisharp-desktop-win-x64
+          path: artifacts/desktop
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-sbom
+          path: artifacts/release-metadata
+
+      # publish-github-release.mjs checks that this file lists exactly the assets it uploads, with matching digests.
+      - name: Write SHA256SUMS
+        shell: bash
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          packages=(artifacts/packages/*.nupkg)
+          desktop=(artifacts/desktop/*)
+          sbom="artifacts/release-metadata/PiSharp-$VERSION.cdx.json"
+          if [ "${#packages[@]}" -eq 0 ] || [ "${#desktop[@]}" -eq 0 ] || [ ! -s "$sbom" ]; then
+            echo "::error::The packages, the Desktop files and the SBOM must all be present"; exit 1
+          fi
+          for file in "${packages[@]}" "${desktop[@]}" "$sbom"; do
+            printf '%s  %s\n' "$(sha256sum -- "$file" | cut -d' ' -f1)" "$(basename -- "$file")"
+          done | LC_ALL=C sort -k2 > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" artifacts/release-metadata/SHA256SUMS
+          cat artifacts/release-metadata/SHA256SUMS
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: github.event_name == 'push'
+        with:
+          subject-checksums: artifacts/release-metadata/SHA256SUMS
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-metadata
+          path: |
+            artifacts/release-metadata/SHA256SUMS
+            artifacts/release-metadata/*.cdx.json
+          if-no-files-found: error
+
   publish:
     name: Publish to NuGet
-    needs: [build, desktop, core-validation, durable-validation, custom-validation, gap-validation, native-env-validation]
+    needs: [gate, tests, build, templates, desktop, sbom, provenance, core-validation, durable-validation, custom-validation, gap-validation, native-env-validation]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: nuget
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: packages
           path: artifacts
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
 
@@ -217,80 +424,91 @@ jobs:
       # The push timeout is 20 minutes per package: the ~80 MB PiSharp.Cli upload exceeded the 300-second default in the 1.7.0.2 run.
       - name: NuGet login
         id: login
-        uses: NuGet/login@v1
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         with:
           user: ${{ vars.NUGET_USER }}
 
       - name: Push packages
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: >
           dotnet nuget push "artifacts/packages/*.nupkg"
-          --api-key "${{ steps.login.outputs.NUGET_API_KEY }}"
+          --api-key "$NUGET_API_KEY"
           --source https://api.nuget.org/v3/index.json
           --skip-duplicate
           --timeout 1200
 
   release:
     name: Create GitHub release
-    needs: [build, desktop, publish, core-validation, durable-validation, custom-validation, gap-validation, native-env-validation]
+    needs: [gate, tests, build, templates, desktop, sbom, provenance, publish, core-validation, durable-validation, custom-validation, gap-validation, native-env-validation]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: packages
           path: artifacts
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pisharp-desktop-win-x64
           path: artifacts/desktop
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-metadata
+          path: artifacts/release-metadata
+
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.build.outputs.version }}
+          VERSION: ${{ needs.gate.outputs.version }}
         run: node tools/release/publish-github-release.mjs
 
   standalone:
     name: Build standalone archives and package manifests
-    needs: [build]
+    needs: [gate, build]
     if: github.event_name == 'workflow_dispatch' && inputs.include_standalone
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
       - name: Build and validate self-contained archives
         shell: pwsh
-        run: >
-          ./tools/release/build-standalone-archives.ps1
-          -Version '${{ needs.build.outputs.version }}'
-          -SourceCommit '${{ github.sha }}'
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: ./tools/release/build-standalone-archives.ps1 -Version $env:VERSION -SourceCommit $env:SOURCE_SHA
 
       - name: Generate Homebrew, Scoop and Winget manifests
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
         run: >
           node tools/release/generate-package-manifests.mjs
-          --version '${{ needs.build.outputs.version }}'
+          --version "$VERSION"
           --checksums artifacts/standalone/checksums.sha256
           --out artifacts/standalone/manifests
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: standalone-archives
           path: |

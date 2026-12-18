@@ -64,8 +64,23 @@ public sealed record HarnessSessionOptions
     public string AccessMode { get; init; } = "ask";
     public HarnessOverrideConfig? Override { get; init; }
     public HarnessMcpEndpoint? DeskMcp { get; init; }
-    /// <summary>Callback invoked when the harness requests human approval before executing a tool.</summary>
+    /// <summary>Callback invoked when the harness requests human approval before executing a tool. Without one, every request is
+    /// denied (security review 2026-12-17, L1: a missing callback used to mean allow).</summary>
     public Func<HarnessPermissionRequest, CancellationToken, Task<HarnessPermissionResponse>>? OnPermissionRequest { get; init; }
+}
+
+/// <summary>Asks a session's <see cref="HarnessSessionOptions.OnPermissionRequest"/>; fails closed when there is none.</summary>
+internal static class HarnessPermissions
+{
+    /// <summary>The reason a request gets when no callback is set.</summary>
+    public const string NoHandlerReason = "No permission handler is set, so PiSharp denied the call.";
+
+    /// <summary>The callback's answer, or <see cref="HarnessPermissionChoice.Deny"/> when <paramref name="options"/> has no callback
+    /// (security review 2026-12-17, L1).</summary>
+    public static Task<HarnessPermissionResponse> AskAsync(HarnessSessionOptions options, HarnessPermissionRequest request, CancellationToken cancellationToken) =>
+        options.OnPermissionRequest is { } ask
+            ? ask(request, cancellationToken)
+            : Task.FromResult(new HarnessPermissionResponse(HarnessPermissionChoice.Deny, NoHandlerReason));
 }
 
 /// <summary>How a user answered a harness permission prompt.</summary>

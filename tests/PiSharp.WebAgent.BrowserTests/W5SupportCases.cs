@@ -305,7 +305,13 @@ internal static partial class Program
 
         public Uri Base { get; }
 
-        public HttpClient Http { get; } = new() { Timeout = TimeSpan.FromSeconds(60) };
+        private readonly CookieContainer cookies = new();
+
+        /// <summary>A client for the app with its token: the bearer header, and the sign-in cookie for the redirects it follows (HttpClient
+        /// drops the Authorization header on a redirect).</summary>
+        public HttpClient Http => http ??= new HttpClient(new HttpClientHandler { CookieContainer = cookies }) { Timeout = TimeSpan.FromSeconds(60) };
+
+        private HttpClient? http;
 
         public string Log { get { lock (log) return log.ToString(); } }
 
@@ -333,6 +339,10 @@ internal static partial class Program
                 await WaitUntilAsync(async () =>
                 {
                     if (app.process.HasExited) throw new InvalidOperationException($"The app exited ({app.process.ExitCode}): " + app.Log);
+                    // Security review 2026-12-17 (M1): every request needs this start's token, from access.json.
+                    if (AccessToken(Path.Join(root, "data"), app.process.Id) is not { } token) return false;
+                    app.Http.DefaultRequestHeaders.Authorization ??= new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+                    app.cookies.Add(baseUri, new System.Net.Cookie($"pisharp-webagent-{port}", token) { Path = "/" });
                     try { return (await app.Http.GetAsync(new Uri(baseUri, "/api/health"))).IsSuccessStatusCode; }
                     catch (HttpRequestException) { return false; }
                 }, "the app answers /api/health", TimeSpan.FromSeconds(60));
@@ -432,6 +442,7 @@ internal static partial class Program
                 ReducedMotion = ReducedMotion.Reduce,
             });
             context.SetDefaultTimeout(15_000);
+            await SignInAsync(context, app.Http, app.Base);
             var window = new W5Window(app, context);
             window.Page = await window.NewPageAsync();
             return window;

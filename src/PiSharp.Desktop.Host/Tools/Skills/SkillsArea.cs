@@ -1,9 +1,13 @@
 // Decision 0020 (docs/desktop-host-api.md, section 5.4): the desk's skills and script tools. One SkillsArea per desk (a ConditionalWeakTable)
 // keeps what the skills and tools folders hold (user: <data>\skills and <data>\tools; each project: .pisharp\skills, .claude\skills and
-// .pisharp\tools), the trust of project script tools (<data>\script-tools-state.json: a SHA-256 of each trusted file; any change untrusts
-// it), the registries of open sessions, and file watchers. A watcher's change reloads everything after a 300 ms quiet spell; when something
-// changed, the scripts extension is installed again into every tracked registry (registry.Install replaces it by name, so each session gets
-// the new set at its next request) and the desk signals tools.
+// .pisharp\tools), the trust of script tools (<data>\script-tools-state.json: a hash of each trusted tool's folder, SkillFiles.ToolHash; any
+// change untrusts it), the registries of open sessions, and file watchers. Security review 2026-12-17 (H3, M7): user tools need trust as
+// project tools do (an allowed write could drop one into <data>\tools; the ones there when this version first starts are trusted once), the
+// hash covers the scripts beside the JSON, and only a trusted user tool's "effect": "read" skips approval.
+//
+// A watcher's change reloads everything after a 300 ms quiet spell; when something changed, the scripts extension is installed again into
+// every tracked registry (registry.Install replaces it by name, so each session gets the new set at its next request) and the desk signals
+// tools.
 //
 // A session's project: its desk record's project, else its task run's, else the project whose folder holds its cwd (a git worktree's main
 // repository counts). The desk-skills section re-resolves it at every render, since a thread's record is written after its session opens.
@@ -39,17 +43,23 @@ internal sealed class SkillsArea : IDisposable
     private readonly string statePath;
     private Dictionary<string, Scope> scopes = new(StringComparer.Ordinal);
     private Dictionary<string, string> trusted;
+    private bool userSeeded;
     private bool closed;
 
     private SkillsArea(Desk desk)
     {
         this.desk = desk;
         statePath = Path.Join(desk.Folder.Root, "script-tools-state.json");
-        trusted = LoadTrust(statePath);
+        (trusted, userSeeded) = LoadTrust(statePath);
         debounce = new Timer(_ => OnQuiet(), null, Timeout.Infinite, Timeout.Infinite);
         Directory.CreateDirectory(SkillFiles.UserSkills(desk.Folder.Root));
         Directory.CreateDirectory(SkillFiles.UserTools(desk.Folder.Root));
         scopes = ScanAll();
+        try { SeedUserTrust(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            desk.Log.LogWarning(error, "The script tools' trust could not be saved.");
+        }
         RefreshWatchers();
     }
 
@@ -90,7 +100,9 @@ internal sealed class SkillsArea : IDisposable
         registry.Install(ScriptsExtensionFor(session));
     }
 
-    /// <summary>The policy of a call: <c>read_skill</c> and read script tools never ask.</summary>
+    /// <summary>The policy of a call: <c>read_skill</c> and the user's trusted read script tools never ask. Security review 2026-12-17
+    /// (H3, M7): a tool's <c>"effect": "read"</c> is its own claim, so it skips approval only for a user tool the person trusted; a project
+    /// tool's calls follow the access mode whatever its effect.</summary>
     public ToolCallPolicy? Policy(string sessionId, string tool)
     {
         if (tool == ReadSkillTool) return ToolCallPolicy.Allow;
@@ -98,7 +110,7 @@ internal sealed class SkillsArea : IDisposable
         Tracked? session;
         lock (gate) session = tracked.LastOrDefault(item => item.SessionId == sessionId && item.Registry.TryGetTarget(out _));
         if (session is null) return null;
-        lock (session) return session.Effects.TryGetValue(tool, out var effect) && effect == "read" ? ToolCallPolicy.Allow : null;
+        lock (session) return session.Unasked.Contains(tool) ? ToolCallPolicy.Allow : null;
     }
 
     /// <summary>The names of the skills and script tools session <paramref name="sessionId"/> has.</summary>
@@ -167,7 +179,8 @@ internal sealed class SkillsArea : IDisposable
     private Extension ScriptsExtensionFor(Tracked session)
     {
         var tools = EffectiveTools(session.ProjectId);
-        lock (session) session.Effects = tools.ToDictionary(tool => tool.ToolName, tool => tool.Effect, StringComparer.Ordinal);
+        lock (session)
+            session.Unasked = tools.Where(tool => tool.Scope == SkillFiles.UserScope && tool.Effect == "read" && IsTrusted(tool)).Select(tool => tool.ToolName).ToHashSet(StringComparer.Ordinal);
         return Define.Extension(new Extension { Name = ScriptsExtension, Tools = [.. tools.Select(tool => ScriptTool(session, tool))] });
     }
 
@@ -179,14 +192,16 @@ internal sealed class SkillsArea : IDisposable
         Replay = ToolReplay.Unsafe,
         Execute = async (arguments, _, context) =>
         {
-            // A file that changed since it was loaded (and, for a project tool, trusted) does not run; the reload brings the new version.
-            string now;
-            try { now = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(tool.Path, context.CancellationToken).ConfigureAwait(false))); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { now = ""; }
-            if (now != tool.Hash)
+            // A tool whose folder, or (for a project tool) a project file its command line names, changed since it was loaded and trusted
+            // does not run; the reload brings the new version, untrusted (security review 2026-12-17, M7). Trust taken back since the
+            // session got the tool counts too.
+            if (!IsTrusted(tool)) return Result($"{tool.Name} is no longer trusted; trust it again in Settings › Tools.", true);
+            var now = await Task.Run(() => SkillFiles.CurrentHash(tool, session.Cwd, out var unused), context.CancellationToken).ConfigureAwait(false);
+            if (now.Length == 0 || now != tool.Hash)
             {
                 Poke();
-                return Result($"{tool.Path} changed or is gone since it was loaded; script tools are reloading. Try again on a later turn.", true);
+                return Result($"{tool.Path}, or a file its command line names, changed or is gone since it was trusted; the tool does not run until " +
+                    "the person trusts it again in Settings › Tools.", true);
             }
             var outcome = await ScriptRunner.RunAsync(tool, arguments.ToJson(), session.Cwd, context.CancellationToken).ConfigureAwait(false);
             return Result(outcome.Text, outcome.IsError);
@@ -292,7 +307,7 @@ internal sealed class SkillsArea : IDisposable
 
     private Scope ScanProject(ProjectRecord project) =>
         new(SkillFiles.Skills(SkillFiles.ProjectSkills(project.Path), SkillFiles.ProjectScope, Skipped),
-            SkillFiles.ScriptTools(SkillFiles.ProjectTools(project.Path), SkillFiles.ProjectScope));
+            SkillFiles.ScriptTools(SkillFiles.ProjectTools(project.Path), SkillFiles.ProjectScope, project.Path));
 
     private void Skipped(string path, string reason) => desk.Log.LogWarning("The skill {Path} is skipped: {Reason}", path, reason);
 
@@ -327,18 +342,35 @@ internal sealed class SkillsArea : IDisposable
         return [.. project, .. UserScope().Skills.Where(skill => !names.Contains(skill.Name))];
     }
 
+    /// <summary>The script tools a session of <paramref name="projectId"/> is given: the trusted ones only, project and user alike (security
+    /// review 2026-12-17, H3: an untrusted user tool is not offered, so its "effect": "read" can't let it run unasked).</summary>
     private List<ScriptToolInfo> EffectiveTools(string? projectId)
     {
         var project = (ProjectScope(projectId)?.Tools ?? []).Where(tool => tool.Spec is not null && IsTrusted(tool)).ToList();
         var names = project.Select(tool => tool.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return [.. project, .. UserScope().Tools.Where(tool => tool.Spec is not null && !names.Contains(tool.Name))];
+        return [.. project, .. UserScope().Tools.Where(tool => tool.Spec is not null && IsTrusted(tool) && !names.Contains(tool.Name))];
     }
 
+    /// <summary>Whether the person trusted <paramref name="tool"/> as its folder is now. Security review 2026-12-17 (H3): user tools too,
+    /// since an allowed write could drop one into <c>&lt;data&gt;\tools</c>.</summary>
     private bool IsTrusted(ScriptToolInfo tool)
     {
-        if (tool.Scope == SkillFiles.UserScope) return true;
         if (tool.Hash.Length == 0) return false;
         lock (gate) return trusted.TryGetValue(TrustKey(tool.Path), out var hash) && hash == tool.Hash;
+    }
+
+    /// <summary>Once per data folder (security review 2026-12-17, H3): the user tools found the first time this version starts are trusted
+    /// as they are, since until then every user tool was. A tool that appears later needs the person's trust.</summary>
+    private void SeedUserTrust()
+    {
+        lock (gate)
+        {
+            if (userSeeded) return;
+            foreach (var tool in scopes[UserKey].Tools.Where(tool => tool.Spec is not null && tool.Hash.Length > 0))
+                trusted[TrustKey(tool.Path)] = tool.Hash;
+            userSeeded = true;
+            SaveTrust();
+        }
     }
 
     /// <summary>Rescans every folder; when something changed (or <paramref name="force"/>), reinstalls and signals <c>tools</c>.</summary>
@@ -447,23 +479,32 @@ internal sealed class SkillsArea : IDisposable
 
     private static string TrustKey(string path) => Normalize(path) ?? path;
 
-    private static Dictionary<string, string> LoadTrust(string path)
+    /// <summary>The trusted hashes, and whether the user tools were seeded. A version 1 file (hashes of the JSON alone, project tools only)
+    /// trusts nothing any more: its hashes never match a folder hash, so project tools need trust again (M7).</summary>
+    private static (Dictionary<string, string> Trusted, bool UserSeeded) LoadTrust(string path)
     {
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (!File.Exists(path)) return map;
+        if (!File.Exists(path)) return (map, false);
+        var seeded = false;
         try
         {
-            if (JsonNode.Parse(File.ReadAllText(path))?["trusted"] is JsonObject entries)
+            var root = JsonNode.Parse(File.ReadAllText(path));
+            if (root?["trusted"] is JsonObject entries)
                 foreach (var (key, value) in entries)
                     if (value is JsonValue hash && hash.TryGetValue<string>(out var text)) map[key] = text;
+            seeded = root?["userToolsSeeded"] is JsonValue flag && flag.TryGetValue<bool>(out var done) && done;
         }
-        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException) { /* Unreadable: nothing is trusted. */ }
-        return map;
+        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
+        {
+            // Unreadable: nothing is trusted, and seeding does not run again over a file it can't read.
+            return (map, true);
+        }
+        return (map, seeded);
     }
 
     private void SaveTrust()
     {
-        var json = new JsonObject { ["version"] = 1, ["trusted"] = new JsonObject([.. trusted.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+        var json = new JsonObject { ["version"] = 2, ["userToolsSeeded"] = userSeeded, ["trusted"] = new JsonObject([.. trusted.OrderBy(pair => pair.Key, StringComparer.Ordinal)
             .Select(pair => new KeyValuePair<string, JsonNode?>(pair.Key, pair.Value))]) };
         var temporary = statePath + ".tmp";
         File.WriteAllText(temporary, json.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
@@ -508,23 +549,34 @@ internal sealed class SkillsArea : IDisposable
         return json;
     }
 
-    /// <summary>PATCH /script-tools/{name}: trusts (or untrusts) a project script tool as its file is now.</summary>
+    /// <summary>PATCH /script-tools/{name}: trusts (or untrusts) a script tool as its folder is now: a project's with
+    /// <paramref name="projectId"/>, else the user's (security review 2026-12-17, H3: user tools need trust too).</summary>
     public JsonObject SetTrust(string name, string? projectId, bool trust)
     {
+        // Under the reload lock: a watcher reload that scanned before a file changed must not replace this scan's list after it.
+        lock (reloading) return SetTrustScanned(name, projectId, trust);
+    }
+
+    private JsonObject SetTrustScanned(string name, string? projectId, bool trust)
+    {
+        // The folder as it is now: trust covers exactly what the person saw.
+        ScriptToolInfo found;
         if (projectId is null)
         {
-            var user = UserScope().Tools.FirstOrDefault(tool => tool.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            var user = ScanUser();
+            lock (gate) scopes[UserKey] = user;
+            found = user.Tools.FirstOrDefault(tool => tool.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
                 ?? throw new DeskException("not_found", $"No user script tool {name}.");
-            if (!trust) throw new DeskException("invalid", "User script tools are always trusted; give projectId for a project's script tool.");
-            return Describe(user);
         }
-        var project = RequireProject(projectId);
-        // The file as it is now: trust covers exactly what the person saw.
-        var scanned = ScanProject(project);
-        lock (gate) scopes[project.Id] = scanned;
-        var found = scanned.Tools.FirstOrDefault(tool => tool.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-            ?? throw new DeskException("not_found", $"No script tool {name} in project {projectId}.");
-        if (trust && found.Hash.Length == 0) throw new DeskException("invalid", $"{found.Path} could not be read: {found.Error}");
+        else
+        {
+            var project = RequireProject(projectId);
+            var scanned = ScanProject(project);
+            lock (gate) scopes[project.Id] = scanned;
+            found = scanned.Tools.FirstOrDefault(tool => tool.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                ?? throw new DeskException("not_found", $"No script tool {name} in project {projectId}.");
+        }
+        if (trust && found.Hash.Length == 0) throw new DeskException("invalid", $"{found.Path} can't be trusted: {found.Error}");
         lock (gate)
         {
             if (trust) trusted[TrustKey(found.Path)] = found.Hash;
@@ -543,6 +595,7 @@ internal sealed class SkillsArea : IDisposable
         public string SessionId { get; } = sessionId;
         public string Cwd { get; } = cwd;
         public volatile string? ProjectId;
-        public Dictionary<string, string> Effects { get; set; } = new(StringComparer.Ordinal);
+        /// <summary>The tool names whose calls never ask: the user's trusted read tools.</summary>
+        public HashSet<string> Unasked { get; set; } = new(StringComparer.Ordinal);
     }
 }

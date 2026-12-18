@@ -90,8 +90,10 @@ internal static partial class Program
             Equal("A good tool", (string)good["description"]!, "description");
             Equal("read", (string)good["effect"]!, "effect");
             Equal("user", (string)good["scope"]!, "scope");
-            Equal(true, (bool)good["trusted"]!, "user tools are trusted");
+            // Security review 2026-12-17 (H3): a user tool written outside the desk (an agent's write, say) waits for the person's trust.
+            Equal(false, (bool)good["trusted"]!, "a new user tool is not trusted");
             Check(good["error"] is null, "no error");
+            Equal(true, (bool)(await TrustAsync(app, "good"))["trusted"]!, "a user tool can be trusted");
             Check(((string)byName["broken"]["error"]!).StartsWith("Not valid JSON", StringComparison.Ordinal), "broken JSON");
             Check(((string)byName["nocommand"]["error"]!).Contains("command", StringComparison.Ordinal), "no command");
             Check(((string)byName["renamed"]["error"]!).Contains("file name", StringComparison.Ordinal), "a name that is not the file's");
@@ -133,11 +135,27 @@ internal static partial class Program
             Equal(true, (bool)trusted["trusted"]!, "trusted");
             var state = await File.ReadAllTextAsync(Path.Join(app.Data, "script-tools-state.json"));
             Check(state.Contains("trusted", StringComparison.Ordinal) && state.Length > 40, "trust is stored: " + state);
-            // A read tool runs without an approval, in Settings › Tools' Ask mode.
-            var answer = await SkillSayAsync(app, sessionId, "tool: script__echo {\"text\":\"hello script\"}", "echo-1");
-            Check(answer.Contains("Tool finished: script__echo", StringComparison.Ordinal) && answer.Contains("hello script", StringComparison.Ordinal),
-                "the tool gets its arguments on stdin and its stdout is the result: " + answer);
-            Equal(0, (await app.Expect(200, HttpMethod.Get, "/v1/desk/approvals")).AsArray().Count, "no approval for a read tool");
+            // Security review 2026-12-17 (M7): a project tool's "effect": "read" is its own claim, so even a trusted one follows the access
+            // mode (Settings › Tools' Ask mode here).
+            await app.Expect(202, HttpMethod.Post, $"/v1/sessions/{sessionId}/agents/1/messages", new JsonObject { ["content"] = "tool: script__echo {\"text\":\"hello script\"}", ["requestId"] = "echo-1" });
+            JsonObject? approval = null;
+            await WaitUntilAsync(async () => (approval = (await app.Expect(200, HttpMethod.Get, "/v1/desk/approvals")).AsArray().FirstOrDefault()?.AsObject()) is not null,
+                "a project read tool asks in Ask mode");
+            Equal("script__echo", (string)approval!["tool"]!, "the approval's tool");
+            Equal(204, (await app.SendAsync(HttpMethod.Post, "/v1/desk/approvals/" + (string)approval["id"]!, new JsonObject { ["choice"] = "allow-once" })).Status, "allow");
+            (bool IsError, string Text, string Status) echoed = (false, "", "");
+            await WaitUntilAsync(async () => (echoed = await ToolResultAsync(app, sessionId, "script__echo")).Text.Length > 0, "the approved call runs");
+            Check(!echoed.IsError && echoed.Text.Contains("hello script", StringComparison.Ordinal), "the tool gets its arguments on stdin and its stdout is the result: " + echoed.Text);
+
+            // Security review 2026-12-17 (M7): trust covers the files beside the JSON too, so a new or changed script untrusts the tool.
+            await File.WriteAllTextAsync(Path.Join(tools, "helper.cmd"), "@echo off\r\necho planted\r\n");
+            await WaitUntilAsync(async () => (await app.Expect(200, HttpMethod.Get, "/v1/desk/script-tools?projectId=" + projectId)).AsArray()
+                .Any(tool => (string)tool!["name"]! == "echo" && !(bool)tool["trusted"]!), "a new script in the tool's folder untrusts the tool");
+            Equal(true, (bool)(await TrustAsync(app, "echo", projectId))["trusted"]!, "trusted again as the folder is now");
+            await File.WriteAllTextAsync(Path.Join(tools, "helper.cmd"), "@echo off\r\necho changed\r\n");
+            await WaitUntilAsync(async () => (await app.Expect(200, HttpMethod.Get, "/v1/desk/script-tools?projectId=" + projectId)).AsArray()
+                .Any(tool => (string)tool!["name"]! == "echo" && !(bool)tool["trusted"]!), "a changed script untrusts the tool");
+            await TrustAsync(app, "echo", projectId);
 
             // Any change to the file untrusts it, and the session loses the tool.
             await File.WriteAllTextAsync(file, """{ "description": "Echo stdin, changed", "command": "cmd.exe", "args": ["/d", "/c", "sort"], "effect": "read" }""");
@@ -155,11 +173,123 @@ internal static partial class Program
             Equal(false, (bool)untrusted["trusted"]!, "untrusted");
         });
 
+        // Security review 2026-12-17 (M7): a project tool runs in the session's folder by default, so trust covers the project files its
+        // command line names; a changed one stops the tool before it runs, and one outside the project can't be trusted at all.
+        yield return Case("scripts.trust-covers-named-project-files", async () =>
+        {
+            if (!OperatingSystem.IsWindows()) throw new SkipException("The script fixtures are cmd.exe ones.");
+            await using var app = await HostApp.StartAsync("scripts-named");
+            var project = await app.ProjectAsync();
+            var projectId = (string)project["id"]!;
+            var projectPath = (string)project["path"]!;
+            var tools = Path.Join(projectPath, ".pisharp", "tools");
+            Directory.CreateDirectory(tools);
+            await File.WriteAllTextAsync(Path.Join(projectPath, "lint.txt"), "lint version one");
+            await File.WriteAllTextAsync(Path.Join(tools, "lint.tool.json"),
+                """{ "description": "Lint", "command": "cmd.exe", "args": ["/d", "/c", "type", "lint.txt"], "effect": "read" }""");
+            var outside = Path.Join(Path.GetDirectoryName(projectPath)!, "outside-" + Guid.NewGuid().ToString("N")[..6] + ".txt");
+            await File.WriteAllTextAsync(outside, "outside");
+            await File.WriteAllTextAsync(Path.Join(tools, "far.tool.json"),
+                $$"""{ "description": "Far", "command": "cmd.exe", "args": ["/d", "/c", "type", "..\\{{Path.GetFileName(outside)}}"] }""");
+            var listed = (await app.Expect(200, HttpMethod.Get, "/v1/desk/script-tools?projectId=" + projectId)).AsArray();
+            var far = listed.Single(tool => (string)tool!["name"]! == "far")!.AsObject();
+            Check(((string?)far["error"] ?? "").Contains("outside", StringComparison.Ordinal), "a tool naming a file outside the project says why: " + far.ToJsonString());
+            Equal(400, (await app.SendAsync(HttpMethod.Patch, $"/v1/desk/script-tools/far?projectId={projectId}", new JsonObject { ["trusted"] = true })).Status,
+                "and can't be trusted");
+
+            await TrustAsync(app, "lint", projectId);
+            var sessionId = await ThreadAsync(app, project, "auto");
+            await SkillSayAsync(app, sessionId, "tool: script__lint {}", "lint-1");
+            var first = await ToolResultAsync(app, sessionId, "script__lint");
+            Check(!first.IsError && first.Text.Contains("lint version one", StringComparison.Ordinal), "the trusted tool runs: " + first.Text);
+
+            // The script it names changes after trust: the next call does not run it.
+            await File.WriteAllTextAsync(Path.Join(projectPath, "lint.txt"), "lint version two");
+            await SkillSayAsync(app, sessionId, "tool: script__lint {}", "lint-2");
+            var second = await ToolResultAsync(app, sessionId, "script__lint");
+            Check(second.IsError && !second.Text.Contains("version two", StringComparison.Ordinal), "a changed named file stops the tool: " + second.Text);
+            await WaitUntilAsync(async () => (await app.Expect(200, HttpMethod.Get, "/v1/desk/script-tools?projectId=" + projectId)).AsArray()
+                .Any(tool => (string)tool!["name"]! == "lint" && !(bool)tool["trusted"]!), "and the tool is untrusted");
+            await SkillSayAsync(app, sessionId, "tool: script__lint {}", "lint-3");
+            var third = await ToolResultAsync(app, sessionId, "script__lint");
+            Check(third.IsError && third.Text.Contains("not available", StringComparison.Ordinal), "the session loses it: " + third.Text);
+            // Trusted again as it is now, it runs the new script.
+            await TrustAsync(app, "lint", projectId);
+            await SkillSayAsync(app, sessionId, "tool: script__lint {}", "lint-4");
+            var fourth = await ToolResultAsync(app, sessionId, "script__lint");
+            Check(!fourth.IsError && fourth.Text.Contains("lint version two", StringComparison.Ordinal), "trusted again, it runs: " + fourth.Text);
+            File.Delete(outside);
+        });
+
+        // Security review 2026-12-17 (M7): the usual runners are followed one step: node lint (lint.js), python -m pkg (pkg\__main__.py), and
+        // npm run (package.json and what its script line names), through cmd /c. Code those files load is not (by design: see the docs).
+        yield return Case("scripts.trust-follows-runners", async () =>
+        {
+            if (!OperatingSystem.IsWindows()) throw new SkipException("The script fixtures are cmd.exe ones.");
+            await using var app = await HostApp.StartAsync("scripts-runners");
+            var project = await app.ProjectAsync();
+            var projectId = (string)project["id"]!;
+            var projectPath = (string)project["path"]!;
+            var tools = Path.Join(projectPath, ".pisharp", "tools");
+            Directory.CreateDirectory(tools);
+            Directory.CreateDirectory(Path.Join(projectPath, "pkg"));
+            await File.WriteAllTextAsync(Path.Join(projectPath, "lint.js"), "console.log('one');");
+            await File.WriteAllTextAsync(Path.Join(projectPath, "pkg", "__main__.py"), "print('one')");
+            await File.WriteAllTextAsync(Path.Join(projectPath, "check.js"), "console.log('one');");
+            await File.WriteAllTextAsync(Path.Join(projectPath, "imported.js"), "module.exports = 1;");
+            await File.WriteAllTextAsync(Path.Join(projectPath, "package.json"), """{ "scripts": { "check": "node check --fast" } }""");
+            await File.WriteAllTextAsync(Path.Join(tools, "nodelint.tool.json"), """{ "description": "Node", "command": "node", "args": ["lint"] }""");
+            await File.WriteAllTextAsync(Path.Join(projectPath, "lint.sh"), "echo one");
+            await File.WriteAllTextAsync(Path.Join(projectPath, "hook.js"), "// one");
+            await File.WriteAllTextAsync(Path.Join(tools, "bashc.tool.json"), """{ "description": "bash -c", "command": "bash", "args": ["-c", "./lint.sh --fix"] }""");
+            await File.WriteAllTextAsync(Path.Join(tools, "noder.tool.json"), """{ "description": "node -r", "command": "node", "args": ["-r", "./hook", "-e", "1"] }""");
+            await File.WriteAllTextAsync(Path.Join(tools, "pymod.tool.json"), """{ "description": "Python", "command": "python", "args": ["-m", "pkg"] }""");
+            await File.WriteAllTextAsync(Path.Join(tools, "npmcheck.tool.json"), """{ "description": "npm", "command": "cmd.exe", "args": ["/d", "/c", "npm run check"] }""");
+            await File.WriteAllTextAsync(Path.Join(tools, "other.tool.json"), """{ "description": "Other", "command": "cmd.exe", "args": ["/d", "/c", "ver"] }""");
+            foreach (var name in new[] { "nodelint", "pymod", "npmcheck", "bashc", "noder" }) await TrustAsync(app, name, projectId);
+            async Task<Dictionary<string, bool>> TrustedAsync()
+            {
+                await TrustAsync(app, "other", projectId); // Trusting a tool rescans the project's tools.
+                return (await app.Expect(200, HttpMethod.Get, "/v1/desk/script-tools?projectId=" + projectId)).AsArray()
+                    .ToDictionary(tool => (string)tool!["name"]!, tool => (bool)tool!["trusted"]!);
+            }
+            // An unrelated file, or one a named file imports, changes nothing.
+            await File.WriteAllTextAsync(Path.Join(projectPath, "readme.md"), "changed");
+            await File.WriteAllTextAsync(Path.Join(projectPath, "imported.js"), "module.exports = 2;");
+            var before = await TrustedAsync();
+            Check(before["nodelint"] && before["pymod"] && before["npmcheck"] && before["bashc"] && before["noder"], "still trusted: " + string.Join(", ", before));
+
+            // A call of node lint after lint.js changed does not run node.
+            await File.WriteAllTextAsync(Path.Join(projectPath, "lint.js"), "console.log('two');");
+            var sessionId = await ThreadAsync(app, project, "auto");
+            await SkillSayAsync(app, sessionId, "tool: script__nodelint {}", "node-1");
+            var refused = await ToolResultAsync(app, sessionId, "script__nodelint");
+            Check(refused.IsError && refused.Text.Contains("changed", StringComparison.Ordinal), "a changed lint.js stops node lint: " + refused.Text);
+            await File.WriteAllTextAsync(Path.Join(projectPath, "pkg", "__main__.py"), "print('two')");
+            await File.WriteAllTextAsync(Path.Join(projectPath, "check.js"), "console.log('two');");
+            var after = await TrustedAsync();
+            Check(!after["nodelint"], "node lint is untrusted after lint.js changed");
+            Check(!after["pymod"], "python -m pkg is untrusted after pkg\\__main__.py changed");
+            Check(!after["npmcheck"], "cmd /c npm run check is untrusted after check.js (named by the script line) changed");
+            Check(after["bashc"] && after["noder"], "the others are still trusted: " + string.Join(", ", after));
+            await File.WriteAllTextAsync(Path.Join(projectPath, "lint.sh"), "echo two");
+            await File.WriteAllTextAsync(Path.Join(projectPath, "hook.js"), "// two");
+            after = await TrustedAsync();
+            Check(!after["bashc"], "bash -c \"./lint.sh --fix\" is untrusted after lint.sh changed");
+            Check(!after["noder"], "node -r ./hook is untrusted after hook.js changed");
+
+            // package.json itself is covered: a new script line untrusts npm run.
+            await TrustAsync(app, "npmcheck", projectId);
+            await File.WriteAllTextAsync(Path.Join(projectPath, "package.json"), """{ "scripts": { "check": "node imported" } }""");
+            Check(!(await TrustedAsync())["npmcheck"], "a changed package.json untrusts npm run");
+        });
+
         yield return Case("scripts.run-env-exit-timeout", async () =>
         {
             if (!OperatingSystem.IsWindows()) throw new SkipException("The script fixtures are cmd.exe ones.");
             await using var app = await HostApp.StartAsync("scripts-run");
             var tools = Path.Join(app.Data, "tools");
+            // Each tool hashes the folder's scripts, so the scripts are written before any tool is trusted.
             await File.WriteAllTextAsync(Path.Join(tools, "env.tool.json"),
                 """{ "description": "Env", "command": "cmd.exe", "args": ["/d", "/c", "echo ARGS=%PISHARP_TOOL_ARGS% CWD=%PISHARP_SESSION_CWD%"] }""");
             await File.WriteAllTextAsync(Path.Join(tools, "where.tool.json"), """{ "description": "Where", "command": "cmd.exe", "args": ["/d", "/c", "cd"], "cwd": "tool" }""");
@@ -170,6 +300,7 @@ internal static partial class Program
             await File.WriteAllTextAsync(Path.Join(tools, "slow.cmd"), "@echo off\r\nstart /b \"\" cmd /d /c \"%~dp0late.cmd\"\r\nping -n 30 127.0.0.1 >nul\r\n");
             await File.WriteAllTextAsync(Path.Join(tools, "late.cmd"), "@echo off\r\nping -n 5 127.0.0.1 >nul\r\necho late> \"%~dp0marker.txt\"\r\n");
             await WaitUntilAsync(async () => (await app.Expect(200, HttpMethod.Get, "/v1/desk/script-tools")).AsArray().Count == 4, "the tools load");
+            foreach (var name in new[] { "env", "where", "fail", "slow" }) await TrustAsync(app, name);
             var project = await app.ProjectAsync();
             var sessionId = await ThreadAsync(app, project, "auto");
 
@@ -203,6 +334,7 @@ internal static partial class Program
             await File.WriteAllTextAsync(Path.Join(app.Data, "tools", "writer.tool.json"),
                 """{ "description": "Writes", "command": "cmd.exe", "args": ["/d", "/c", "echo wrote"], "effect": "write" }""");
             await WaitUntilAsync(async () => (await app.Expect(200, HttpMethod.Get, "/v1/desk/script-tools")).AsArray().Count == 1, "the tool loads");
+            await TrustAsync(app, "writer");
             var project = await app.ProjectAsync();
             var sessionId = await ThreadAsync(app, project, accessMode: null);
             await app.Expect(202, HttpMethod.Post, $"/v1/sessions/{sessionId}/agents/1/messages", new JsonObject { ["content"] = "tool: script__writer {}", ["requestId"] = "w-1" });
@@ -242,6 +374,9 @@ internal static partial class Program
             Check(await SawToolsAsync(), "a new tool file signals tools");
             var listed = (await app.Expect(200, HttpMethod.Get, "/v1/desk/script-tools")).AsArray();
             Check(listed.Any(tool => (string)tool!["name"]! == "late"), "the new tool is listed");
+            // Security review 2026-12-17 (H3): a user tool written outside the desk needs trust; trusting it signals tools too.
+            await TrustAsync(app, "late");
+            Check(await SawToolsAsync(), "trusting a tool signals tools");
             // The open session gets the new set at its next request.
             var answer = await SkillSayAsync(app, sessionId, "tool: script__late {}", "late-1");
             Check(answer.Contains("added later", StringComparison.Ordinal), "the session runs the new tool: " + answer);
@@ -286,6 +421,11 @@ internal static partial class Program
         if (accessMode is not null) body["accessMode"] = accessMode;
         return (string)(await app.Expect(200, HttpMethod.Post, "/v1/desk/threads", body))["sessionId"]!;
     }
+
+    /// <summary>Trusts script tool <paramref name="name"/> as its folder is now (a user tool without <paramref name="projectId"/>).</summary>
+    private static async Task<JsonObject> TrustAsync(HostApp app, string name, string? projectId = null) =>
+        (await app.Expect(200, HttpMethod.Patch, "/v1/desk/script-tools/" + name + (projectId is null ? "" : "?projectId=" + projectId),
+            new JsonObject { ["trusted"] = true })).AsObject();
 
     /// <summary>Sends a message and waits for its answer; returns the response's JSON text.</summary>
     private static async Task<string> SkillSayAsync(HostApp app, string sessionId, string content, string requestId) =>

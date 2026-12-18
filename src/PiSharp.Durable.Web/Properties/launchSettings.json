@@ -2,7 +2,8 @@
   "profiles": {
     "PiSharp.Durable.Web": {
       "commandName": "Project",
-      "launchBrowser": true,
+      "commandLineArgs": "--open",
+      "launchBrowser": false,
       "applicationUrl": "http://127.0.0.1:5181",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"

@@ -1,6 +1,6 @@
 name: Security audit
 
-# Weekly scheduled and manual NuGet vulnerability audit across PiSharp.slnx.
+# Weekly scheduled and manual vulnerability audit: NuGet across PiSharp.slnx, and the npm lock files of the website and the Pi runtime.
 # Directory.Build.props keeps NuGetAudit=false so offline builds and deterministic restores never reach the network;
 # this workflow explicitly enables NuGetAudit=true against nuget.org and records any moderate+ advisories.
 on:
@@ -21,9 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
@@ -91,11 +91,70 @@ jobs:
             }
           '
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: nuget-security-audit
           path: |
             ${{ runner.temp }}/restore-audit.log
             ${{ runner.temp }}/nuget-vulnerabilities.json
+          if-no-files-found: warn
+
+  # Security review 2026-12-17 (L16): the npm lock files that matter. website/ builds pisharp.ai; the Pi runtime fixture is the package
+  # set the CLI installs for TypeScript extensions (move it to the new fixture with each Pi sync). The audit reads the lock files only
+  # and installs nothing. Like the NuGet audit, high and critical advisories fail the job; the rest are listed in the summary.
+  npm-audit:
+    name: npm vulnerability audit (${{ matrix.directory }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: [website, tools/NodeBridge/runtime-fixture-190]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: ${{ matrix.directory }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Audit the lock file
+        shell: bash
+        working-directory: ${{ matrix.directory }}
+        env:
+          AUDIT_DIRECTORY: ${{ matrix.directory }}
+        run: |
+          # npm audit exits non-zero whenever it finds anything; the script below decides.
+          npm audit --package-lock-only --json > "$RUNNER_TEMP/npm-audit.json" || true
+          node -e '
+            const fs = require("fs");
+            const data = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/npm-audit.json", "utf8"));
+            if (!data.metadata?.vulnerabilities) {
+              console.error("npm audit returned no report: " + JSON.stringify(data.error ?? data).slice(0, 500));
+              process.exit(1);
+            }
+            const findings = Object.values(data.vulnerabilities ?? {});
+            const lines = [`# npm audit: \`${process.env.AUDIT_DIRECTORY}\``, ""];
+            if (findings.length === 0) lines.push("No known vulnerable packages in `package-lock.json`.");
+            else {
+              lines.push("| Severity | Package | Range | Direct | Fix available |", "| --- | --- | --- | --- | --- |");
+              for (const f of findings) lines.push(`| ${f.severity} | \`${f.name}\` | \`${f.range}\` | ${f.isDirect ? "yes" : "no"} | ${f.fixAvailable ? "yes" : "no"} |`);
+            }
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+            const counts = data.metadata.vulnerabilities;
+            console.log(`Vulnerable packages: ${JSON.stringify(counts)}`);
+            if ((counts.high ?? 0) + (counts.critical ?? 0) > 0) {
+              console.error(`Found ${counts.high ?? 0} high and ${counts.critical ?? 0} critical advisories.`);
+              process.exitCode = 1;
+            }
+          '
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: npm-security-audit-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/npm-audit.json
           if-no-files-found: warn

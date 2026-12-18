@@ -184,6 +184,10 @@ internal static partial class Program
             using var export = await hub.Http.GetAsync(new Uri(hub.Base, "/api/devices/local/v1/preferences/default/export"));
             Equal(200, (int)export.StatusCode, "export through the proxy");
             Check(export.Content.Headers.ContentDisposition?.DispositionType == "attachment", "the export downloads");
+            // Security review 2026-12-17 (M9): as JSON the browser must not sniff, sandboxed if it is ever opened.
+            Equal("application/json", export.Content.Headers.ContentType?.MediaType, "the export's type");
+            Equal("nosniff", string.Join("", export.Headers.GetValues("X-Content-Type-Options")), "nosniff");
+            Check(string.Join("", export.Headers.GetValues("Content-Security-Policy")).StartsWith("sandbox", StringComparison.Ordinal), "a sandbox policy");
             var revision = saved.Body!["revision"]!.GetValue<long>();
             Equal(200, (await hub.SendAsync(HttpMethod.Delete, $"/api/devices/local/v1/preferences/default?expectedRevision={revision}", null)).Status, "deleted");
             Equal(0L, (await hub.Get("/api/devices/local/v1/preferences/default")).Body!["revision"]!.GetValue<long>(), "the profile starts over");

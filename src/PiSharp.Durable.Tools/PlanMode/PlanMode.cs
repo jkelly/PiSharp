@@ -16,7 +16,10 @@ namespace PiSharp.Durable.Tools;
 /// selection, creates the plan directory and calls <see cref="EnterAsync"/>. While in plan mode the conversation's stored selection adds
 /// <c>plan-mode</c> and its tool filter allows only <see cref="DefaultAllowedTools"/> (or <see cref="PlanModeOptions.AllowedTools"/>);
 /// <c>bash</c> and <c>powershell</c> stay available and unrestricted by owner decision, so plan mode does not stop the agent from changing
-/// files through the shell.
+/// files through the shell. Security review 2026-12-17 (M6): the hosts with an approval layer (the Web Agent and PiSharp Desktop, through
+/// the Workbench's WebApproval) make every shell call in plan mode ask, whatever the access mode (Auto included); only a command the person
+/// allowed for that session runs without asking. A host without such a layer gives no such guarantee: plan mode there confines
+/// write and edit only.
 /// </summary>
 public static class PlanMode
 {

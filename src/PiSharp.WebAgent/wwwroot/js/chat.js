@@ -585,7 +585,9 @@ function initChat(root) {
     approvalModal.querySelector('[data-approval-call]').textContent = call.length > 14 ? `${call.slice(0, 13)}…` : call;
     const detail = card.querySelector('[data-approval-detail]');
     approvalModal.querySelector('[data-approval-input-label]').textContent = detail?.dataset.command === 'true' ? 'Command' : 'Arguments';
-    approvalModal.querySelector('[data-approval-input]').textContent = detail?.textContent ?? '';
+    // Security review 2026-12-17 (L2): the dialog shows the whole command (the card's "Show all" text), not the card's cut preview.
+    const full = card.querySelector('[data-approval-full]');
+    approvalModal.querySelector('[data-approval-input]').textContent = (full ?? detail)?.textContent ?? '';
     approvalModal.querySelector('[data-approval-raw-view]').textContent = card.querySelector('[data-approval-raw]')?.textContent ?? '';
   }
 

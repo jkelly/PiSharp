@@ -86,6 +86,9 @@ internal static partial class Program
             await WaitUntilAsync(async () =>
             {
                 if (hub.process.HasExited) throw new InvalidOperationException("The hub exited: " + hub.Log);
+                // Security review 2026-12-17 (M1): every request needs this start's token, from access.json in the hub's data folder.
+                if (PiSharp.Web.Common.LocalAccess.ReadToken(Path.Join(hub.Root, "hub", "access.json"), hub.process.Id) is not { } token) return false;
+                hub.Http.DefaultRequestHeaders.Authorization ??= new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
                 try { return (await hub.Http.GetAsync(new Uri(hub.Base, "/api/network"))).IsSuccessStatusCode; }
                 catch (HttpRequestException) { return false; }
             }, "the hub answers", TimeSpan.FromSeconds(60));

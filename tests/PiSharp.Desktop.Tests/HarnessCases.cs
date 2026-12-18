@@ -154,5 +154,67 @@ internal static partial class Program
             agyVm.Composer.Picker.Model = agyVm.Composer.Picker.Models.First(m => m.Id == "orchestrator");
             Check(!agyVm.Composer.ShowThinkingChip, "fixed-effort orchestrator hides Effort chip");
         }),
+
+        // Security review 2026-12-17 (M8): before the first external harness in a folder, the app asks to trust it, naming the folder's
+        // agent configuration; a "no" starts nothing. A thread the host refuses (forbidden) asks the same, then sends again.
+        Case("harnesses.new-thread-asks-to-trust-the-folder-first", async () =>
+        {
+            await using var host = await FakeHost.StartAsync();
+            var trusted = false;
+            var refusedOnce = false;
+            host.Respond = request =>
+            {
+                if (request.Path == "/v1/desk/harnesses/trust/p1")
+                {
+                    if (request.Method == "PUT") trusted = request.Body?["trusted"]?.GetValue<bool>() == true;
+                    return (200, new JsonObject
+                    {
+                        ["projectId"] = "p1", ["path"] = @"C:\repo", ["trusted"] = trusted,
+                        ["warnings"] = new JsonArray(".claude/ — Claude Code settings: hooks run commands"),
+                    }.ToJsonString());
+                }
+                if (request.Path == "/v1/desk/threads" && request.Method == "POST")
+                    return (200, """{"sessionId":"ext_antigravity_9","agentId":1,"name":"Agy","harness":"antigravity","projectId":"p1"}""");
+                if (request.Path == "/v1/desk/threads/ext_antigravity_7/messages" && !refusedOnce)
+                {
+                    refusedOnce = true;
+                    return (403, """{"error":{"code":"forbidden","message":"Trust the folder first."}}""");
+                }
+                return HarnessRoutes(request);
+            };
+            var connected = await host.ServicesAsync();
+            var shell = new NullShell { Confirms = false };
+            var services = new AppServices { Host = connected.Host, Ui = connected.Ui, Shell = shell };
+            var unified = new DeskModelCatalog().WithHarnesses(await services.Host.Desk.HarnessesAsync());
+            var project = new DeskProject { Id = "p1", Name = "Repo", Path = Path.GetTempPath() };
+            DeskThread? started = null;
+            var dialog = new NewThreadViewModel(services, [project], unified, project, thread => started = thread);
+            dialog.Picker.Provider = dialog.Picker.Providers.First(p => p.Id == "antigravity");
+
+            await dialog.StartCommand.ExecuteAsync(null);
+            Equal(HarnessTrustPrompt.Title, shell.Confirmed.SingleOrDefault(), "asked to trust the folder");
+            Equal(HarnessTrustPrompt.Declined, dialog.Error, "a no starts nothing");
+            Check(started is null && !host.Seen.Any(r => r.Method == "POST" && r.Path == "/v1/desk/threads"), "no thread was created");
+            Check(HarnessTrustPrompt.Text(await services.Host.Desk.HarnessFolderTrustAsync("p1"), "Antigravity").Contains(".claude/", StringComparison.Ordinal),
+                "the question names .claude/");
+
+            shell.Confirms = true;
+            await dialog.StartCommand.ExecuteAsync(null);
+            Check(trusted, "a yes trusts the folder");
+            Equal("ext_antigravity_9", started?.SessionId, "then the thread starts");
+            var seen = host.Seen.ToList();
+            var put = seen.FindIndex(r => r.Method == "PUT" && r.Path == "/v1/desk/harnesses/trust/p1");
+            var post = seen.FindIndex(r => r.Method == "POST" && r.Path == "/v1/desk/threads");
+            Check(put >= 0 && put < post, "trusted before the thread was created");
+
+            // A thread from before folder trust: the host refuses, the app asks and sends again.
+            trusted = false;
+            shell.Confirmed.Clear();
+            var old = new DeskThread { SessionId = "ext_antigravity_7", AgentId = 1, Name = "Old", Harness = "antigravity", ProjectId = "p1" };
+            using var vm = new ThreadViewModel(services, old, project, unified);
+            await vm.SendAsync("hello", "followUp");
+            Equal(2, host.Seen.Count(r => r.Method == "POST" && r.Path == "/v1/desk/threads/ext_antigravity_7/messages"), "sent again after trusting");
+            Equal(HarnessTrustPrompt.Title, shell.Confirmed.SingleOrDefault(), "asked once");
+        }),
     ];
 }

@@ -389,7 +389,8 @@ public sealed class SessionCopyService
                 8192, FileOptions.Asynchronous | FileOptions.SequentialScan));
         }
         public ValueTask<Stream> CreateNewTemporaryAsync(string path) => ValueTask.FromResult<Stream>(new FileStream(path,
-            FileMode.CreateNew, FileAccess.Write, FileShare.None, 8192, FileOptions.Asynchronous | FileOptions.SequentialScan));
+            PiSharp.Sessions.Storage.SessionFileModes.Options(FileMode.CreateNew, FileAccess.Write, FileShare.None, 8192,
+                FileOptions.Asynchronous | FileOptions.SequentialScan)));
         public ValueTask PublishNewAsync(string temporaryPath, string destinationPath)
         { File.Move(temporaryPath, destinationPath, overwrite: false); return ValueTask.CompletedTask; }
         public ValueTask DeleteTemporaryAsync(string path)

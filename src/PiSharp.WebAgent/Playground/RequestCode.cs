@@ -154,11 +154,13 @@ public static class RequestCode
         var model = plan.Model;
         var code = new StringBuilder();
         code.AppendLine("# Run it through this Web Agent: the Spend Guard checks it, runs.db records it, and the account's key stays on the server.");
-        code.AppendLine($"curl -sS {origin}/api/runs \\");
+        // Security review 2026-12-17 (M1): the app answers only with this start's token, so the snippet sends it.
+        code.AppendLine("# Set PISHARP_WEBAGENT_TOKEN to \"token\" in access.json in the Web Agent's data folder first: it changes at each start.");
+        code.AppendLine($"curl -sS -H \"authorization: Bearer $PISHARP_WEBAGENT_TOKEN\" {origin}/api/runs \\");
         code.AppendLine("  -H \"content-type: application/json\" \\");
         code.AppendLine("  --data-binary @run.json        # body: the JSON tab");
         code.AppendLine("# The answer is {\"posted\": true, \"id\": ..., \"events\": ...}, or the Spend Guard's question; then stream the run:");
-        code.Append($"curl -N {origin}/api/runs/<id>/events");
+        code.Append($"curl -N -H \"authorization: Bearer $PISHARP_WEBAGENT_TOKEN\" {origin}/api/runs/<id>/events");
         if (model.Api == "faux")
         {
             code.AppendLine().Append("# The faux provider runs offline: no provider request is made.");

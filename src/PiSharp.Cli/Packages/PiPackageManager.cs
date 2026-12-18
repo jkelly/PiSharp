@@ -841,7 +841,8 @@ internal sealed partial class PiPackageManager
         {
             try
             {
-                var info = new System.Diagnostics.ProcessStartInfo(tool) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+                // Security review 2026-12-17 (H2): the tool from PATH; .NET would look in the current folder first.
+                var info = new System.Diagnostics.ProcessStartInfo(Pi.ProgramPath.Require(tool)) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
                 foreach (var argument in args) info.ArgumentList.Add(argument);
                 using var process = System.Diagnostics.Process.Start(info);
                 process?.StandardOutput.ReadToEnd(); process?.StandardError.ReadToEnd(); process?.WaitForExit();

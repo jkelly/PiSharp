@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using PiSharp.Desktop.Host.LocalLlama;
 using PiSharp.Durable.Client;
@@ -24,13 +25,17 @@ internal static class DeskRoutes
     public static void MapDeskApi(this IEndpointRouteBuilder endpoints, Desk desk, string token, IHostApplicationLifetime lifetime)
     {
         var tokenHash = DeviceTokens.Hash(token);
+        var session = endpoints.ServiceProvider.GetRequiredService<AppSession>();
         var group = endpoints.MapGroup("/v1/desk");
         group.AddEndpointFilter(async (context, next) =>
         {
             var http = context.HttpContext;
-            var isPublicPair = HttpMethods.IsPost(http.Request.Method) &&
-                string.Equals(http.Request.Path.Value?.TrimEnd('/'), "/v1/desk/network/pair", StringComparison.OrdinalIgnoreCase);
-            if (!isPublicPair)
+            var path = http.Request.Path.Value?.TrimEnd('/');
+            // The pairing handshake and the host's proof (security review 2026-12-17, M5) answer without a token.
+            var isPublic = HttpMethods.IsPost(http.Request.Method) &&
+                (string.Equals(path, "/v1/desk/network/pair", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(path, "/v1/desk/host-proof", StringComparison.OrdinalIgnoreCase));
+            if (!isPublic)
             {
                 var presented = http.Request.Headers.Authorization.ToString() is { Length: > 7 } header && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
                     ? header[7..].Trim() : http.Request.Headers["X-DPI-Token"].ToString();
@@ -69,6 +74,22 @@ internal static class DeskRoutes
             return Json(new JsonObject { ["enabled"] = desk.SetAutostart(enabled) });
         });
 
+        // Security review 2026-12-17 (M2, M5): the app session key and the host's proof that it holds the token (HostSecurity.cs).
+        group.MapPost("/app-session", async Task<IResult> (HttpContext http) =>
+        {
+            var body = await BodyAsync(http).ConfigureAwait(false);
+            session.Claim(http, String(body, "key"));
+            return Json(new JsonObject { ["ok"] = true });
+        });
+        group.MapPost("/host-proof", async Task<IResult> (HttpContext http) =>
+        {
+            if (HostGate.IsNetwork(http)) return Error(DurableErrorCodes.Forbidden, "The host proves itself only on this PC.");
+            var body = await BodyAsync(http).ConfigureAwait(false);
+            var nonce = String(body, "nonce");
+            if (nonce is not { Length: >= 16 and <= 256 }) throw new DeskException(DurableErrorCodes.Invalid, "nonce must be 16 to 256 characters.");
+            return Json(new JsonObject { ["proof"] = HostProof.Compute(token, nonce, http.Connection.LocalPort), ["version"] = DataFolder.Version });
+        });
+
         // ─── Projects ───────────────────────────────────────────────────────
         group.MapGet("/projects", async Task<IResult> (HttpContext http) => Json(await desk.ProjectsAsync(http.RequestAborted).ConfigureAwait(false)));
         group.MapPost("/projects", async Task<IResult> (HttpContext http) =>
@@ -88,6 +109,14 @@ internal static class DeskRoutes
         {
             var body = await BodyAsync(http).ConfigureAwait(false);
             var request = body.Deserialize<NewThread>(DeskJson.Options) ?? new NewThread();
+            // Security review 2026-12-17 (M2): an access mode looser than "ask" needs the app (or a peer with the control scope). (M3) A peer
+            // without the control scope gets "ask" whatever Settings › Tools says.
+            if (request.AccessMode is { } requested && requested != "ask") HostGate.RequireAccessChange(http, session);
+            if (http.Items[HostGate.PeerItem] is Network.PairedClientRecord peer && !peer.Scopes.Contains(Network.NetworkScopes.Control, StringComparer.Ordinal))
+                request = request with { AccessMode = "ask" };
+            // (Round 4) Without the app key and without a mode, the thread asks whatever Settings › Tools says, so a script can't start a
+            // thread that inherits a looser global mode. The app (with the key) still gets the global default.
+            if (request.AccessMode is null && !session.Verify(http)) request = request with { AccessMode = "ask" };
             return Json(await desk.CreateThreadAsync(request, http.RequestAborted).ConfigureAwait(false));
         });
         group.MapPatch("/threads/{sessionId}", async (HttpContext http, string sessionId) =>
@@ -97,6 +126,8 @@ internal static class DeskRoutes
             // accessMode: "ask" | "allowList" | "auto", or null for Settings › Tools; checked before anything changes.
             var access = body.ContainsKey("accessMode") ? (true, String(body, "accessMode")) : (false, null);
             if (access.Item2 is { } mode) Desk.ParseMode(mode);
+            // Security review 2026-12-17 (M2): only "ask" is never looser, so anything else (null follows Settings › Tools) needs the app.
+            if (access.Item1 && access.Item2 != "ask") HostGate.RequireAccessChange(http, session);
             // settled / archived: true or false (decision 0019's thread actions: mark done, archive and restore).
             var settled = Flag(body, "settled");
             var archived = Flag(body, "archived");

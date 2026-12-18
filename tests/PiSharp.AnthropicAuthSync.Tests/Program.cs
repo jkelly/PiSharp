@@ -710,13 +710,16 @@ internal static class Program
         var url = interaction.AuthUrl; var state = Param(url, "state")!; var challenge = Param(url, "code_challenge")!;
         Require(url.StartsWith($"https://claude.ai/oauth/authorize?code=true&client_id={ClientId}&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=org%3Acreate_api_key+user%3Aprofile+user%3Ainference+user%3Asessions%3Aclaude_code+user%3Amcp_servers+user%3Afile_upload&code_challenge=", StringComparison.Ordinal));
         Require(url.EndsWith("&code_challenge_method=S256&state=" + state, StringComparison.Ordinal));
-        Equal(Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes(state))), challenge);
+        // Security review 2026-12-17 (L9): the state is independent of the PKCE verifier, which never reaches the browser.
+        var verifier = JsonDocument.Parse(exchange!.Body!).RootElement.GetProperty("code_verifier").GetString()!;
+        Require(verifier.Length == 43 && state.Length == 43 && state != verifier && !url.Contains(verifier, StringComparison.Ordinal), "state must not be the verifier");
+        Equal(Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes(verifier))), challenge);
         Equal("Complete login in your browser, then copy the code Anthropic shows and paste it here.", interaction.Events[0].Instructions);
         var prompt = interaction.Prompts.Single();
         Require(prompt.Message == "Paste the code Anthropic shows after you sign in:" && prompt.Placeholder == "code#state");
         Equal("Exchanging authorization code for tokens...", interaction.Events.Single(item => item.Kind == AnthropicOAuthLoginEventKind.Progress).Message);
         Require(exchange!.ContentType == "application/json" && exchange.Headers["Accept"] == "application/json");
-        BodyEqual($$"""{"grant_type":"authorization_code","client_id":"{{ClientId}}","code":"copied-code","state":"{{state}}","redirect_uri":"https://platform.claude.com/oauth/code/callback","code_verifier":"{{state}}"}""", exchange.Body);
+        BodyEqual($$"""{"grant_type":"authorization_code","client_id":"{{ClientId}}","code":"copied-code","state":"{{state}}","redirect_uri":"https://platform.claude.com/oauth/code/callback","code_verifier":"{{verifier}}"}""", exchange.Body);
     }
 
     private static async Task CopyCodeFailures()
@@ -783,6 +786,12 @@ internal static class Program
         Require(prompt.Message == "Complete login in your browser, or paste the authorization code / redirect URL here:" && prompt.Placeholder == redirect);
         Require(prompt.Token.IsCancellationRequested, "The manual prompt is cancelled once login settles.");
         Require(exchange!.Body!.Contains("\"code\":\"manual-code\"", StringComparison.Ordinal) && exchange.Body.Contains($"\"redirect_uri\":\"{redirect}\"", StringComparison.Ordinal));
+        // Security review 2026-12-17 (L9): the browser sees a random state, never the PKCE verifier; the exchange sends both.
+        var body = JsonDocument.Parse(exchange.Body).RootElement;
+        var state = Param(interaction.AuthUrl, "state")!; var verifier = body.GetProperty("code_verifier").GetString()!;
+        Require(state != verifier && !interaction.AuthUrl.Contains(verifier, StringComparison.Ordinal) && body.GetProperty("state").GetString() == state,
+            "browser login state must be independent of the verifier");
+        Equal(Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes(verifier))), Param(interaction.AuthUrl, "code_challenge"));
     }
 
     private static async Task<(OAuthCredentialSnapshot Credential, string Redirect, Seen Exchange, HttpStatusCode Status, string Page)> LoginThroughCallback(int? port = null)

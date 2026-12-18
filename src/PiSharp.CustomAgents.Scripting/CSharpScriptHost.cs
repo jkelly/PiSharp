@@ -43,7 +43,9 @@ public sealed record CSharpScriptOptions
     public LanguageVersion LanguageVersion { get; init; } = LanguageVersion.Latest;
     /// <summary>When set, only scripts whose SHA-256 (<see cref="CSharpScriptHost.HashOf"/>) is listed compile.</summary>
     public IReadOnlyCollection<string>? TrustedSourceHashes { get; init; }
-    /// <summary>A directory to keep compiled images in across processes; default memory only.</summary>
+    /// <summary>A directory to keep compiled images in across processes; default memory only. Each image is checked against its
+    /// <c>&lt;key&gt;.sha256</c> before it loads; keep the directory writable by the host's user only. Not used with
+    /// <see cref="TrustedSourceHashes"/>.</summary>
     public string? CacheDirectory { get; init; }
 }
 
@@ -226,23 +228,40 @@ public sealed class CSharpScriptHost
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
     }
 
+    // Security review 2026-12-17 (L13): a disk-cached image is code the host runs, so it is checked before it loads. Each image has a
+    // <key>.sha256 file (written last) with the SHA-256 of its dll and pdb; a read hashes the bytes it read and loads those same bytes, and an
+    // image without a matching .sha256 is compiled again. That catches damaged and swapped files, not someone who can rewrite the whole cache
+    // directory, so keep CacheDirectory writable by the host's user only. With TrustedSourceHashes the disk cache is not read at all: an
+    // image there cannot be tied back to a pinned source without compiling it again.
     private Image? ReadCache(string key)
     {
-        if (Options.CacheDirectory is not { } directory) return null;
+        if (Options.CacheDirectory is not { } directory || Options.TrustedSourceHashes is not null) return null;
         var pe = Path.Combine(directory, key + ".dll");
         var pdb = Path.Combine(directory, key + ".pdb");
-        try { return File.Exists(pe) && File.Exists(pdb) ? new Image(File.ReadAllBytes(pe), File.ReadAllBytes(pdb)) : null; }
+        var sums = Path.Combine(directory, key + ".sha256");
+        try
+        {
+            if (!File.Exists(pe) || !File.Exists(pdb) || !File.Exists(sums)) return null;
+            var image = new Image(File.ReadAllBytes(pe), File.ReadAllBytes(pdb));
+            return string.Equals(File.ReadAllText(sums), Sums(key, image), StringComparison.Ordinal) ? image : null;
+        }
         catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
     }
+
+    /// <summary>The <c>&lt;key&gt;.sha256</c> text of an image: its key and the SHA-256 of its dll and pdb.</summary>
+    private static string Sums(string key, Image image) =>
+        $"key {key}\ndll {Convert.ToHexStringLower(SHA256.HashData(image.Pe))}\npdb {Convert.ToHexStringLower(SHA256.HashData(image.Pdb))}\n";
 
     private void WriteCache(string key, Image image)
     {
-        if (Options.CacheDirectory is not { } directory) return;
+        if (Options.CacheDirectory is not { } directory || Options.TrustedSourceHashes is not null) return;
         try
         {
             Directory.CreateDirectory(directory);
             Write(Path.Combine(directory, key + ".pdb"), image.Pdb);
             Write(Path.Combine(directory, key + ".dll"), image.Pe);
+            Write(Path.Combine(directory, key + ".sha256"), Encoding.UTF8.GetBytes(Sums(key, image)));
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }

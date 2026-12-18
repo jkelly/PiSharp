@@ -152,7 +152,8 @@ internal sealed record InteractiveModeContext
 
     private static async Task<ProcessResult> DefaultRunProcess(string file, IReadOnlyList<string> arguments, TimeSpan timeout)
     {
-        var info = new System.Diagnostics.ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, UseShellExecute = false };
+        // Security review 2026-12-17 (H2): the program (tmux) from PATH, never from the current folder.
+        var info = new System.Diagnostics.ProcessStartInfo(PiSharp.Cli.Pi.ProgramPath.Require(file)) { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, UseShellExecute = false };
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         using var process = System.Diagnostics.Process.Start(info) ?? throw new InvalidOperationException("Process did not start.");
         process.StandardInput.Close();

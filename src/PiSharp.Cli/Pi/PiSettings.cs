@@ -71,7 +71,8 @@ internal sealed class PiSettings
         { LastWriteError = $"{path} failed to load, so it was not written"; return; }
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            // Security review 2026-12-17 (L12): the agent folder, when this creates it, is 0700 on Unix.
+            if (project) Directory.CreateDirectory(Path.GetDirectoryName(path)!); else PiOwnerOnly.CreateDirectory(Path.GetDirectoryName(path)!);
             WithFileLock(path, () =>
             {
                 var current = File.Exists(path) ? PiJson.Parse(PiPaths.ReadText(path)) as JsonObject

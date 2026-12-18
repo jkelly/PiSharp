@@ -41,7 +41,9 @@ internal static class BrowserOpener
     /// no launcher needs pi's cwd.</summary>
     private static void SpawnDetached(string command, IReadOnlyList<string> args)
     {
-        var info = new ProcessStartInfo(command)
+        // Security review 2026-12-17 (H2): the launcher from PATH, never a rundll32.exe or xdg-open in pi's current folder.
+        if (PiSharp.Cli.Pi.ProgramPath.Find(command) is not { } file) return;
+        var info = new ProcessStartInfo(file)
         {
             UseShellExecute = false,
             CreateNoWindow = true,

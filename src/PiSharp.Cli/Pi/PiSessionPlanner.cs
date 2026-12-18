@@ -140,7 +140,7 @@ internal static class PiSessionPlanner
             if (new FileInfo(resolved).Length > 0) throw PiCommand.Fail($"Error: Session file is not a valid {PiConfig.AppName} session: {resolved}");
             var (_, id, timestamp) = PiSessions.NewSessionFile(Path.GetDirectoryName(resolved)!, null, host.Now());
             header = new JsonObject { ["type"] = "session", ["version"] = PiSessions.CurrentSessionVersion, ["id"] = id, ["timestamp"] = timestamp, ["cwd"] = defaultCwd };
-            File.WriteAllText(resolved, PiJson.Stringify(header) + "\n", new System.Text.UTF8Encoding(false));
+            PiOwnerOnly.WriteAllText(resolved, PiJson.Stringify(header) + "\n"); // Security review 2026-12-17 (L12)
         }
         var headerCwd = PiSessions.Text(header, "cwd");
         var sessionCwd = string.IsNullOrEmpty(headerCwd) ? defaultCwd : headerCwd;

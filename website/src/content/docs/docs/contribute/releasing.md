@@ -139,7 +139,7 @@ You can also build the packages locally. See [Install your build as a tool](/doc
 
 ## Tag and publish
 
-After approval and merge, set `release_tag` to the new version tag and `qualified_commit` to the verified commit SHA. Then publish the tag:
+After approval and merge, set `release_tag` to the new version tag and `qualified_commit` to the verified commit SHA. The commit must be on `main`: the workflow's first job refuses any other. Then publish the tag:
 
 ```sh
 git tag "$release_tag" "$qualified_commit"
@@ -148,7 +148,11 @@ git push origin "refs/tags/$release_tag"
 
 ## The release workflow
 
-`release.yml` has three packaging/publication jobs plus four reusable validation gates and the PiSharp Desktop job, each receiving the exact release `github.sha`. Required failures must be diagnosed and corrected before readiness is claimed. Local Windows receipts or a workflow definition do not establish hosted success. Separate web/browser suites are optional for this release path.
+`release.yml` starts with a gate job, then runs four reusable validation gates, the PiSharp Desktop job, the release suites, and the packing, SBOM, provenance and publication jobs, each receiving the exact release `github.sha`. Required failures must be diagnosed and corrected before readiness is claimed. Local Windows receipts or a workflow definition do not establish hosted success. Separate web/browser suites are optional for this release path.
+
+### Release source gate
+
+The `gate` job resolves the version and, for a pushed tag, fetches `main` in full and fails unless the tagged commit is an ancestor of it. Every other job waits for it, so a tag on a branch that never reached `main` builds and publishes nothing. A manual dry run skips the check, since it publishes nothing. The check does not stop someone with push rights from merging to `main` and tagging that; a required reviewer on the `nuget` environment and a ruleset that limits who can push `v*` tags do, and both are repository settings.
 
 ### Four required validation gates
 
@@ -163,17 +167,23 @@ The build/package validation is also required. The package inventory (29 package
 
 ### PiSharp Desktop
 
-The `desktop` job calls [`desktop.yml`](https://github.com/jkelly/PiSharp/blob/main/.github/workflows/desktop.yml) with the release version once the build job has resolved it. On Windows it runs the Desktop host, app and panels suites, publishes the self-contained `PiSharp.Desktop-win-x64-<version>.zip`, smoke-runs it and uploads it as the `pisharp-desktop-win-x64` artifact. The publish job waits for it, so a desktop failure stops the release before anything reaches NuGet. The app stays experimental and is not a NuGet package.
+The `desktop` job calls [`desktop.yml`](https://github.com/jkelly/PiSharp/blob/main/.github/workflows/desktop.yml) with the release version once the gate job has resolved it. On Windows it runs the Desktop host, app and panels suites. A second job then publishes the self-contained `PiSharp.Desktop-win-x64-<version>.zip` and `-setup.exe` installer from a fresh checkout, so no test code runs in the workspace they come from, smoke-runs both and uploads them as the `pisharp-desktop-win-x64` artifact. Its RID-specific restore stays unlocked, because the lock files have no `win-x64` runtime section. The publish job waits for it, so a desktop failure stops the release before anything reaches NuGet. The app stays experimental and is not a NuGet package.
 
-### Build
+### Release suites and build
 
-The build job runs on Ubuntu with the SDK from `global.json` and Node.js 22. It takes the version from the tag, without the `v`, and then:
+The release suites run third-party code, the Pi npm packages among it, so they and the packing run in separate Ubuntu jobs with the SDK from `global.json`. The version comes from the tag, without the `v`.
 
-1. Runs the 23 offline release suites with `dotnet run`: the 19 suites in the macOS release matrix, plus `Extensions.AI`, `Durable`, `DurableCli` and `CustomAgents`. A tag push always runs them. See [Tests](/docs/contribute/testing/#release-suites).
-2. Runs `build-release-packages.ps1` with the version and the commit. See [Build the packages](#build-the-packages).
-3. Smoke-tests `PiSharp.Templates` via `tools/ci/test-templates.ps1` (installs the packed template package into an isolated hive, scaffolds, builds, and runs all three templates against the local packages).
-4. Checks the CLI tool's durable payload: the durable and SQLite assemblies and their license files must be in the package, the `e_sqlite3` native library for `win-x64`, `linux-x64`, `linux-musl-x64` and `osx-arm64` must match the SQLitePCLRaw package byte for byte, no native `.pdb` files may be present, and the archive must stay within the 80 MiB budget.
-5. Uploads the packages and the validation reports as the `packages` artifact.
+1. The `tests` job runs the 23 offline release suites with `dotnet run` and lock-file checking on, with Node.js 22: the 19 suites in the macOS release matrix, plus `Extensions.AI`, `Durable`, `DurableCli` and `CustomAgents`. A tag push always runs them. See [Tests](/docs/contribute/testing/#release-suites).
+2. Once they pass, the `build` job checks out the commit afresh and runs `build-release-packages.ps1` with the version and the commit. It runs no tests. See [Build the packages](#build-the-packages).
+3. The `build` job checks the CLI tool's durable payload: the durable and SQLite assemblies and their license files must be in the package, the `e_sqlite3` native library for `win-x64`, `linux-x64`, `linux-musl-x64` and `osx-arm64` must match the SQLitePCLRaw package byte for byte, no native `.pdb` files may be present, and the archive must stay within the 80 MiB budget.
+4. The `build` job uploads the packages and the validation reports as the `packages` artifact.
+5. The `templates` job smoke-tests `PiSharp.Templates` from that artifact via `tools/ci/test-templates.ps1` (installs the packed template package into an isolated hive, scaffolds, builds, and runs all three templates against the local packages).
+
+### SBOM, checksums and provenance
+
+The `sbom` job writes a CycloneDX SBOM, `PiSharp-<version>.cdx.json`, with [Syft](https://github.com/anchore/sbom-action). It covers the locked dependency graph of every packed project and of PiSharp Desktop, and the files in the Desktop zip, including the .NET runtime it bundles. The `provenance` job then writes `SHA256SUMS` for the packages, the Desktop zip and installer and the SBOM, and creates a signed SLSA build provenance attestation for each of them with [`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance). It is the only job besides publishing that can mint an OIDC token, and it runs no build or test code. A dry run writes the SBOM and checksums but no attestation. Publication waits for both jobs.
+
+Check a downloaded file with `sha256sum -c SHA256SUMS --ignore-missing` or `gh attestation verify <file> --repo jkelly/PiSharp`. NuGet.org adds its repository signature to each package it serves, so a package from nuget.org no longer matches the hash of the GitHub release copy.
 
 ### Publish
 
@@ -187,7 +197,7 @@ dotnet nuget push "artifacts/packages/*.nupkg" --api-key <short-lived key> --sou
 
 ### GitHub release
 
-After the publish job succeeds, the release job creates the GitHub release for the tag, titled `PiSharp <version>`, with `--verify-tag`. Its body is `docs/release-notes/<version>.md`, or generated notes if that file doesn't exist. The packages are attached, followed by `PiSharp.Desktop-win-x64-<version>.zip`. `publish-github-release.mjs` refuses to publish if that zip is missing, names another version, or sits beside any other file. Release verification compares only the `.nupkg` assets with NuGet.
+After the publish job succeeds, the release job creates the GitHub release for the tag, titled `PiSharp <version>`, with `--verify-tag`. Its body is `docs/release-notes/<version>.md`, or generated notes if that file doesn't exist. The packages are attached, followed by `PiSharp.Desktop-win-x64-<version>.zip` and `-setup.exe`, the SBOM and `SHA256SUMS`. `publish-github-release.mjs` refuses to publish if the zip or installer is missing, names another version, or sits beside any other file, and if `SHA256SUMS` does not list exactly those assets with matching digests. [`verify-release.yml`](https://github.com/jkelly/PiSharp/blob/main/.github/workflows/verify-release.yml) compares the `.nupkg` assets with NuGet, checks `SHA256SUMS`, and verifies each asset's build provenance.
 
 ## Build the packages
 

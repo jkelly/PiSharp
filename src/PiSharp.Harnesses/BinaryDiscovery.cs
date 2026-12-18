@@ -29,7 +29,7 @@ public static class BinaryDiscovery
         foreach (var candidate in names)
         {
             if (string.IsNullOrWhiteSpace(candidate)) continue;
-            foreach (var dir in dirs)
+            foreach (var dir in dirs.Where(Path.IsPathFullyQualified)) // H2: a relative PATH entry would name the current folder.
             {
                 if (OperatingSystem.IsWindows())
                 {
@@ -78,7 +78,11 @@ public static class BinaryDiscovery
         var ext = Path.GetExtension(executable);
         if (OperatingSystem.IsWindows() && (ext.Equals(".cmd", StringComparison.OrdinalIgnoreCase) || ext.Equals(".bat", StringComparison.OrdinalIgnoreCase)))
         {
-            psi.FileName = Environment.GetEnvironmentVariable("COMSPEC") is { Length: > 0 } comspec ? comspec : "cmd.exe";
+            // Security review 2026-12-17 (H2): COMSPEC only when fully qualified, else System32's cmd.exe; never a bare cmd.exe, which
+            // Windows would look for in the current (project) folder first. The shim's own bare `node` is kept off the working folder too.
+            psi.FileName = Environment.GetEnvironmentVariable("COMSPEC") is { Length: > 0 } comspec && Path.IsPathFullyQualified(comspec)
+                ? comspec : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe");
+            psi.Environment["NoDefaultCurrentDirectoryInExePath"] = "1";
             var cmd = new StringBuilder();
             cmd.Append('"').Append(executable).Append('"');
             foreach (var arg in arguments)

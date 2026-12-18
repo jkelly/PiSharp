@@ -304,7 +304,7 @@ A `CSharpScriptHost` compiles scripts and caches them by a hash of what shaped t
 | `UseHostReferences` | true | Whether scripts may use every assembly the host can load. |
 | `LanguageVersion` | latest | The C# version. |
 | `TrustedSourceHashes` | null | When set, only scripts whose SHA-256 is listed compile. Others throw `ScriptTrustException`. `CSharpScriptHost.HashOf(code)` computes the hash, as lowercase hex. |
-| `CacheDirectory` | none | A folder that keeps compiled images across processes. By default they are kept in memory only. |
+| `CacheDirectory` | none | A folder that keeps compiled images across processes. By default they are kept in memory only. Each image has a `<key>.sha256` file, and an image that doesn't match it is compiled again. Keep the folder writable by your user only. The folder isn't read when `TrustedSourceHashes` is set. |
 
 The compiler refuses these constructs with its own diagnostics:
 
@@ -434,9 +434,9 @@ using var watch = plugins.Watch(weather.Id);
 | `Services` | none | Services plugins may ask for. |
 | `OnError` | none | Failures of background work: watched reloads and retiring generations. |
 
-A `Sha256` pins the trust entry to the exact bytes of the entry assembly, as hex in any case. A plugin whose assembly doesn't match throws `PluginTrustException`. The pin applies only when every trust entry that covers the folder has one.
+A `Sha256` pins the trust entry to the exact contents of the plugin folder, as hex in any case. `AgentPluginLoader.FolderSha256(folder)` computes it from every file in the folder, subfolders and hidden files included: the assemblies, `.deps.json`, the manifest and native libraries. A plugin folder that doesn't match throws `PluginTrustException`. The pin applies only when every trust entry that covers the folder has one. Earlier releases pinned the entry assembly alone; such a pin no longer matches.
 
-The loader loads byte copies of the plugin's assemblies into a collectible load context, so you can rebuild the plugin while it runs. Its other dependencies load from its folder first, then from the host. A load applies tools, agents and extensions in one step. If any of it fails, it is undone and the previous generation stays, and the loader throws `PluginLoadException`. A replaced generation retires: its `Lifetime` is cancelled, its entry is disposed if it is disposable, and its load context unloads once the calls running its tools finish. A tool that throws returns "Plugin '{id}' tool '{tool}' failed: ...".
+The loader reads the plugin folder once, checks it, then loads the plugin's assemblies from those same bytes into a collectible load context, so you can rebuild the plugin while it runs and a file changed after the check never loads. Its other dependencies load from its folder first, then from the host. A file that wasn't in the folder when it was read doesn't load from it. A native library loads from its path, and is checked again against the hash while it loads. A load applies tools, agents and extensions in one step. If any of it fails, it is undone and the previous generation stays, and the loader throws `PluginLoadException`. A replaced generation retires: its `Lifetime` is cancelled, its entry is disposed if it is disposable, and its load context unloads once the calls running its tools finish. A tool that throws returns "Plugin '{id}' tool '{tool}' failed: ...".
 
 ### Native extensions without a plugin
 

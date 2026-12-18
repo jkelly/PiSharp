@@ -92,9 +92,9 @@ These projects use third-party packages:
 | `PiSharp.Durable.Sqlite` | Microsoft.Data.Sqlite 10.0.12 and SQLitePCLRaw 2.1.12 |
 | `PiSharp.CustomAgents.Scripting` | Microsoft.CodeAnalysis.CSharp 5.6.0 |
 
-Each project commits a `packages.lock.json`. Some of them still record the sibling PiSharp projects at an older version, so the official builds restore with lock-file checking off (`RestoreLockedMode=false`). Lock-file checking is not on by default, but pass the switch anyway to match them.
+Each project commits a `packages.lock.json`. The release runs its suites and packs with lock-file checking on (`RestoreLockedMode=true`), so its packages build only from the packages and content hashes in those files, and `core.yml` restores every project in `PiSharp.slnx` the same way on each pull request. Some lock files still record the sibling PiSharp projects at an older version; NuGet doesn't check those, so a version bump needs no refresh. Other CI builds and test runs keep checking off (`RestoreLockedMode=false`), and so do the RID-specific Desktop and standalone publishes, because the lock files have no runtime sections. Lock-file checking is not on by default, but pass the switch anyway to match them.
 
-Don't commit lock-file changes a restore makes as a side effect: delete untracked lock files it creates and revert tracked ones it rewrites. When you add or change a package reference on purpose, commit the updated lock file with it.
+Don't commit lock-file changes a restore makes as a side effect: delete untracked lock files it creates and revert tracked ones it rewrites. When you add or change a package reference or a version property in `Directory.Build.props` on purpose, commit the updated lock files with it, or the lock-file check fails.
 
 ## Run the CLI from source
 

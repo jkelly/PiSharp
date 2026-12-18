@@ -15,6 +15,17 @@ using PiSharp.WebAgent.Shell;
 // error; plus the command line and binding in process.
 internal static partial class Program
 {
+    /// <summary>Whether <paramref name="path"/>'s ACL is protected and grants only the current user (security review 2026-12-17, M1).</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static bool OnlyThisUserAcl(string path)
+    {
+        var security = new FileInfo(path).GetAccessControl();
+        var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+        var rules = security.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier))
+            .Cast<System.Security.AccessControl.FileSystemAccessRule>().ToList();
+        return security.AreAccessRulesProtected && rules.Count > 0 && rules.All(rule => rule.IdentityReference.Equals(user));
+    }
+
     internal static IEnumerable<(string, Func<Task>)> HostCases() =>
     [
         Case("host.starts-offline-with-faux-on-loopback", async () =>
@@ -68,6 +79,73 @@ internal static partial class Program
                 Check(!Directory.Exists(data), "and starts nothing");
             }
             finally { DeleteTemp(root); }
+        }),
+
+        // Security review 2026-12-17 (L3): Kestrel binds Kestrel:Endpoints instead of --urls, so they are held to loopback too, from the
+        // command line or the environment, before anything listens.
+        Case("host.refuses-kestrel-endpoints-beyond-loopback", async () =>
+        {
+            var root = Temp("refuse-endpoints");
+            try
+            {
+                var data = Path.Join(root, "data");
+                var argument = await WebAgentApp.RunToExitAsync(new AppStart { DataDirectory = data }, ["--Kestrel:Endpoints:Http:Url=http://0.0.0.0:5199"]);
+                Equal(2, argument.ExitCode, "an endpoint beyond loopback: " + argument.Output);
+                Check(argument.Output.Contains("PiSharp Web Agent: Kestrel:Endpoints:Http:Url \"http://0.0.0.0:5199\" is not this computer", StringComparison.Ordinal),
+                    "it says why: " + argument.Output);
+                Check(!argument.Output.Contains("Unhandled exception", StringComparison.Ordinal), "without a stack trace: " + argument.Output);
+                var environment = await WebAgentApp.RunToExitAsync(
+                    new AppStart { DataDirectory = data, Environment = new Dictionary<string, string> { ["Kestrel__Endpoints__Http__Url"] = "http://+:5199" } },
+                    ["--urls", "http://127.0.0.1:5199"]);
+                Equal(2, environment.ExitCode, "an endpoint from the environment: " + environment.Output);
+                Check(environment.Output.Contains("Kestrel:Endpoints:Http:Url \"http://+:5199\"", StringComparison.Ordinal), "it says why: " + environment.Output);
+                Check(!Directory.Exists(data), "nothing is written before the refusal");
+                var open = await WebAgentApp.RunToExitAsync(new AppStart { DataDirectory = data }, ["--open=maybe"]);
+                Equal(2, open.ExitCode, "a bad --open: " + open.Output);
+                var options = new WebAgentOptions { DataDirectory = data };
+                Throws<InvalidOperationException>(() => WebAgentHost.CreateBuilder(options, ["--Kestrel:Endpoints:Web:Url=http://192.168.1.20:5180"]), "in process too");
+            }
+            finally { DeleteTemp(root); }
+        }),
+
+        // Security review 2026-12-17 (M1): loopback is not enough, since every account on this computer (and its services) reaches it. Every
+        // request needs this start's token: the bearer header from access.json, or the cookie the printed one-time launch link sets.
+        Case("host.every-request-needs-this-starts-token", async () =>
+        {
+            await using var app = await WebAgentApp.StartAsync("access");
+            using (var anonymous = new HttpClient { BaseAddress = app.Base })
+            {
+                foreach (var path in new[] { "/api/health", "/", "/playground", "/settings/data", "/css/site.css" })
+                    Equal(401, (int)(await anonymous.GetAsync(path)).StatusCode, path + " without the token");
+                using var write = await anonymous.PostAsync("/api/runs", new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
+                Equal(401, (int)write.StatusCode, "the finding's attack: a no-Origin JSON write from another program");
+                anonymous.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", app.Token + "x");
+                Equal(401, (int)(await anonymous.GetAsync("/api/health")).StatusCode, "a wrong token");
+            }
+            Equal(200, (await app.Get("/api/health")).Status, "the token from the access file");
+            Check(OperatingSystem.IsWindows() ? OnlyThisUserAcl(app.AccessFile) : File.GetUnixFileMode(app.AccessFile) == (UnixFileMode.UserRead | UnixFileMode.UserWrite),
+                "only this user can read the access file");
+
+            var link = Regex.Match(app.Log, Regex.Escape(app.Origin) + @"/\?launch=[A-Za-z0-9_-]+");
+            Check(link.Success, "the app prints its launch link: " + app.Log);
+            Check(!app.Log.Contains(app.Token!, StringComparison.Ordinal), "but never its token");
+            var cookies = new System.Net.CookieContainer();
+            using (var browser = new HttpClient(new HttpClientHandler { CookieContainer = cookies, AllowAutoRedirect = false }) { BaseAddress = app.Base })
+            {
+                using var landed = await browser.GetAsync(link.Value);
+                Equal(303, (int)landed.StatusCode, "the link redirects");
+                Equal("/", landed.Headers.Location?.OriginalString, "to the clean address");
+                var cookie = string.Join("; ", landed.Headers.GetValues("Set-Cookie"));
+                Check(cookie.StartsWith($"pisharp-webagent-{app.Base.Port}=", StringComparison.Ordinal) && cookie.Contains("httponly", StringComparison.OrdinalIgnoreCase) &&
+                    cookie.Contains("samesite=strict", StringComparison.OrdinalIgnoreCase), "an HttpOnly, SameSite=Strict cookie for this port: " + cookie);
+                Equal(200, (int)(await browser.GetAsync("/playground")).StatusCode, "the browser is signed in");
+            }
+            using (var again = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = app.Base })
+                Equal(401, (int)(await again.GetAsync(link.Value)).StatusCode, "the link works once");
+            using var minted = await app.Http.PostAsync(new Uri(app.Base, LocalAccess.LaunchLinkPath), null);
+            Equal(200, (int)minted.StatusCode, "the token mints a new link");
+            Check(JsonNode.Parse(await minted.Content.ReadAsStringAsync())!["url"]!.GetValue<string>().StartsWith(app.Origin + "/?launch=", StringComparison.Ordinal),
+                "for this app");
         }),
 
         Case("host.guard-answers-421-403-415-and-sends-the-csp", async () =>

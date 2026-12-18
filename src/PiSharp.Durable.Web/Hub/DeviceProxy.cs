@@ -1,7 +1,8 @@
 // PiSharp-only (decision 0008). The browser's device requests, after durable-pi's hub proxy (apps/dpi-playground/apps/dpi-playground-hub/
 // src/proxy.ts, MIT): `/api/devices/{id}/v1/{path}` goes to the device with its token added, so the browser never holds one. Streams are
 // refused here (the per-tab stream carries them), requests time out after 330 s (a send may wait up to 300 s), and `Idempotency-Key` goes
-// up while `Idempotent-Replay` and an export's `Content-Disposition` come back. An unreachable device answers 502 with the `offline` code.
+// up while `Idempotent-Replay` comes back. An unreachable device answers 502 with the `offline` code. Since the security review of
+// 2026-12-17 (M9) only JSON and plain text come back, with nosniff and a sandboxing policy, and an export always downloads (see below).
 using System.Net.Http.Headers;
 using PiSharp.Durable.Client;
 
@@ -62,17 +63,68 @@ public sealed class DeviceProxy(DeviceRegistry registry, DeviceMonitor monitor, 
         using (response)
         {
             if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized) monitor.Check(id);
+            var type = PassedType(response.Content.Headers.ContentType?.MediaType);
+            if (type is null)
+            {
+                await WriteErrorAsync(http, 502, DurableErrorCodes.Unsupported,
+                    $"{id} answered with {response.Content.Headers.ContentType?.MediaType}, which the hub does not pass on: it passes JSON and plain text only.")
+                    .ConfigureAwait(false);
+                return;
+            }
             http.Response.StatusCode = (int)response.StatusCode;
-            http.Response.ContentType = response.Content.Headers.ContentType?.ToString() ?? "application/json";
+            Harden(http.Response.Headers);
+            http.Response.ContentType = type;
             if (response.Headers.TryGetValues("Idempotent-Replay", out var replay)) http.Response.Headers["Idempotent-Replay"] = replay.First();
-            if (response.Content.Headers.ContentDisposition is { } disposition) http.Response.Headers.ContentDisposition = disposition.ToString();
+            if (IsExport(path) || response.Content.Headers.ContentDisposition is not null)
+                http.Response.Headers.ContentDisposition = Attachment(response.Content.Headers.ContentDisposition, type);
             await response.Content.CopyToAsync(http.Response.Body, http.RequestAborted).ConfigureAwait(false);
         }
+    }
+
+    // Security review 2026-12-17 (M9): a device's answer is data for the hub's scripts, never a page or a script of the hub's origin. A device
+    // (malicious, or reached over plain HTTP and intercepted) could answer with HTML that loads a script from its own proxied path; that would
+    // run as the hub and drive every other device, local included. So the proxy passes JSON and plain text only, under a fixed type the
+    // browser must not second-guess (nosniff), with a policy that sandboxes anything opened directly, and an export (or any answer that names
+    // a file) always downloads under a plain file name. The hub's own policy names only its script folders (Program.cs), not /api/.
+
+    /// <summary>The policy every proxied answer carries instead of the hub's: nothing runs, nothing loads, and no page frames it.</summary>
+    public const string ProxiedContentSecurityPolicy = "sandbox; default-src 'none'; frame-ancestors 'none'";
+
+    /// <summary>The type the proxy sends for a device's media type: JSON (or none) as <c>application/json</c>, <c>text/plain</c> as it is,
+    /// anything else null (refused).</summary>
+    public static string? PassedType(string? mediaType) => mediaType switch
+    {
+        null or "" => "application/json; charset=utf-8",
+        _ when mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase) || mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase) =>
+            "application/json; charset=utf-8",
+        _ when mediaType.Equals("text/plain", StringComparison.OrdinalIgnoreCase) => "text/plain; charset=utf-8",
+        _ => null,
+    };
+
+    /// <summary>Whether <paramref name="path"/> (after <c>v1/</c>) is an export, which always downloads.</summary>
+    public static bool IsExport(string path) => path == "export" || path.EndsWith("/export", StringComparison.Ordinal);
+
+    /// <summary><c>attachment</c> with the device's file name cut to letters, digits, <c>.</c>, <c>-</c> and <c>_</c>, or <c>export.json</c> /
+    /// <c>export.txt</c>.</summary>
+    public static string Attachment(ContentDispositionHeaderValue? device, string type)
+    {
+        var given = (device?.FileNameStar ?? device?.FileName ?? "").Trim('"');
+        var name = string.Concat(Path.GetFileName(given.Replace('\\', '/')).Where(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_')).TrimStart('.');
+        if (name.Length > 100) name = name[^100..];
+        if (name.Length == 0) name = type.StartsWith("text/plain", StringComparison.Ordinal) ? "export.txt" : "export.json";
+        return new ContentDispositionHeaderValue("attachment") { FileName = name }.ToString();
+    }
+
+    private static void Harden(IHeaderDictionary headers)
+    {
+        headers.XContentTypeOptions = "nosniff";
+        headers.ContentSecurityPolicy = ProxiedContentSecurityPolicy;
     }
 
     public static Task WriteErrorAsync(HttpContext http, int status, string code, string message)
     {
         http.Response.StatusCode = status;
+        Harden(http.Response.Headers);
         http.Response.ContentType = "application/json; charset=utf-8";
         return http.Response.WriteAsync(DurableWire.Serialize(new ApiErrorBody(new ApiError(code, message))), http.RequestAborted);
     }

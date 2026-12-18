@@ -22,6 +22,18 @@ public sealed partial class DeskClient
             new JsonObject(), cancellationToken: cancellationToken).ConfigureAwait(false))
             ?? throw new DurableApiException(DurableErrorCodes.Internal, "The host sent no harness probe result.");
 
+    /// <summary><c>GET /v1/desk/harnesses/trust/{projectId}</c>.</summary>
+    public async Task<DeskHarnessFolderTrust> HarnessFolderTrustAsync(string projectId, CancellationToken cancellationToken = default) =>
+        DeskJson.Read<DeskHarnessFolderTrust>(await device.GetAsync("/v1/desk/harnesses/trust/" + Uri.EscapeDataString(projectId),
+            cancellationToken: cancellationToken).ConfigureAwait(false))
+            ?? throw new DurableApiException(DurableErrorCodes.Internal, "The host sent no folder trust.");
+
+    /// <summary><c>PUT /v1/desk/harnesses/trust/{projectId}</c>.</summary>
+    public async Task<DeskHarnessFolderTrust> SetHarnessFolderTrustAsync(string projectId, bool trusted, CancellationToken cancellationToken = default) =>
+        DeskJson.Read<DeskHarnessFolderTrust>(await device.SendAsync(HttpMethod.Put, "/v1/desk/harnesses/trust/" + Uri.EscapeDataString(projectId),
+            new JsonObject { ["trusted"] = trusted }, cancellationToken: cancellationToken).ConfigureAwait(false))
+            ?? throw new DurableApiException(DurableErrorCodes.Internal, "The host sent no folder trust.");
+
     /// <summary><c>GET /v1/desk/settings/harnesses</c>.</summary>
     public async Task<DeskHarnessesSettings> HarnessSettingsAsync(CancellationToken cancellationToken = default) =>
         DeskJson.Read<DeskHarnessesSettings>(await device.GetAsync("/v1/desk/settings/harnesses", cancellationToken: cancellationToken).ConfigureAwait(false)) ?? new();

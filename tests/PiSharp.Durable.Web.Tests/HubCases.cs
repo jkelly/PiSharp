@@ -31,7 +31,61 @@ internal static partial class Program
         public DurableDeviceHost Device { get; private set; } = null!;
         public WebApplication DeviceApp { get; private set; } = null!;
         public Uri Base { get; private set; } = null!;
+
+        /// <summary>A client for the hub, which sends <see cref="AccessToken"/> as its bearer header.</summary>
         public HttpClient Http { get; } = new() { Timeout = TimeSpan.FromSeconds(60) };
+
+        /// <summary>The hub's access file (security review 2026-12-17, M1): <c>access.json</c> in its data folder.</summary>
+        public string AccessFile => Path.Join(Root, "hub", "access.json");
+
+        /// <summary>This start's token, from <see cref="AccessFile"/> (not the device's <see cref="Token"/>).</summary>
+        public string AccessToken { get; private set; } = "";
+
+        /// <summary>A client of the hub's own with <paramref name="handler"/>, signed in with <see cref="AccessToken"/> unless
+        /// <paramref name="signedIn"/> is false.</summary>
+        public HttpClient NewClient(HttpMessageHandler? handler = null, bool signedIn = true)
+        {
+            var client = handler is null ? new HttpClient() : new HttpClient(handler);
+            client.BaseAddress = Base;
+            client.Timeout = TimeSpan.FromSeconds(60);
+            if (signedIn) client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", AccessToken);
+            return client;
+        }
+
+        /// <summary>The built hub: <c>src/PiSharp.Durable.Web/bin/&lt;configuration&gt;/net10.0/PiSharp.Durable.Web.dll</c>.</summary>
+        public static string HubDll()
+        {
+            var metadata = typeof(Program).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().ToDictionary(a => a.Key, a => a.Value);
+            return Path.GetFullPath(Path.Join(metadata["WebProject"]!, "bin", metadata["Configuration"]!, "net10.0", "PiSharp.Durable.Web.dll"));
+        }
+
+        /// <summary>Runs the hub with <paramref name="args"/> (and <paramref name="environment"/>) until it exits by itself, as a start it must
+        /// refuse does, and returns its exit code and output; after 60 seconds it is killed and the call fails.</summary>
+        public static async Task<(int ExitCode, string Output)> RunToExitAsync(IReadOnlyList<string> args, IReadOnlyDictionary<string, string>? environment = null)
+        {
+            var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+            start.ArgumentList.Add(HubDll());
+            foreach (var arg in args) start.ArgumentList.Add(arg);
+            foreach (var name in start.Environment.Keys.Where(name => name.StartsWith("ASPNETCORE_", StringComparison.OrdinalIgnoreCase) ||
+                         name.StartsWith("Kestrel__", StringComparison.OrdinalIgnoreCase)).ToList())
+                start.Environment.Remove(name);
+            foreach (var (name, value) in environment ?? new Dictionary<string, string>()) start.Environment[name] = value;
+            var output = new StringBuilder();
+            using var process = Process.Start(start)!;
+            process.OutputDataReceived += (_, e) => { lock (output) output.AppendLine(e.Data); };
+            process.ErrorDataReceived += (_, e) => { lock (output) output.AppendLine(e.Data); };
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            try { await process.WaitForExitAsync(timeout.Token); }
+            catch (OperationCanceledException)
+            {
+                process.Kill(entireProcessTree: true);
+                throw new TimeoutException("The hub did not exit: " + output);
+            }
+            process.WaitForExit();
+            lock (output) return (process.ExitCode, output.ToString());
+        }
 
         public static async Task<Hub> StartAsync(string name)
         {
@@ -53,8 +107,7 @@ internal static partial class Program
 
             var port = FreePort();
             hub.Base = new Uri($"http://127.0.0.1:{port}");
-            var metadata = typeof(Program).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().ToDictionary(a => a.Key, a => a.Value);
-            var dll = Path.GetFullPath(Path.Join(metadata["WebProject"]!, "bin", metadata["Configuration"]!, "net10.0", "PiSharp.Durable.Web.dll"));
+            var dll = HubDll();
             var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
             foreach (var arg in new[] { dll, "--urls", hub.Base.ToString().TrimEnd('/'), "--Hub:DataDirectory=" + Path.Join(hub.Root, "hub"),
                          "--Hub:LocalDeviceDirectory=" + hub.DeviceDirectory, "--Logging:LogLevel:Default=Warning" })
@@ -64,6 +117,15 @@ internal static partial class Program
             hub.process.ErrorDataReceived += (_, e) => { lock (hub.log) hub.log.AppendLine(e.Data); };
             hub.process.BeginOutputReadLine();
             hub.process.BeginErrorReadLine();
+            // Security review 2026-12-17 (M1): every request needs this start's token, which the hub writes to access.json in its data folder
+            // once it listens, with its process id.
+            await WaitUntilAsync(() =>
+            {
+                if (hub.process.HasExited) throw new InvalidOperationException("The hub exited: " + hub.Log);
+                hub.AccessToken = PiSharp.Web.Common.LocalAccess.ReadToken(hub.AccessFile, hub.process.Id) ?? "";
+                return Task.FromResult(hub.AccessToken.Length > 0);
+            }, "the hub writes its access file", TimeSpan.FromSeconds(60));
+            hub.Http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", hub.AccessToken);
             await WaitUntilAsync(async () =>
             {
                 if (hub.process.HasExited) throw new InvalidOperationException("The hub exited: " + hub.Log);

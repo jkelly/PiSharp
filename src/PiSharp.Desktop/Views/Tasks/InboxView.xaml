@@ -89,6 +89,7 @@
                         </WrapPanel>
                       </DockPanel>
                       <TextBlock Text="{Binding RunLine}" Style="{StaticResource FaintText}" Margin="0,0,0,6" Visibility="{Binding RunLine, Converter={StaticResource Present}}" />
+                      <TextBlock Text="{Binding Notice}" FontSize="12" Foreground="{DynamicResource Warn}" TextWrapping="Wrap" Margin="0,0,0,6" Visibility="{Binding Notice, Converter={StaticResource Present}}" />
                       <Border Style="{StaticResource CodeBox}" Margin="0,4,0,10">
                         <TextBox Template="{StaticResource PlainText}" IsReadOnly="True" Text="{Binding Detail, Mode=OneWay}" FontFamily="{StaticResource FontMono}" FontSize="12.5"
                                  FontWeight="SemiBold" Foreground="{DynamicResource Text}" Background="Transparent" BorderThickness="0" TextWrapping="Wrap" />
@@ -97,7 +98,7 @@
                         <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" c:Ui.Glyph="&#xE8A7;" Content="{Binding OpenLabel}" Command="{Binding OpenCommand}" />
                         <StackPanel Orientation="Horizontal" Visibility="{Binding Resolved, Converter={StaticResource Present}, ConverterParameter=not}">
                           <Button Style="{StaticResource BtnSmPrimary}" Content="Allow once" Command="{Binding AllowOnceCommand}" Margin="0,0,6,0" />
-                          <Button Style="{StaticResource BtnSm}" Content="Always allow" ToolTip="{Binding AlwaysLabel}" Command="{Binding AllowAlwaysCommand}" Margin="0,0,6,0" />
+                          <Button Style="{StaticResource BtnSm}" Content="Always allow" ToolTip="{Binding AlwaysLabel}" Command="{Binding AllowAlwaysCommand}" Margin="0,0,6,0" Visibility="{Binding CanAlways, Converter={StaticResource Vis}}" />
                           <Button Style="{StaticResource BtnSmDanger}" Content="Deny" Command="{Binding DenyCommand}" />
                         </StackPanel>
                         <TextBlock Text="{Binding Resolved}" Foreground="{DynamicResource Ok}" FontSize="12.5" VerticalAlignment="Center" Visibility="{Binding Resolved, Converter={StaticResource Present}}" />
