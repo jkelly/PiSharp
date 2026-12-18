@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.9.0.3] - 2026-12-18
+
+Fixes the 35 findings of a whole-project security review of 1.9.0.2 ([#102](https://github.com/jkelly/PiSharp/pull/102), [#104](https://github.com/jkelly/PiSharp/pull/104)). The compatibility baseline remains Pi 1.9.0.
+
+- Command allow-lists read bash and PowerShell quoting. A command with anything the parser does not model, such as a redirection, a comment or a substitution, matches only an exact rule. Windows command lookup searches PATH only, never the current folder.
+- PiSharp Desktop asks every time before a tool reaches its data folder, in every access mode. An app session key gates approvals, looser access modes, trust, MCP and provider settings, and sending work to threads that run without asking. Pairing moves to v2 over HTTPS only, and peers decide only in sessions they started.
+- PiSharp Desktop runs only a llama-server whose full path you chose. One found on PATH is offered with a **Use it** button and never run. NVIDIA GPU tools load only from the driver's folders.
+- The Web Agent and Durable Web listen on loopback only and need a per-start access code: open them with `--open` or the printed link.
+- The Pi runtime installs from an embedded lockfile with install scripts off. ripgrep and fd downloads are checked against pinned SHA-256 hashes. Agent and session folders are owner-only on Unix.
+- Releases carry an SBOM, `SHA256SUMS` and signed build provenance.
+
+**Upgrading:** older versions can't pair with this one. Scripts and outside MCP clients can no longer drive Full-access or allow-list Desktop threads. If you left the llama-server path blank, click **Use it** once on the Local models page.
+
 ## [1.9.0.2] - 2026-12-11
 
 - Backported llama.cpp thinking levels and pending tool namespaces from [Pi 1.10.0](https://github.com/earendil-works/pi/tree/23b38e60d3506a7fefc2b31db65e680f4d7a8350). The overall compatibility baseline remains Pi 1.9.0.
