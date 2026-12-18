@@ -33,7 +33,12 @@ internal static class SessionFileModes
     /// <summary><see cref="Directory.CreateDirectory(string)"/> with every folder it creates 0700 on Unix.</summary>
     internal static void CreateDirectory(string path)
     {
-        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(path);
-        else Directory.CreateDirectory(path, Owner);
+        if (OperatingSystem.IsWindows()) { Directory.CreateDirectory(path); return; }
+        // Directory.CreateDirectory(path, mode) gives the mode only to the last folder, like mkdir -p -m: the parents it creates get the
+        // umask default (often 0755). So each missing folder is created here, outermost first.
+        var missing = new Stack<string>();
+        for (var current = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)); !string.IsNullOrEmpty(current) && !Directory.Exists(current); current = Path.GetDirectoryName(current))
+            missing.Push(current);
+        while (missing.TryPop(out var folder)) Directory.CreateDirectory(folder, Owner);
     }
 }

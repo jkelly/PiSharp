@@ -15,8 +15,18 @@ internal static class PiOwnerOnly
 
     /// <summary><see cref="Directory.CreateDirectory(string)"/>, with every folder it creates 0700 on Unix. Existing folders keep
     /// their mode.</summary>
-    internal static DirectoryInfo CreateDirectory(string path) =>
-        OperatingSystem.IsWindows() ? Directory.CreateDirectory(path) : Directory.CreateDirectory(path, DirectoryMode);
+    internal static DirectoryInfo CreateDirectory(string path)
+    {
+        if (OperatingSystem.IsWindows()) return Directory.CreateDirectory(path);
+        // Directory.CreateDirectory(path, mode) gives the mode only to the last folder, like mkdir -p -m: the parents it creates get the
+        // umask default (often 0755). So each missing folder is created here, outermost first.
+        var full = Path.GetFullPath(path);
+        var missing = new Stack<string>();
+        for (var current = Path.TrimEndingDirectorySeparator(full); !string.IsNullOrEmpty(current) && !Directory.Exists(current); current = Path.GetDirectoryName(current))
+            missing.Push(current);
+        while (missing.TryPop(out var folder)) Directory.CreateDirectory(folder, DirectoryMode);
+        return new DirectoryInfo(full);
+    }
 
     /// <summary>Removes the group and other bits of an existing file on Unix. A file this user cannot change is left as it is.</summary>
     internal static void Restrict(string path)
