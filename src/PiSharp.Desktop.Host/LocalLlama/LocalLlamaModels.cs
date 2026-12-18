@@ -82,7 +82,8 @@ internal sealed record LocalLlamaGlobalSettings
     public const string EvictAutoIdle = "auto-evict-idle";
     public const string EvictNever = "never-evict";
 
-    /// <summary>Path to llama-server(.exe); blank auto-detects from PATH and standard install folders.</summary>
+    /// <summary>Full path to llama-server(.exe), picked by the user. Blank runs none: a llama-server found on PATH or in a standard
+    /// install folder is only offered (<see cref="LocalLlamaBinaryInfo.Detected"/>).</summary>
     public string ServerBinaryPath { get; init; } = "";
     /// <summary><c>auto-evict-idle</c> or <c>never-evict</c>.</summary>
     public string EvictionPolicy { get; init; } = EvictAutoIdle;
@@ -195,8 +196,9 @@ internal sealed record LocalLlamaRuntimeState(
     public static LocalLlamaRuntimeState Unloaded { get; } = new("unloaded", null, null, null, 0, null, null, null, null);
 }
 
-/// <summary>Detected llama-server binary status.</summary>
-internal sealed record LocalLlamaBinaryInfo(bool Found, string? Path, string? Version, string? Error);
+/// <summary>The configured llama-server's status. <paramref name="Detected"/>: a llama-server found on PATH or in a standard folder
+/// when none is configured, offered for the user to pick (never run).</summary>
+internal sealed record LocalLlamaBinaryInfo(bool Found, string? Path, string? Version, string? Error, string? Detected = null);
 
 /// <summary>Combined model configuration, runtime state, VRAM estimate, and admission fit analysis.</summary>
 internal sealed record LocalLlamaModelStatus(

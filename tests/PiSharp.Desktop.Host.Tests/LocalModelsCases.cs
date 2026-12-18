@@ -157,6 +157,38 @@ internal static partial class Program
             Check(unloadIdle["unloaded"]!.AsArray().Select(n => n!.GetValue<string>()).Contains("model-a"), "unload-idle unloaded model-a");
         });
 
+        // Security review 2026-12-17 (follow-up): a llama-server found on PATH is offered, never run; the host runs only the full path the
+        // app saved. The planted file is not a program: had the host run it (for --version), the snapshot would report it found, with an error.
+        yield return Case("local-models.llama-server-found-on-path-is-offered-not-run", async () =>
+        {
+            var dir = Temp("llama-path");
+            var plantedDir = Path.Join(dir, "on-path");
+            Directory.CreateDirectory(plantedDir);
+            var planted = Path.Join(plantedDir, OperatingSystem.IsWindows() ? "llama-server.exe" : "llama-server");
+            File.WriteAllText(planted, "not a program");
+            var env = new Dictionary<string, string> { ["PATH"] = plantedDir + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH") };
+            await using var app = await HostApp.StartAsync("local-models-path", environment: env);
+
+            var binary = (await app.Expect(200, HttpMethod.Get, "/v1/desk/local-models"))["binary"]!;
+            Equal(false, (bool)binary["found"]!, "a llama-server on PATH is not used: " + binary.ToJsonString());
+            Equal(null, (string?)binary["path"], "no llama-server in use");
+            Equal(planted, (string?)binary["detected"], "it is offered");
+            Check(((string?)binary["error"] ?? "").Contains("Choose it", StringComparison.Ordinal), "the status says to choose it: " + binary.ToJsonString());
+
+            static JsonObject Settings(string path) => new()
+            {
+                ["serverBinaryPath"] = path, ["evictionPolicy"] = "auto-evict-idle", ["vramReserveMiB"] = 1024, ["idleUnloadMinutes"] = 0, ["startupTimeoutSeconds"] = 120,
+            };
+            Equal(400, (await app.SendAsync(HttpMethod.Put, "/v1/desk/local-models/settings", Settings("llama-server.exe"))).Status, "a relative path is refused");
+
+            // Picked by the app: from then on it is the one the host runs.
+            await app.Expect(200, HttpMethod.Put, "/v1/desk/local-models/settings", Settings(planted));
+            var picked = (await app.Expect(200, HttpMethod.Get, "/v1/desk/local-models"))["binary"]!;
+            Equal(true, (bool)picked["found"]!, "the picked path is used: " + picked.ToJsonString());
+            Equal(planted, (string?)picked["path"], "the picked path");
+            Equal(null, (string?)picked["detected"], "nothing else is offered");
+        });
+
         yield return Case("local-models.agent-tools-auto-allowed-and-mcp", async () =>
         {
             var dir = Temp("llama-tools");

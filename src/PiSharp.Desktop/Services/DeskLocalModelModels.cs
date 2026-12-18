@@ -139,6 +139,9 @@ public sealed record LocalLlamaBinaryDto
     public string? Path { get; init; }
     public string? Version { get; init; }
     public string? Error { get; init; }
+    /// <summary>A llama-server the host found on PATH or in a standard folder while none is picked. The host never runs it until the user
+    /// picks it.</summary>
+    public string? Detected { get; init; }
 }
 
 public sealed record LocalLlamaModelStatusDto

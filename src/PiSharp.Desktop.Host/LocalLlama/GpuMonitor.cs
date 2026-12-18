@@ -184,8 +184,12 @@ internal sealed class CompositeGpuMonitor : IGpuMonitor
             if (unavailable) return false;
             try
             {
+                // Windows: full paths only. A bare "nvml.dll" is searched for in the current folder and on PATH too, so a planted one would
+                // load into the host (security review 2026-12-17, follow-up). The driver installs it in System32 (older drivers: NVSMI).
+                // Linux: the dynamic loader's search (ld.so cache, system folders), which never looks in the current folder or PATH.
                 string[] candidates = OperatingSystem.IsWindows()
-                    ? ["nvml.dll", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "NVIDIA Corporation", "NVSMI", "nvml.dll")]
+                    ? [Path.Combine(Environment.SystemDirectory, "nvml.dll"),
+                       Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "NVIDIA Corporation", "NVSMI", "nvml.dll")]
                     : ["libnvidia-ml.so.1", "libnvidia-ml.so"];
                 foreach (var path in candidates)
                 {
@@ -251,9 +255,10 @@ internal sealed class CompositeGpuMonitor : IGpuMonitor
 
     private static async Task<(List<GpuDeviceInfo> Devices, List<GpuProcessUsage> Processes)?> TryNvidiaSmiAsync(CancellationToken ct)
     {
+        if (NvidiaSmiPath() is not { } smi) return null;
         try
         {
-            var gpuText = await RunCommandAsync("nvidia-smi",
+            var gpuText = await RunCommandAsync(smi,
                 ["--query-gpu=index,name,uuid,memory.total,memory.used,memory.free,temperature.gpu,utilization.gpu", "--format=csv,noheader,nounits"], ct).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(gpuText)) return null;
 
@@ -275,7 +280,7 @@ internal sealed class CompositeGpuMonitor : IGpuMonitor
             if (devices.Count == 0) return null;
 
             var procs = new List<GpuProcessUsage>();
-            var procText = await RunCommandAsync("nvidia-smi",
+            var procText = await RunCommandAsync(smi,
                 ["--query-compute-apps=pid,gpu_uuid,used_gpu_memory,process_name", "--format=csv,noheader,nounits"], ct).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(procText))
             {
@@ -295,6 +300,17 @@ internal sealed class CompositeGpuMonitor : IGpuMonitor
         {
             return null;
         }
+    }
+
+    /// <summary>nvidia-smi from the driver's own folders only (security review 2026-12-17, follow-up): a bare name is searched for in the
+    /// current folder and on PATH, where a planted one would run on every status read.</summary>
+    internal static string? NvidiaSmiPath()
+    {
+        string[] candidates = OperatingSystem.IsWindows()
+            ? [Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe"),
+               Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "NVIDIA Corporation", "NVSMI", "nvidia-smi.exe")]
+            : ["/usr/bin/nvidia-smi", "/usr/local/bin/nvidia-smi", "/usr/lib/wsl/lib/nvidia-smi"];
+        return candidates.FirstOrDefault(File.Exists);
     }
 
     private static bool TryParseMiB(string text, out long mib)

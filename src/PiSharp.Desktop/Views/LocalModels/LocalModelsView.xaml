@@ -107,6 +107,8 @@
       <StackPanel>
         <DockPanel>
           <Button DockPanel.Dock="Right" Style="{StaticResource BtnSmGhost}" Content="Engine settings" Command="{Binding ToggleGlobalSettingsCommand}" />
+          <Button DockPanel.Dock="Right" Style="{StaticResource BtnSm}" Content="Use it" Command="{Binding UseDetectedBinaryCommand}" Margin="0,0,8,0"
+                  Visibility="{Binding HasDetectedBinary, Converter={StaticResource Vis}}" ToolTip="{Binding DetectedBinaryPath}" />
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <Border Style="{StaticResource StatusChip}" Tag="{Binding BinaryTone}" Height="20" Padding="7,0" Margin="0,0,10,0">
               <TextBlock Text="{Binding BinaryBadge}" FontSize="11.5" VerticalAlignment="Center" />
@@ -116,11 +118,11 @@
         </DockPanel>
 
         <StackPanel Margin="0,14,0,0" Visibility="{Binding ShowGlobalSettings, Converter={StaticResource Vis}}">
-          <TextBlock Text="llama-server executable path (leave blank to auto-detect from PATH)" Style="{StaticResource Label}" />
+          <TextBlock Text="llama-server executable (full path; PiSharp only runs the one you pick)" Style="{StaticResource Label}" />
           <DockPanel Margin="0,0,0,12">
             <Button DockPanel.Dock="Right" Style="{StaticResource BtnSm}" Content="Browse…" Command="{Binding BrowseBinaryCommand}" Margin="8,0,0,0" />
             <TextBox Style="{StaticResource InputMono}" Text="{Binding ServerBinaryPath, UpdateSourceTrigger=PropertyChanged}"
-                     c:Ui.Placeholder="Auto-detect llama-server.exe or pick path…" />
+                     c:Ui.Placeholder="Pick llama-server.exe…" />
           </DockPanel>
 
           <Grid Margin="0,0,0,12">
