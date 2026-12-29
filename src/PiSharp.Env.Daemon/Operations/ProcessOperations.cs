@@ -242,6 +242,9 @@ public static class EnvProcessOperations
             if (options.TimeoutMs is { } milliseconds) timeout.CancelAfter(TimeSpan.FromMilliseconds(milliseconds));
             var timed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             using var timeoutRegistration = timeout.Token.Register(() => { timed.TrySetResult(); _ = Stop(); });
+            var startedAt = Environment.TickCount64;
+            int? exitedCode = null;
+            long? exitedAt = null;
             var ended = 0;
             var observedExit = false;
             var timedOut = false;
@@ -293,7 +296,16 @@ public static class EnvProcessOperations
                     if (timed.Task.IsCompleted && !timedOut)
                     { timedOut = true; stop ??= Stop(); }
                     if (child.Exit.IsCompleted && !observedExit)
-                    { observedExit = true; idleUntil = now + (piped ? 0 : 100); }
+                    {
+                        observedExit = true;
+                        idleUntil = now + (piped ? 0 : 100);
+                        if (!timedOut && !aborted && !request.IsAbortRequested && !request.CancellationToken.IsCancellationRequested &&
+                            child.Exit.IsCompletedSuccessfully)
+                        {
+                            exitedCode = child.Exit.Result;
+                            exitedAt = now;
+                        }
+                    }
                     if (observedExit && now >= idleUntil && stop is null) stop = Stop();
                     if (stop?.IsCompleted == true && observedExit && now >= idleUntil + 100) pumpsStop.Cancel();
                     if (delivery.IsFaulted) await delivery.ConfigureAwait(false);
@@ -347,6 +359,11 @@ public static class EnvProcessOperations
             {
                 var error = new EnvDaemonException(timedOut ? "timeout" : "aborted", timedOut ? "timeout" : "aborted");
                 if (spill?.Path is { } path) error.Details["spillPath"] = path;
+                if (timedOut && exitedCode is { } code && exitedAt is { } at)
+                {
+                    error.Details["exitCode"] = code;
+                    error.Details["exitedAfterMs"] = Math.Max(0L, at - startedAt);
+                }
                 throw error;
             }
             if (failure is not null) throw failure;

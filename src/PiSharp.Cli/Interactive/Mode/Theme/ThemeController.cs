@@ -97,11 +97,10 @@ internal sealed class InteractiveThemeController
     {
         var themeName = Themes.ResolveThemeSetting(themeSettingOrName, Themes.GetTerminalTheme()) ?? activeThemeName;
         if (themeName is null) return;
-        if (Themes.SetTheme(themeName, enableWatcher: true).Success)
-        {
-            ui.Invalidate();
-            ui.RequestRender();
-        }
+        // A failed load installs the system theme, which changes colors too.
+        Themes.SetTheme(themeName, enableWatcher: true);
+        ui.Invalidate();
+        ui.RequestRender();
     }
 
     public void DisableAutoSync() => SetAutoSync(false);

@@ -151,6 +151,7 @@ internal static class InteractiveHostServices
                 return key?.StartsWith("sk-ant-oat", StringComparison.Ordinal) == true;
             },
             UsingSubscription = UsingOAuth,
+            RadiusCreditPool = (provider, modelId) => Profile()?.GetRadiusCreditPool(provider, modelId),
             ComputeCacheWaste = _ =>
             {
                 var totals = CacheStats.ComputeCacheWaste(Entries(), prices);

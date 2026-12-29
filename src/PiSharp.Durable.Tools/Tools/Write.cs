@@ -16,13 +16,14 @@ internal static class WriteTool
         Name = "write",
         Description = "Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories.",
         Parameters = Parameters,
+        Subject = (args, _) => JsonValue.Object([new("path", ((JsonObjectValue)args)["path"])]),
         Execute = async (arguments, api, context) =>
         {
             var args = (JsonObjectValue)arguments;
             var path = ((JsonStringValue)args["path"]).Value;
             var content = ((JsonStringValue)args["content"]).Value;
             var env = ToolEnv.Require(api);
-            var absolutePath = await PathUtils.ResolveToolPathAsync(env, path, context).ConfigureAwait(false);
+            var absolutePath = await PathUtils.ResolveWriteToolPathAsync(env, path, context).ConfigureAwait(false);
             return await FileMutationQueue.RunAsync(env, absolutePath, async () =>
             {
                 if (context.IsCancellationRequested) throw new OperationCanceledException("Operation aborted");

@@ -4,7 +4,7 @@ using System.Text;
 
 namespace PiSharp.Tui.Pi;
 
-public sealed record AutocompleteItem(string Value, string Label, string? Description = null);
+public sealed record AutocompleteItem(string Value, string Label, string? Description = null, string? Trigger = null);
 public sealed record AutocompleteSuggestions(List<AutocompleteItem> Items, string Prefix);
 public sealed record CompletionResult(List<string> Lines, int CursorLine, int CursorCol);
 
@@ -126,11 +126,17 @@ public sealed class CombinedAutocompleteProvider(IReadOnlyList<SlashCommand> com
         return (prefix, false, false);
     }
 
+    private const string AtTrigger = "@";
+
+    private static bool IsSingleSegmentAbsolutePath(string path) =>
+        path.Length > 1 && path[0] == '/' && !path.AsSpan(1).Contains('/');
+
     private static string BuildCompletionValue(string path, bool atPrefix, bool quotedPrefix)
     {
-        var needsQuotes = quotedPrefix || path.Any(AutocompleteTokens.IsSeparator);
+        var text = atPrefix && path.StartsWith('!') ? "./" + path : path;
+        var needsQuotes = quotedPrefix || text.Any(AutocompleteTokens.IsSeparator) || (atPrefix && IsSingleSegmentAbsolutePath(text));
         var prefix = atPrefix ? "@" : "";
-        return needsQuotes ? prefix + "\"" + path + "\"" : prefix + path;
+        return needsQuotes ? prefix + "\"" + text + "\"" : prefix + text;
     }
 
     private static async Task<List<(string Path, bool IsDirectory)>> WalkWithFd(string baseDir, string fd, string query, int maxResults, CancellationToken token, int? maxDepth = null)
@@ -343,7 +349,8 @@ public sealed class CombinedAutocompleteProvider(IReadOnlyList<SlashCommand> com
                 }
                 else relative = raw.StartsWith('~') ? "~/" + name : name;
                 relative = ToDisplayPath(relative);
-                suggestions.Add(new(BuildCompletionValue(isDirectory ? relative + "/" : relative, at, quoted), name + (isDirectory ? "/" : "")));
+                suggestions.Add(new(BuildCompletionValue(isDirectory ? relative + "/" : relative, at, quoted), name + (isDirectory ? "/" : ""),
+                    Trigger: at ? AtTrigger : null));
             }
             return suggestions.OrderBy(item => item.Label.EndsWith('/') ? 0 : 1).ThenBy(item => item.Label, StringComparer.CurrentCulture).ToList();
         }
@@ -383,7 +390,8 @@ public sealed class CombinedAutocompleteProvider(IReadOnlyList<SlashCommand> com
                 var withoutSlash = isDirectory ? path[..^1] : path;
                 var display = scoped is { } s ? ScopedPathForDisplay(s.DisplayBase, withoutSlash) : withoutSlash;
                 var name = JsBasename(withoutSlash);
-                suggestions.Add(new(BuildCompletionValue(isDirectory ? display + "/" : display, true, quoted), name + (isDirectory ? "/" : ""), display));
+                suggestions.Add(new(BuildCompletionValue(isDirectory ? display + "/" : display, true, quoted), name + (isDirectory ? "/" : ""), display,
+                    Trigger: AtTrigger));
             }
             return suggestions;
         }

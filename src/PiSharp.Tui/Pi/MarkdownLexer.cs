@@ -51,14 +51,19 @@ public static partial class MarkdownLexer
     [GeneratedRegex(@"^ {0,3}\$\$[ \t]*(?:\n)?([\s\S]*)$")] private static partial Regex LatexPendingDollar();
     [GeneratedRegex(@"\\[A-Za-z]+|[_^=+*/<>()[\]|±≤≥≠≈∈→⇒∞∫∑√-]")] private static partial Regex PendingMath();
     [GeneratedRegex(@"(?:^|\n) {0,3}(?:\$\$|\\\[)")] private static partial Regex LatexBlockStartAnywhere();
+    [GeneratedRegex(@"\n[ \t]*\n")] private static partial Regex BlankLine();
     [GeneratedRegex(@"^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$")] private static partial Regex TableDelimiterRow();
 
     /// <summary>marked clips a top-level paragraph at the next block extension start found in <c>src.slice(1)</c> (the latexBlock
-    /// extension's start: <c>$$</c> or <c>\[</c> at a line start, or right after the first character). Returns the clipped length.</summary>
+    /// extension's start: <c>$$</c> or <c>\[</c> at a line start, or right after the first character). Searching only up to the first
+    /// blank line keeps lexing linear instead of rescanning the rest of the text per paragraph. Returns the clipped length.</summary>
     private static int ParagraphClip(string src)
     {
         if (src.Length <= 1) return src.Length;
-        var matches = LatexBlockStartAnywhere().EnumerateMatches(src.AsSpan(1));
+        var span = src.AsSpan(1);
+        var blank = BlankLine().EnumerateMatches(span);
+        var search = blank.MoveNext() ? span[..blank.Current.Index] : span;
+        var matches = LatexBlockStartAnywhere().EnumerateMatches(search);
         if (!matches.MoveNext()) return src.Length;
         var start = matches.Current.Index + (src[1 + matches.Current.Index] == '\n' ? 1 : 0);
         return start + 1;
@@ -84,13 +89,30 @@ public static partial class MarkdownLexer
     public static List<MarkdownToken> Lex(string markdown) => Lex(markdown, out _);
 
     /// <summary>Lexes Markdown; <paramref name="linkCount"/> is the number of reference link definitions (marked's <c>tokens.links</c>).</summary>
-    internal static List<MarkdownToken> Lex(string markdown, out int linkCount)
+    internal static List<MarkdownToken> Lex(string markdown, out int linkCount) =>
+        LexReusingInline(markdown, null, out _, out linkCount);
+
+    /// <summary>Lexes Markdown as <see cref="Lex(string, out int)"/> does, reusing top-level blocks from <paramref name="previous"/>
+    /// when their raw source is unchanged and no reference link definitions exist. The last block is never reused or recorded because
+    /// <see cref="TrimPartialClosingFences"/> may rewrite it in place.</summary>
+    internal static List<MarkdownToken> LexReusingInline(string markdown, IReadOnlyDictionary<string, MarkdownToken>? previous,
+        out Dictionary<string, MarkdownToken>? reusable, out int linkCount)
     {
         var src = markdown.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         var links = new Dictionary<string, (string Href, string? Title)>(StringComparer.OrdinalIgnoreCase);
         var tokens = BlockTokens(src, true, links);
-        foreach (var token in tokens) Inline(token, links);
         linkCount = links.Count;
+        reusable = links.Count == 0 ? new Dictionary<string, MarkdownToken>(StringComparer.Ordinal) : null;
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            var isLast = i == tokens.Count - 1;
+            if (reusable is not null && !isLast && previous is not null && previous.TryGetValue(tokens[i].Raw, out var cached))
+                tokens[i] = cached;
+            else
+                Inline(tokens[i], links);
+            if (reusable is not null && !isLast)
+                reusable[tokens[i].Raw] = tokens[i];
+        }
         return tokens;
     }
 

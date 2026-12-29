@@ -243,6 +243,47 @@ public sealed record FileListEntry(string Path, FileKind Kind);
 /// <param name="Truncated">A bound in <see cref="ListFilesOptions"/> ended the listing early.</param>
 public sealed record FileListing(ImmutableArray<FileListEntry> Entries, bool Truncated);
 
+/// <summary>What <see cref="IFileSystem.OpenFileSearchAsync"/> searches (upstream <c>FileSearchOptions</c>).</summary>
+public sealed record FileSearchOptions
+{
+    /// <summary>As <see cref="ListFilesOptions.Gitignore"/>; default true. Hidden entries are always searched.</summary>
+    public bool Gitignore { get; init; } = true;
+
+    /// <summary>Names of entries to skip with everything below them.</summary>
+    public ImmutableArray<string> Exclude { get; init; } = [];
+
+    /// <summary>Names of directories that are listed but read only once a query names them (<c>node_modules/</c>), such as
+    /// dependencies and caches; <c>*.ext</c> matches a suffix (<c>*.app</c>). Directories the system hides by a flag (macOS's
+    /// <c>~/Library</c>) are deferred too.</summary>
+    public ImmutableArray<string> Defer { get; init; } = [];
+
+    /// <summary>Most entries the search holds; default 500 000. The walk reads shallow and visible directories first.</summary>
+    public double? MaxEntries { get; init; }
+}
+
+/// <summary>One match of a <see cref="IFileSearch"/> query (upstream <c>FileSearchMatch</c>).</summary>
+/// <param name="Path">Relative to the searched directory, with <c>/</c> separators on every system.</param>
+/// <param name="Dir">A symbolic link is not followed and counts as a file.</param>
+/// <param name="Marks">UTF-16 offsets into <see cref="Path"/> of the characters the query matched, ascending, for highlighting; null/empty for none.</param>
+public sealed record FileSearchMatch(string Path, bool Dir, ImmutableArray<int>? Marks = null);
+
+/// <summary>Results of one <see cref="IFileSearch"/> query (upstream <c>FileSearchResult</c>).</summary>
+public sealed record FileSearchResult(ImmutableArray<FileSearchMatch> Matches, long Scanned, bool Complete, bool Truncated);
+
+/// <summary>Options for <see cref="IFileSearch.QueryAsync"/>.</summary>
+public sealed record FileSearchQueryOptions(int? Limit = null);
+
+/// <summary>A fuzzy search below a directory (upstream <c>FileSearch</c>): its walk runs in the background until it completes or the
+/// search is closed; each query ranks what it found so far.</summary>
+public interface IFileSearch
+{
+    /// <summary>The best <see cref="FileSearchQueryOptions.Limit"/> (default 20) entries for <paramref name="text"/>.</summary>
+    Task<Result<FileSearchResult, FileError>> QueryAsync(string text, FileSearchQueryOptions? options, DurableContext context);
+
+    /// <summary>Closes the background search.</summary>
+    Task CloseAsync(DurableContext context);
+}
+
 /// <summary>Portable file system capability (upstream <c>FileSystem</c>). Operations return failures rather than throwing; a cancelled
 /// context fails them with <see cref="FileErrorCode.Aborted"/>. Relative paths resolve against <see cref="Cwd"/>.</summary>
 public interface IFileSystem
@@ -309,6 +350,14 @@ public interface IFileSystem
     /// </summary>
     Task<Result<FileListing, FileError>> ListFilesAsync(string path, ListFilesOptions? options, DurableContext context) =>
         Task.FromResult<Result<FileListing, FileError>>(new FileError(FileErrorCode.NotSupported, "The environment does not list files", path));
+
+    /// <summary>
+    /// Optional (upstream's optional <c>openFileSearch?</c>): a fuzzy search for files and directories below a directory, for completion.
+    /// Fails with <see cref="FileErrorCode.NotSupported"/> when the environment cannot search right now (one that does not implement it,
+    /// which this default reports, or an older remote daemon).
+    /// </summary>
+    Task<Result<IFileSearch, FileError>> OpenFileSearchAsync(string path, FileSearchOptions? options, DurableContext context) =>
+        Task.FromResult<Result<IFileSearch, FileError>>(new FileError(FileErrorCode.NotSupported, "The environment does not search files", path));
 
     /// <summary>Opens a directory for paged listing.</summary>
     Task<Result<IDirReader, FileError>> OpenDirReaderAsync(string path, DurableContext context);

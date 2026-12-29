@@ -394,7 +394,7 @@ internal static class Themes
         return ExtensionLanguages.GetValueOrDefault(ext);
     }
 
-    public static MarkdownTheme GetMarkdownTheme(string codeBlockIndent = "  ") => new()
+    public static MarkdownTheme GetMarkdownTheme(string codeBlockIndent = "  ", Func<string, string?>? resolveLink = null, bool showLinkUrls = false) => new()
     {
         Heading = text => Current.Fg("mdHeading", text),
         Link = text => Current.Fg("mdLink", text),
@@ -411,7 +411,9 @@ internal static class Themes
         Underline = text => Current.Underline(text),
         Strikethrough = text => Current.Strikethrough(text),
         HighlightCode = (code, lang) => [.. HighlightCode(code, lang)],
-        CodeBlockIndent = codeBlockIndent
+        CodeBlockIndent = codeBlockIndent,
+        ResolveLink = resolveLink,
+        ShowLinkUrls = showLinkUrls
     };
 
     public static SelectListTheme GetSelectListTheme() => new(

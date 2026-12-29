@@ -25,6 +25,8 @@ public sealed record MarkdownTheme
     public required Func<string, string> Underline { get; init; }
     public Func<string, string?, List<string>>? HighlightCode { get; init; }
     public string? CodeBlockIndent { get; init; }
+    public Func<string, string?>? ResolveLink { get; init; }
+    public bool ShowLinkUrls { get; init; }
 }
 
 public sealed record MarkdownOptions(bool PreserveOrderedListMarkers = false, bool PreserveBackslashEscapes = false, Func<string, int, string>? Transform = null, bool RenderLatex = true);
@@ -45,6 +47,8 @@ public sealed partial class Markdown : IComponent
     private sealed record TokenCache(string Source, List<MarkdownToken> Tokens, int LinkCount);
     // Parsed tokens depend only on the source, so they survive theme and width invalidation; held weakly.
     private WeakReference<TokenCache>? cachedTokens;
+    // The last lex's top-level blocks by source, so the next lex runs the inline pass only for changed blocks. Held weakly.
+    private WeakReference<Dictionary<string, MarkdownToken>>? lexedBlocks;
 
     /// <summary>A top-level block of the last render, keyed by its source, reused by the next render.</summary>
     private sealed class RenderedBlock
@@ -116,7 +120,10 @@ public sealed partial class Markdown : IComponent
         if (cachedTokens is not null && cachedTokens.TryGetTarget(out var cached) && cached.Source == normalized) tokenCache = cached;
         if (tokenCache is null)
         {
-            var lexed = MarkdownLexer.Lex(normalized, out var linkCount);
+            Dictionary<string, MarkdownToken>? previousLexed = null;
+            lexedBlocks?.TryGetTarget(out previousLexed);
+            var lexed = MarkdownLexer.LexReusingInline(normalized, previousLexed, out var reusableLexed, out var linkCount);
+            lexedBlocks = reusableLexed is null ? null : new(reusableLexed);
             MarkdownLexer.TrimPartialClosingFences(lexed);
             RemoveHtmlCommentBlocks(lexed);
             tokenCache = new TokenCache(normalized, lexed, linkCount);
@@ -319,14 +326,14 @@ public sealed partial class Markdown : IComponent
                 case "codespan": result.Append(theme.Code(token.Text)).Append(prefix); break;
                 case "link":
                 {
-                    var styled = theme.Link(theme.Underline(RenderInline(token.Tokens ?? [], resolved)));
-                    if (TerminalImage.GetCapabilities().Hyperlinks) result.Append(TerminalImage.Hyperlink(styled, token.Href)).Append(prefix);
-                    else
-                    {
-                        var comparison = token.Href.StartsWith("mailto:", StringComparison.Ordinal) ? token.Href[7..] : token.Href;
-                        if (token.Text == token.Href || token.Text == comparison) result.Append(styled).Append(prefix);
-                        else result.Append(styled).Append(theme.LinkUrl(" (" + TextUtils.SanitizeUntrustedText(token.Href) + ")")).Append(prefix);
-                    }
+                    var linkText = RenderInline(token.Tokens ?? [], resolved);
+                    var url = theme.ResolveLink is not null ? theme.ResolveLink(token.Href) : DefaultLinkUrl(token.Href);
+                    var clickable = url is not null && TerminalImage.GetCapabilities().Hyperlinks;
+                    var showTarget = (!clickable || theme.ShowLinkUrls) && token.Text != token.Href && $"mailto:{token.Text}" != token.Href;
+                    var target = showTarget ? theme.LinkUrl(" (" + TextUtils.SanitizeUntrustedText(token.Href) + ")") : "";
+                    if (url is null) { result.Append(linkText).Append(target).Append(prefix); break; }
+                    var styled = theme.Link(theme.Underline(linkText));
+                    result.Append(clickable ? TerminalImage.Hyperlink(styled, url) : styled).Append(target).Append(prefix);
                     break;
                 }
                 case "br": result.Append('\n'); break;
@@ -343,6 +350,9 @@ public sealed partial class Markdown : IComponent
         while (prefix.Length > 0 && output.EndsWith(prefix, StringComparison.Ordinal)) output = output[..^prefix.Length];
         return output;
     }
+
+    [GeneratedRegex(@"^(?:https?|mailto|file):", RegexOptions.IgnoreCase)] private static partial Regex OpenableScheme();
+    private static string? DefaultLinkUrl(string href) => OpenableScheme().IsMatch(href) ? href : null;
 
     [GeneratedRegex(@"^(?: {0,3})(\d{1,9}[.)])[ \t]+")] private static partial Regex OrderedMarker();
     [GeneratedRegex(@"^(?: {0,3})([-+*])(?:[ \t]+|(?=\r?\n|$))")] private static partial Regex UnorderedMarker();

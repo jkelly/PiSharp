@@ -48,6 +48,7 @@ internal sealed partial class OfflineSessionProfile : IAsyncDisposable, IRpcExte
     private static readonly Uri CompletionsEndpoint = new("https://offline-session.invalid/v1/chat/completions");
     private readonly HttpClient? _client;
     private readonly LiveSessionConnection? _live;
+    private readonly bool _piEntry;
     private readonly Handler _handler;
     private readonly FilePolicy _policy;
     private readonly ToolInvokerOptions _profileInvokerOptions;
@@ -134,8 +135,8 @@ internal sealed partial class OfflineSessionProfile : IAsyncDisposable, IRpcExte
     internal async Task<LiveModelCatalog?> EnableModelSwitchingAsync(LiveSessionRuntime runtime, CancellationToken token)
     {
         if (_live is null || _liveModels is not null) return _liveModels;
-        LiveSessionRuntime RuntimeFor(ModelDescriptor model) => _extension?.ProviderHttpHooks(model) is { } hooks
-            ? runtime with { CreateHttpHandler = () => hooks(runtime.CreateHttpHandler()) } : runtime;
+        LiveSessionRuntime RuntimeFor(ModelDescriptor model) => HttpHooksForModel(model, runtime.CreateHttpHandler) is { } handlerFactory
+            ? runtime with { CreateHttpHandler = handlerFactory } : runtime;
         var catalog = new LiveModelCatalog(runtime, RuntimeFor,
             binding => DecorateOriginalPromptBinding(binding with { Hooks = _extension?.Binding.ContextHooks }), _startupRegistry, SelectedModel, SelectedModelWire);
         _liveModels = catalog;
@@ -239,7 +240,7 @@ internal sealed partial class OfflineSessionProfile : IAsyncDisposable, IRpcExte
         Workspace = workspace; _policy = policy; _handler = handler; SelectedModel = model; _extension = extension;
         _processCleanup = processCleanup;
         SelectedModelDefinition = modelDefinition;
-        _live = live; _client = live is null ? new HttpClient(handler) : null;
+        _live = live; _piEntry = piEntry; _client = live is null ? new HttpClient(handler) : null;
         IChatTransport transport;
         if (live is not null) transport = WithCacheWarming(live.CreateTransport(), live, modelDefinition.Raw);
         else if (model.Api == "anthropic-messages")
@@ -305,6 +306,7 @@ internal sealed partial class OfflineSessionProfile : IAsyncDisposable, IRpcExte
                     PromptGuidelines = extension.EnabledRegistrations[index].PromptGuidelines, Annotations = extension.EnabledRegistrations[index].Annotations,
                     PromptSnippet = extension.EnabledRegistrations[index].PromptSnippet, OutputSchema = extension.EnabledRegistrations[index].OutputSchema,
                     ReachesTools = extension.EnabledRegistrations[index].ReachesTools,
+                    DirectCallError = extension.EnabledRegistrations[index].DirectCallError,
                     PrepareLoadout = extension.Binding.GetLoadoutPreparation(adapter.Name) }));
         }
         if (toolSelection is not null)
@@ -344,7 +346,9 @@ internal sealed partial class OfflineSessionProfile : IAsyncDisposable, IRpcExte
             bash is null ? "Explicit offline session file tools." : "Explicit offline session file and authorized Bash tools.";
         var initialTools = _initialActiveTools ?? registrations.Where(value => ToolExposureSemantics.ActivatesOnRegistration(value.Exposure, value.DefaultActive))
             .Select(value => value.Adapter.Name).ToImmutableArray();
-        startupOriginalPrompt = OriginalSystemPromptBuilder.Capture(originalSystemPrompt ?? new() { CustomPrompt = literalSystem },
+        var initialPrompt = originalSystemPrompt is not null && (piEntry || live is not null) && originalSystemPrompt.Model is null
+            ? originalSystemPrompt with { Model = PromptModel(model) } : originalSystemPrompt;
+        startupOriginalPrompt = OriginalSystemPromptBuilder.Capture(initialPrompt ?? new() { CustomPrompt = literalSystem },
             workspace, initialTools, literal: originalSystemPrompt is null);
         if (originalSystemPrompt is not null && extension?.Pi is { } piHost)
             startupOriginalPrompt = WithExtensionToolPrompts(startupOriginalPrompt, registrations, piHost.Extensions
@@ -647,11 +651,24 @@ internal sealed partial class OfflineSessionProfile : IAsyncDisposable, IRpcExte
             else if (piExtensions is not null)
                 activation = await NativeExtensionActivation.LoadPiAsync(piExtensions, token, extensionUi, reportInputDiagnostic, mcpRegistrations).ConfigureAwait(false);
             if (activation is not null && PiSharp.Cli.Pi.PiEntryOptions.Current?.Interactive is { } interactiveStartup) activation.ConnectInteractive(interactiveStartup.Host);
-            // Pi provider request hooks (before_provider_request/headers, after_provider_response, provider_stream_event).
-            if (liveSelection is not null && activation?.ProviderHttpHooks(liveSelection.Model) is { } providerHooks)
+            var billingTracker = new RadiusBillingTracker();
+            OfflineSessionProfile? profileRef = null;
+            // Pi provider request hooks (before_provider_request/headers, after_provider_response, provider_stream_event) & Radius billing tracking.
+            if (liveSelection is not null)
             {
-                var hooked = liveRuntime ?? LiveSessionRuntime.Default;
-                liveRuntime = hooked with { CreateHttpHandler = () => providerHooks(hooked.CreateHttpHandler()) };
+                var providerHooks = activation?.ProviderHttpHooks(liveSelection.Model);
+                if (providerHooks is not null || liveSelection.Model.Api == "pi-messages")
+                {
+                    var hooked = liveRuntime ?? LiveSessionRuntime.Default;
+                    var capturedModel = liveSelection.Model;
+                    liveRuntime = hooked with
+                    {
+                        CreateHttpHandler = () => WrapBillingHandler(
+                            providerHooks is not null ? providerHooks(hooked.CreateHttpHandler()) : hooked.CreateHttpHandler(),
+                            capturedModel, billingTracker,
+                            (warning, notifyToken) => profileRef is { } p ? p.NotifyBillingWarningAsync(warning, notifyToken) : Task.CompletedTask)
+                    };
+                }
             }
             // sdk.ts: a session without a model keeps the Agent's DEFAULT_MODEL; its provider has no auth, so nothing is ever sent to it.
             if (liveSelection is { IsUnselected: true })
@@ -692,6 +709,7 @@ internal sealed partial class OfflineSessionProfile : IAsyncDisposable, IRpcExte
                 new Handler(turns, beforeSendAsync, model), model, bashTool, activation, modelDefinition, processCleanup, connection, toolSelection,
                 deferCatalogValidation: mcpAdmission is not null || registeredMcpAdmission is not null || readApplicationHost is not null,
                 originalSystemPrompt: originalSystemPrompt, piEntry: piEntry);
+            profile._billing = billingTracker; profileRef = profile;
             profile.UserBash = userBash; bashOwner = profile; profile.ImageSettings = toolSettings;
             if (readApplicationHost is not null) profile.ConfigureMcpRegistrationRuntime(readApplicationHost().CreateRegisteredAdmission());
             else if (registeredMcpAdmission is not null) profile.ConfigureMcpRegistrationRuntime(registeredMcpAdmission);

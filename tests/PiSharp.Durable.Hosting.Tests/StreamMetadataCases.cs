@@ -79,7 +79,8 @@ internal static partial class Program
 
             var requests = held.All;
             Equal(6, requests.Count, "two requests for the tool run, three answers and one summary");
-            Check(requests[^1]?.MaxTokens is not null, "the last request is the summary");
+            // Pi v1.12.0 (#13546): compaction summarization requests omit maxTokens.
+            Check(requests[^1]?.MaxTokens is null, "the last request is the summary");
             var ops = requests.Select(SessionStreamMetadata.Operation).ToList();
             Check(ops.All(op => op is not null), "every request carries an op");
             Equal(ops.Count, ops.Distinct().Count(), "every op is new: " + string.Join(", ", ops));

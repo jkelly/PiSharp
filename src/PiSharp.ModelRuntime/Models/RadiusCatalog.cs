@@ -7,7 +7,10 @@ namespace PiSharp.Cli.Models;
 
 internal static class RadiusCatalog
 {
-    internal static async Task<JsonArray> FetchAsync(HttpClient client, string apiKey, CancellationToken cancellationToken)
+    internal static async Task<JsonArray> FetchAsync(HttpClient client, string apiKey, CancellationToken cancellationToken) =>
+        (await FetchWithDefaultAsync(client, apiKey, cancellationToken).ConfigureAwait(false)).Models;
+
+    internal static async Task<(JsonArray Models, string? DefaultModel)> FetchWithDefaultAsync(HttpClient client, string apiKey, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, RadiusOAuth.DefaultGateway + "/v1/config");
         request.Headers.Accept.Add(new("application/json"));
@@ -15,19 +18,22 @@ internal static class RadiusCatalog
         using var response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        return Parse(JsonNode.Parse(body)) ?? throw new InvalidDataException("Invalid Radius gateway config");
+        return ParseWithDefault(JsonNode.Parse(body)) ?? throw new InvalidDataException("Invalid Radius gateway config");
     }
 
-    internal static JsonArray? Parse(JsonNode? node, bool chatOnly = false)
+    internal static JsonArray? Parse(JsonNode? node, bool chatOnly = false) =>
+        ParseWithDefault(node, chatOnly)?.Models;
+
+    internal static (JsonArray Models, string? DefaultModel)? ParseWithDefault(JsonNode? node, bool chatOnly = false)
     {
         if (node is not JsonObject config || JsonTree.String(config, "baseUrl") is not { } baseUrl || config["models"] is not JsonArray chat)
             return null;
         var models = new JsonArray();
         Add(chat, "chat", "pi-messages");
-        if (chatOnly) return models;
+        if (chatOnly) return (models, JsonTree.String(config, "defaultModel"));
         Add(config["decision"] as JsonArray, "classifier", "pi-decision");
         Add(config["images"] as JsonArray, "image", "pi-image");
-        return models;
+        return (models, JsonTree.String(config, "defaultModel"));
 
         void Add(JsonArray? rows, string type, string api)
         {

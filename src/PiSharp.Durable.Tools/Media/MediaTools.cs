@@ -529,8 +529,8 @@ public static partial class MediaTools
 
     private static async Task<byte[]> ReadFileAsync(IExecutionEnv env, string path, DurableContext context)
     {
-        var absolute = await PathUtils.ResolveReadToolPathAsync(env, path, context).ConfigureAwait(false);
-        return (await env.ReadBinaryFileAsync(absolute, context).ConfigureAwait(false)).GetOrThrow();
+        var resolved = await PathUtils.ResolveReadToolPathAsync(env, path, context).ConfigureAwait(false);
+        return (await env.ReadBinaryFileAsync(resolved.AbsolutePath, context).ConfigureAwait(false)).GetOrThrow();
     }
 
     /// <summary>A reference to send: an <c>http(s)</c> URL as it is, else a file read into a <c>data:</c> URL, its kind from its type.</summary>
@@ -557,7 +557,7 @@ public static partial class MediaTools
 
     private static async Task SaveAsync(IExecutionEnv env, string path, ReadOnlyMemory<byte> data, DurableContext context)
     {
-        var absolute = await PathUtils.ResolveToolPathAsync(env, path, context).ConfigureAwait(false);
+        var absolute = await PathUtils.ResolveWriteToolPathAsync(env, path, context).ConfigureAwait(false);
         if (Path.GetDirectoryName(absolute) is { Length: > 0 } directory)
             (await env.CreateDirAsync(directory, new CreateDirOptions(), context).ConfigureAwait(false)).GetOrThrow();
         (await env.WriteFileAsync(absolute, data, context).ConfigureAwait(false)).GetOrThrow();

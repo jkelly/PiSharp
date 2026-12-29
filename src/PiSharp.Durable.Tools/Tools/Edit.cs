@@ -16,6 +16,7 @@ internal static class EditTool
         Name = "edit",
         Description = "Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit instead of emitting overlapping edits. Do not include large unchanged regions just to connect distant changes.",
         Parameters = Parameters,
+        Subject = (args, _) => JsonValue.Object([new("path", ((JsonObjectValue)args)["path"])]),
         PrepareArguments = PrepareEditArguments,
         Execute = ExecuteAsync,
     });
@@ -66,9 +67,9 @@ internal static class EditTool
 
     private static async Task<ToolExecutionResult> ExecuteAsync(JsonValue arguments, IToolExecutionApi api, DurableContext context)
     {
-        var (path, edits) = ValidateEditInput((JsonObjectValue)arguments);
+        var (given, edits) = ValidateEditInput((JsonObjectValue)arguments);
         var env = ToolEnv.Require(api);
-        var absolutePath = await PathUtils.ResolveToolPathAsync(env, path, context).ConfigureAwait(false);
+        var (path, absolutePath) = await PathUtils.ResolveReadToolPathAsync(env, given, context).ConfigureAwait(false);
         return await FileMutationQueue.RunAsync(env, absolutePath, async () =>
         {
             if (context.IsCancellationRequested) throw Aborted();

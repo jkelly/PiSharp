@@ -1,4 +1,4 @@
-// Pi f9a26365568127461c47a07a37dcb42c140a3ac5 (MIT): packages/coding-agent/src/core/cache-stats.ts.
+// Pi 23b38e60d3506a7fefc2b31db65e680f4d7a8350 (MIT): packages/coding-agent/src/core/cache-stats.ts.
 using System.Text.Json;
 using PiSharp.AI.ModelOperations;
 using PiSharp.Contracts;
@@ -38,20 +38,28 @@ public static class CacheStats
     internal const double NoiseFloorTokens = 1024;
 
     /// <summary>The fields of an assistant message the scan reads, with JavaScript number semantics.</summary>
-    internal readonly record struct Turn(string Provider, string Model, double Timestamp, double Input, double CacheRead, double CacheWrite,
+    internal readonly record struct Turn(string Provider, string Model, string? ResponseModel, double Timestamp, double Input, double CacheRead, double CacheWrite,
         double CostInput, double CostCacheRead, double CostCacheWrite)
     {
         internal double PromptTokens => Input + CacheRead + CacheWrite;
-        internal string ModelKey => Provider + "/" + Model;
+        /// <summary>The model that served the request (configured and served IDs spelled differently, e.g. claude-opus-5.5 vs claude-opus-5-5,
+        /// do not read as a model switch).</summary>
+        internal string ModelKey => Provider + "/" + (ResponseModel ?? Model);
 
-        internal static Turn From(AssistantMessage message) => new(message.Provider, message.Model, message.Timestamp,
-            message.Usage.Input, message.Usage.CacheRead, message.Usage.CacheWrite,
-            (double)message.Usage.Cost.Input, (double)message.Usage.Cost.CacheRead, (double)message.Usage.Cost.CacheWrite);
+        internal static Turn From(AssistantMessage message)
+        {
+            var responseModel = message.ExtraProperties is { } extras && extras.TryGet("responseModel", out var value) && value is not null &&
+                value.Value.ValueKind == JsonValueKind.String ? value.Value.GetString() : null;
+            return new(message.Provider, message.Model, responseModel, message.Timestamp,
+                message.Usage.Input, message.Usage.CacheRead, message.Usage.CacheWrite,
+                (double)message.Usage.Cost.Input, (double)message.Usage.Cost.CacheRead, (double)message.Usage.Cost.CacheWrite);
+        }
 
         internal static Turn From(JsonElement message)
         {
             var usage = message.TryGetProperty("usage", out var value) ? value : default;
-            return new(UsageWire.String(message, "provider"), UsageWire.String(message, "model"), UsageWire.Number(message, "timestamp"),
+            return new(UsageWire.String(message, "provider"), UsageWire.String(message, "model"), UsageWire.OptionalString(message, "responseModel"),
+                UsageWire.Number(message, "timestamp"),
                 UsageWire.Number(usage, "input"), UsageWire.Number(usage, "cacheRead"), UsageWire.Number(usage, "cacheWrite"),
                 Cost(usage, "input"), Cost(usage, "cacheRead"), Cost(usage, "cacheWrite"));
             static double Cost(JsonElement usage, string name) => usage.ValueKind == JsonValueKind.Object ? UsageWire.Cost(usage, name) : 0;

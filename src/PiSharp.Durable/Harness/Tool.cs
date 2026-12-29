@@ -294,8 +294,8 @@ internal static partial class ToolPhases
         {
             var message = $"Tool {name} is not available";
             runtime.Report(new InvalidOperationException($"{message}: its parked call {CallIdOf(call)} cannot run again"));
-            await SettleFromSlotAsync(runtime, input, call, new SlotHooks(null), Ending.Failed(message), "tool_unavailable", message, context)
-                .ConfigureAwait(false);
+            await SettleFromSlotAsync(runtime, input, call, new SlotHooks(null), Ending.Failed(message), "tool_unavailable", message,
+                null, context).ConfigureAwait(false);
             return;
         }
         await CommitIntentAsync(runtime, Intent(args, tool, wake, parked, Renamed(input, call)), args, context).ConfigureAwait(false);
@@ -418,12 +418,13 @@ internal static partial class ToolPhases
             await RunAsync(runtime, input, call, tool, args, new Resumed(wake, parked), context).ConfigureAwait(false);
             return;
         }
+        var intended = IntendedAt(input, tool, checkpoint);
         // A woken run may have restarted external work that nothing will collect now.
         if (wake is not null && tool is not null) await CancelAsync(runtime, input, call, tool, args, parked, context).ConfigureAwait(false);
         var message = $"Tool {name} was interrupted and may have partially run";
         // `failed` records cancellation intent, so the call's owned conversations, left unsupervised, are aborted. Not cut off too often
         // (checked above), so the hooks run.
-        await SettleFromSlotAsync(runtime, input, call, new SlotHooks(tool), Ending.Failed(message), "interrupted", message, context).ConfigureAwait(false);
+        await SettleFromSlotAsync(runtime, input, call, new SlotHooks(tool), Ending.Failed(message), "interrupted", message, intended, context).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -435,7 +436,8 @@ internal static partial class ToolPhases
     {
         var message = $"Tool {Name(call)} was interrupted {Live.CutOffCount(task)}; it is not run again";
         SlotHooks? hooks = Live.Salvageable(task, runtime) ? new SlotHooks(await ToolForLimitsAsync(runtime, input, Name(call), context).ConfigureAwait(false)) : null;
-        await SettleFromSlotAsync(runtime, input, call, hooks, Ending.Failed(message, "restart_limit"), "restart_limit", message, context).ConfigureAwait(false);
+        var intended = IntendedAt(input, hooks?.Tool, (JsonObjectValue)task.Checkpoint);
+        await SettleFromSlotAsync(runtime, input, call, hooks, Ending.Failed(message, "restart_limit"), "restart_limit", message, intended, context).ConfigureAwait(false);
     }
 
     public static async Task AbortAsync(RunningTask task, ITaskRuntime runtime, DurableContext context)
@@ -457,6 +459,10 @@ internal static partial class ToolPhases
                         ? ("abandoned", $"Tool {name} was parked: its caller ended with a restart")
                         : ("abandoned", $"Tool {name} was not started: its caller ended with a restart");
         var tool = await ToolForLimitsAsync(runtime, input, name, context).ConfigureAwait(false);
+        // The scheduler faults the task without a result when its last abort attempt is cut off. That attempt skips the hooks, which may
+        // be what cuts it off, and `subject` with them.
+        SlotHooks? hooks = (task.Restarts ?? 0) < runtime.Settings.RestartLimit - 1 ? new SlotHooks(tool) : null;
+        var intended = IntendedAt(input, hooks?.Tool, checkpoint);
         // External work may be live while no code of the tool runs: parked, or woken and cut off before it parked again. The scheduler ends
         // an abort handler cut off restartLimit times itself, so Cancel cannot keep it from ending.
         if (phase == "parked" || (phase == "execute" && checkpoint.ContainsKey("wake")))
@@ -467,10 +473,7 @@ internal static partial class ToolPhases
             else
                 runtime.Report(new InvalidOperationException($"Tool {name} is not available: its parked call {CallIdOf(call)} was not cancelled"));
         }
-        // The scheduler faults the task without a result when its last abort attempt is cut off. That attempt skips the hooks, which may
-        // be what cuts it off.
-        SlotHooks? hooks = (task.Restarts ?? 0) < runtime.Settings.RestartLimit - 1 ? new SlotHooks(tool) : null;
-        await SettleFromSlotAsync(runtime, input, call, hooks, Ending.Aborted, code, message, context).ConfigureAwait(false);
+        await SettleFromSlotAsync(runtime, input, call, hooks, Ending.Aborted, code, message, intended, context).ConfigureAwait(false);
     }
 
     /// <summary>Settles a result the Harness decided in the <c>call</c> phase, without running the tool: the tool did not resolve, the
@@ -480,7 +483,7 @@ internal static partial class ToolPhases
         ToolExecutionResult result, DurableContext context)
     {
         var settled = await AfterHarnessResultAsync(runtime, input, call, tool, result, null, context).ConfigureAwait(false);
-        await SettleAsync(runtime, input, call, Ending.Completed, settled, context).ConfigureAwait(false);
+        await SettleAsync(runtime, input, call, Ending.Completed, settled, null, context).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -490,14 +493,14 @@ internal static partial class ToolPhases
     /// without, it is settled as built, when the hooks may be what cuts the task off.
     /// </summary>
     private static async Task SettleFromSlotAsync(ITaskRuntime runtime, ToolInput input, JsonObjectValue call, SlotHooks? hooks, Ending ending,
-        string code, string message, DurableContext context)
+        string code, string message, Intended? intended, DurableContext context)
     {
         var live = await runtime.SnapshotAsync(Live.LiveDoc, runtime.ConversationId, context).ConfigureAwait(false);
         var (result, truncation) = FromSlot(live is null ? null : Live.ToolSlotOf(live, runtime.TaskId), code, message);
         var settled = hooks is { } with
             ? await AfterHarnessResultAsync(runtime, input, call, with.Tool, result, truncation, context).ConfigureAwait(false)
             : truncation is null ? result : result with { Diagnostics = [.. result.Diagnostics ?? [], truncation] };
-        await SettleAsync(runtime, input, call, ending, settled, context).ConfigureAwait(false);
+        await SettleAsync(runtime, input, call, ending, settled, intended, context).ConfigureAwait(false);
     }
 
     /// <summary>The tool whose output limits bound a hooks' result: the called tool, or none when it, or the agent, fails to resolve, and for

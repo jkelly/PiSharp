@@ -47,11 +47,11 @@ internal static partial class Program
         new("google", "gemini-2.5-pro", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse", 4096, null,
             """{"contents":[{"parts":[{"text":"PROMPT"}],"role":"user"}],"systemInstruction":{"parts":[{"text":"SYS"}],"role":"user"},"generationConfig":{"maxOutputTokens":4096,"thinkingConfig":{"thinkingBudget":0}}}""",
             null),
-        new("openai", "gpt-5", "OPENAI_API_KEY", "https://api.openai.com/v1/responses", 8000, "high",
-            """{"model":"gpt-5","input":[{"role":"developer","content":"SYS"},{"role":"user","content":[{"type":"input_text","text":"PROMPT"}]}],"stream":true,"store":false,"max_output_tokens":8000,"reasoning":{"effort":"high","summary":"auto"},"include":["reasoning.encrypted_content"]}""",
+        new("openai", "gpt-5.2-pro", "OPENAI_API_KEY", "https://api.openai.com/v1/responses", 8000, "high",
+            """{"model":"gpt-5.2-pro","input":[{"role":"developer","content":"SYS"},{"role":"user","content":[{"type":"input_text","text":"PROMPT"}]}],"stream":true,"store":false,"max_output_tokens":8000,"reasoning":{"effort":"high","summary":"auto"},"include":["reasoning.encrypted_content"]}""",
             null),
-        new("openai", "gpt-5", "OPENAI_API_KEY", "https://api.openai.com/v1/responses", 4096, null,
-            """{"model":"gpt-5","input":[{"role":"developer","content":"SYS"},{"role":"user","content":[{"type":"input_text","text":"PROMPT"}]}],"stream":true,"store":false,"max_output_tokens":4096}""",
+        new("openai", "gpt-5.2-pro", "OPENAI_API_KEY", "https://api.openai.com/v1/responses", 4096, null,
+            """{"model":"gpt-5.2-pro","input":[{"role":"developer","content":"SYS"},{"role":"user","content":[{"type":"input_text","text":"PROMPT"}]}],"stream":true,"store":false,"max_output_tokens":4096}""",
             null),
         new("mistral", "magistral-medium-latest", "MISTRAL_API_KEY", "https://api.mistral.ai/v1/chat/completions", 8000, "medium",
             """{"model":"magistral-medium-latest","stream":true,"messages":[{"role":"system","content":"SYS"},{"role":"user","content":[{"type":"text","text":"PROMPT"}]}],"max_tokens":8000,"reasoning_effort":"high"}""",
@@ -117,9 +117,9 @@ internal static partial class Program
         // (adjustMaxTokensForThinking, bedrock-converse-stream.ts ~555); an adaptive one keeps the cap and sends its effort.
         foreach (var (id, maximum, level, expected) in new[]
         {
-            ("anthropic.claude-sonnet-4-5-20250929-v1:0", 8000, (string?)"medium",
+            ("us.anthropic.claude-sonnet-4-5-20250929-v1:0", 8000, (string?)"medium",
                 """{"messages":[{"role":"user","content":[{"text":"PROMPT"}]}],"system":[{"text":"SYS"}],"inferenceConfig":{"maxTokens":16192},"additionalModelRequestFields":{"thinking":{"type":"enabled","budget_tokens":8192,"display":"summarized"},"anthropic_beta":["interleaved-thinking-2025-05-14"]}}"""),
-            ("anthropic.claude-sonnet-4-5-20250929-v1:0", 4096, null,
+            ("us.anthropic.claude-sonnet-4-5-20250929-v1:0", 4096, null,
                 """{"messages":[{"role":"user","content":[{"text":"PROMPT"}]}],"system":[{"text":"SYS"}],"inferenceConfig":{"maxTokens":4096}}"""),
             ("global.anthropic.claude-opus-4-8", 8000, "high",
                 """{"messages":[{"role":"user","content":[{"text":"PROMPT"}]}],"system":[{"text":"SYS"}],"inferenceConfig":{"maxTokens":8000},"additionalModelRequestFields":{"thinking":{"type":"adaptive","display":"summarized","block_binding":{"prefix_mismatch_behavior":"drop_block"}},"output_config":{"effort":"high"},"anthropic_beta":["thinking-binding-controls-2026-08-01"]}}"""),

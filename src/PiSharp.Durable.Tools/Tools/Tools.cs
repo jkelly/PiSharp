@@ -22,13 +22,19 @@ public static class CodingTools
 
     /// <summary>
     /// The <c>coding-tools</c> extension: <c>read</c>, <c>write</c>, <c>edit</c>, and <c>bash</c>; nothing installs it automatically.
-    /// <see cref="CreatePowerShellTool"/> adds <c>powershell</c>. <see cref="ReadToolOptions.Images"/> prepares the images <c>read</c> returns.
+    /// <see cref="CreatePowerShellTool"/> adds <c>powershell</c>. <see cref="ReadToolOptions.Images"/> prepares the images <c>read</c> returns;
+    /// <see cref="ReadToolOptions.MaxLines"/> and <see cref="ReadToolOptions.MaxBytes"/> bound what <c>read</c> returns and what the model sees
+    /// of <c>bash</c> (the defaults without them).
     /// </summary>
-    public static Extension CreateCodingTools(ReadToolOptions? options = null) => Define.Extension(new Extension
+    public static Extension CreateCodingTools(ReadToolOptions? options = null)
     {
-        Name = "coding-tools",
-        Tools = [CreateReadTool(options), CreateWriteTool(), CreateEditTool(), CreateBashTool()],
-    });
+        var limits = new BashToolOptions { MaxLines = options?.MaxLines, MaxBytes = options?.MaxBytes };
+        return Define.Extension(new Extension
+        {
+            Name = "coding-tools",
+            Tools = [CreateReadTool(options), CreateWriteTool(), CreateEditTool(), CreateBashTool(limits)],
+        });
+    }
 
     /// <summary><see cref="CreateCodingTools"/> without an image processor (upstream <c>CodingTools</c>).</summary>
     public static Extension Extension => Default.Value;

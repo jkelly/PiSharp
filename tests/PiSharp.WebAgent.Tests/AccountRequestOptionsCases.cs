@@ -58,7 +58,7 @@ internal static partial class Program
             var account = await host.AddKeyAsync("openai", "fake-owned-key");
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var stream = host.SendAsync("openai", "gpt-5", account, options: new()
+            var stream = host.SendAsync("openai", "gpt-5.1", account, options: new()
             {
                 WebsocketConnectTimeoutMs = 30,
                 OnPayload = async (payload, _, token) => { entered.SetResult(); await release.Task.WaitAsync(token); return payload; },
@@ -79,8 +79,8 @@ internal static partial class Program
         {
             await using var host = new RoutingHost("account-shared-pool", ownProvider: true);
             var account = await host.AddKeyAsync("openai", "fake-pool-key");
-            await host.SendAsync("openai", "gpt-5", account);
-            await host.SendAsync("openai", "gpt-5", account, options: new() { WebsocketConnectTimeoutMs = 30 });
+            await host.SendAsync("openai", "gpt-5.1", account);
+            await host.SendAsync("openai", "gpt-5.1", account, options: new() { WebsocketConnectTimeoutMs = 30 });
             Equal(0, host.Provider.DisposalCount, "isolated route leaves generation pool open");
             await host.Services.GetRequiredService<AccountRouter>().DisposeAsync();
             Equal(1, host.Provider.DisposalCount, "shared pool has one owner");
@@ -93,7 +93,7 @@ internal static partial class Program
             await using var router = new AccountRouter((RuntimeModelCatalog)host.Catalog, host.Accounts, vault,
                 host.Services.GetRequiredService<CredentialsOptions>(), new RoutingOptions
                 { CreateDefaultProviderHandler = () => host.Provider, CodexTransport = "sse" });
-            var model = host.Models.GetModel("openai", "gpt-5")!;
+            var model = host.Models.GetModel("openai", "gpt-5.1")!;
             var admitted = router.RouteAsync(model, new() { Metadata = ChatMetadata(account, "standard", "pending-admission") }, default).AsTask();
             await vault.Entered.Task;
             var closing = router.DisposeAsync().AsTask();
@@ -110,8 +110,8 @@ internal static partial class Program
         {
             await using var host = new RoutingHost("account-borrowed-handler");
             var account = await host.AddKeyAsync("openai", "fake-borrowed-key");
-            await host.SendAsync("openai", "gpt-5", account);
-            await host.SendAsync("openai", "gpt-5", account, options: new() { WebsocketConnectTimeoutMs = 30 });
+            await host.SendAsync("openai", "gpt-5.1", account);
+            await host.SendAsync("openai", "gpt-5.1", account, options: new() { WebsocketConnectTimeoutMs = 30 });
             await host.Services.GetRequiredService<AccountRouter>().DisposeAsync();
             Equal(0, host.Provider.DisposalCount, "borrowed handler is never disposed by router");
         });

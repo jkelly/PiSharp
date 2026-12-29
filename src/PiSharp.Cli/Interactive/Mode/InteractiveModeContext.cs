@@ -19,7 +19,7 @@ internal sealed record CacheWaste(double MissedTokens, double MissedCost, int Mi
 internal sealed record UsageCostEntry(string Key, double Cost, double Tokens);
 internal sealed record CacheWarmingStatusInfo(string Text, bool EconomicsAvailable, double MissCost, double WarmCost);
 internal sealed record ExtensionShortcut(string Key, string? Description, string ExtensionPath, Func<Task> Run);
-internal sealed record RadiusMcpOffer(string ConfigPath, Action Apply);
+internal sealed record RadiusMcpOffer(string ConfigPath, Func<bool> Apply, string Name = "radius");
 
 /// <summary>The /mcp manager of the current session generation.</summary>
 internal sealed class McpBinding
@@ -101,6 +101,8 @@ internal sealed record InteractiveModeContext
     public Func<string, CacheMissNotice?>? DetectCacheMissForEntry { get; init; }
     /// <summary>modelRuntime.isUsingSubscription(provider).</summary>
     public Func<string, bool> UsingSubscription { get; init; } = _ => false;
+    /// <summary>getRadiusCreditPool(session, model): "plan", "payg", or null.</summary>
+    public Func<string, string, string?> RadiusCreditPool { get; init; } = (_, _) => null;
     public Func<JsonObject, string>? FormatCacheWarmingUsage { get; init; }
     public Func<IReadOnlyList<JsonObject>, CacheWaste>? ComputeCacheWaste { get; init; }
     public Func<IReadOnlyList<JsonObject>, IReadOnlyList<UsageCostEntry>>? GetUsageCostBreakdown { get; init; }

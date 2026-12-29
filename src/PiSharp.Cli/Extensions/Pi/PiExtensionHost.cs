@@ -90,6 +90,12 @@ internal sealed partial class PiExtensionHost : IPiNodeHostPeer, IAsyncDisposabl
     private PiExtensionHost(PiExtensionHostOptions options) { _options = options; }
 
     internal string Cwd => _options.Cwd;
+    internal JsonNode? TryGetSystemPromptOptions(IExtensionContext? context)
+    {
+        if (_facadeHost is null || context is null) return null;
+        try { return PiSharp.Contracts.JsonUtf16.MutableNode(_facadeHost.GetSystemPromptOptions(context).Value.GetRawText()); }
+        catch (Exception error) when (error is NotSupportedException or InvalidOperationException or ObjectDisposedException) { return null; }
+    }
     internal string Mode => _options.Mode;
     internal bool HasUI => _options.HasUI;
     internal string BridgeDirectory { get; private set; } = AppContext.BaseDirectory;

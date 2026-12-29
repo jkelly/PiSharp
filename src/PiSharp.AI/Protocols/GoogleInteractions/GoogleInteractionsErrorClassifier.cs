@@ -14,7 +14,7 @@ public static partial class GoogleInteractionsErrorClassifier
 {
     private const string UpgradeUrl = "https://ai.dev/ultra";
     private const string GuideUrl = "https://ai.dev/connect";
-    private const string SignInAgain = "Run /login to sign in again.";
+    private const string SignInAgain = "Please sign in again.";
     private const double MinResetSeconds = 300;
 
     private sealed record ErrorBody(string Message, string? Reason, bool? QuotaAllowance, double? QuotaLimit);

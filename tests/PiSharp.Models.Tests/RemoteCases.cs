@@ -91,7 +91,7 @@ internal static partial class Program
         var request = endpoint.Requests.Single();
         Equal("https://catalog.invalid/api/models/providers/groq?types=chat%2Cimage%2Cclassifier", request.Url, "catalog URL");
         Equal("application/json", request.Headers["accept"], "accept");
-        Check(System.Text.RegularExpressions.Regex.IsMatch(request.Headers["User-Agent"], @"^pi/1\.9\.0 \((win32|linux|darwin); dotnet/[0-9.]+; [a-z0-9]+\)$"), "user agent: " + request.Headers["User-Agent"]);
+        Check(System.Text.RegularExpressions.Regex.IsMatch(request.Headers["User-Agent"], @"^pi/1\.12\.0 \((win32|linux|darwin); dotnet/[0-9.]+; [a-z0-9]+\) pi-coding-agent$"), "user agent: " + request.Headers["User-Agent"]);
         Check(!request.Headers.ContainsKey("if-none-match"), "no validator without a cached body");
         Equal("GPT OSS 120B (remote)", registry.Find("groq", "openai/gpt-oss-120b")!.Name, "remote entry replaces the built-in in place");
         Equal("groq/groq-new", registry.GetAll().Where(model => model.Provider == "groq").Last().Reference, "new entries are appended");
@@ -137,7 +137,7 @@ internal static partial class Program
         Check(restored.Find("groq", "stale") is null, "older catalog ignored");
         // radius: a stored gateway catalog replaces the shipped baseline.
         var radius = new InMemoryModelsStore();
-        await radius.WriteAsync("radius", new(new JsonArray(JsonNode.Parse("""{"id":"only","provider":"radius","api":"pi-messages","name":"Only"}"""))), CancellationToken.None);
+        await radius.WriteAsync("radius", new(new JsonArray(JsonNode.Parse("""{"id":"only","provider":"radius","api":"pi-messages","name":"Only"}""")), Source: "https://radius.pi.dev"), CancellationToken.None);
         var replaced = await ModelRegistry.CreateAsync(new() { Environment = Env(), ModelsStore = radius }, CancellationToken.None);
         Names(["radius/only"], replaced.GetAll().Where(model => model.Provider == "radius").Select(model => model.Reference), "radius catalog replaces the baseline");
     }

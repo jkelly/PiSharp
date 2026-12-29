@@ -128,35 +128,74 @@ public static class Live
         slots.Any(slot => slot is JsonObjectValue item && item.TryGetValue("status", out var status) && status is JsonStringValue { Value: "running" });
 
     /// <summary>
-    /// Ends the run owned by <paramref name="taskId"/>: settles each of its inputs, removes <c>run</c> and, without an answer, records
-    /// <c>runFailure</c> (upstream <c>endRun</c>). A run that answered already, and runs only its <c>afterRun</c> tasks, records no failure,
-    /// however it ends. Always removes <c>generation</c>, <c>tools</c> and <c>nestedTools</c>, whose presentation belongs to the ending run.
+    /// Ends the run owned by <paramref name="taskId"/> in <paramref name="conversationId"/>: settles each of its inputs, removes <c>run</c>,
+    /// without an answer records <c>runFailure</c>, and notes its <see cref="RunEnd"/> for <see cref="GenerationHooks.OnRunEnd"/> hooks
+    /// (upstream <c>endRun</c>). Always removes <c>generation</c>, <c>tools</c> and <c>nestedTools</c>, whose presentation belongs to the ending run.
     /// </summary>
-    public static void EndRun(ITx tx, DraftObject live, TaskId taskId, RunEnd end)
+    public static async Task EndRunAsync(ITx tx, DraftObject live, ConversationId conversationId, TaskId taskId, RunSettlement end)
     {
         ArgumentNullException.ThrowIfNull(end);
+        RunEnd? ended = null;
         if (RunTaskId(live) == taskId.Value)
         {
             var run = (JsonObjectValue)live.Get("run")!;
-            var inputs = ((JsonArrayValue)run["inputs"]).Select(id => new SubmissionId(Id(id))).ToImmutableArray();
-            EntryId? first = run.TryGetValue("first", out var start) && start is JsonNumberValue ? new EntryId(Id(start)) : null;
-            if (end.Answer is { } answer)
-            {
-                foreach (var id in inputs) tx.SettleSubmission(id, SubmissionSettlement.Done(answer));
-            }
-            else if (!run.ContainsKey("afterRun"))
-            {
-                var reason = end.Reason!.Value;
-                var settlement = end.Settlement ?? SubmissionSettlement.Unanswered(RunFailure.ReasonName(reason),
-                    end.Detail is { } detail ? JsonValue.String(detail) : null);
-                foreach (var id in inputs) tx.SettleSubmission(id, settlement);
-                live.Set("runFailure", new RunFailure(taskId, inputs, reason, end.Detail, first).ToJson());
-            }
+            ended = await SettleRunAsync(tx, live, run, conversationId, taskId, end).ConfigureAwait(false);
             live.Delete("run");
         }
         live.Delete("generation");
         live.Delete("tools");
         live.Delete("nestedTools");
+        if (ended is not null) await RunEnds.NoteRunEndAsync(tx, conversationId, ended).ConfigureAwait(false);
+    }
+
+    private static async Task<RunEnd> SettleRunAsync(ITx tx, DraftObject live, JsonObjectValue run, ConversationId conversationId, TaskId taskId,
+        RunSettlement end)
+    {
+        var inputs = ((JsonArrayValue)run["inputs"]).Select(id => new SubmissionId(Id(id))).ToImmutableArray();
+        EntryId? first = run.TryGetValue("first", out var start) && start is JsonNumberValue ? new EntryId(Id(start)) : null;
+        if (end.Answer is { } answer)
+        {
+            foreach (var id in inputs) tx.SettleSubmission(id, SubmissionSettlement.Done(answer));
+            return new AnsweredRunEnd
+            {
+                TaskId = taskId,
+                Reason = end.AnswerReason,
+                First = first ?? answer,
+                Answer = answer,
+                Last = end.AnswerLast ?? answer,
+                Cut = end.Cut,
+            };
+        }
+        var reason = end.Reason!.Value;
+        var settlement = end.Settlement ?? SubmissionSettlement.Unanswered(RunFailure.ReasonName(reason),
+            end.Detail is { } detail ? JsonValue.String(detail) : null);
+        foreach (var id in inputs) tx.SettleSubmission(id, settlement);
+        live.Set("runFailure", new RunFailure(taskId, inputs, reason, end.Detail, first).ToJson());
+        var last = end.Last ?? await RunEnds.ConversationTailAsync(tx, conversationId).ConfigureAwait(false);
+        return new UnansweredRunEnd
+        {
+            TaskId = taskId,
+            Reason = reason,
+            Detail = end.Detail,
+            First = first,
+            Last = last,
+        };
+    }
+
+    /// <summary>How a run that answered before its end (held for <c>afterRun</c> or yielding to <c>onYield</c>) answered (upstream
+    /// <c>answerOf</c>).</summary>
+    internal static GenerationPhases.Answered? AnswerOf(JsonValue? runValue, GenerationPhases.Answered? fallback)
+    {
+        if (runValue is JsonObjectValue run)
+        {
+            if (run.TryGetValue("yield", out var yielded) && yielded is JsonObjectValue held &&
+                held.TryGetValue("answer", out var answered) && answered is JsonNumberValue answer)
+                return GenerationPhases.PlainAnswer(new EntryId((long)answer.Value));
+            if (run.TryGetValue("afterRun", out var afterRun) && afterRun is JsonObjectValue after &&
+                after.TryGetValue("summary", out var summary))
+                return GenerationPhases.Answered.FromRunSummary(RunSummary.FromJson(summary));
+        }
+        return fallback;
     }
 
     /// <summary><c>runFailure</c> of a <c>pi.live</c> value: why its conversation's newest run ended without an answer; null when no run ended
@@ -340,24 +379,28 @@ public static class Live
             return;
         }
         if (!RunTaskKinds.Contains(record.Kind)) return;
-        var live = await tx.DocAsync(LiveDoc, record.ConversationId).ConfigureAwait(false);
+        var conversationId = record.ConversationId;
+        var live = await tx.DocAsync(LiveDoc, conversationId).ConfigureAwait(false);
         if (RunTaskId(live) != record.Id.Value) return;
-        // The run answered and waited for its onYield tasks: it ends with its answer, without a failure.
-        if (live.Get("run") is JsonObjectValue run && run.TryGetValue("yield", out var yielded) && yielded is JsonObjectValue held &&
-            held.TryGetValue("answer", out var answered) && answered is JsonNumberValue answer)
+        // The run answered and waited for its onYield or afterRun tasks: it ends with its answer, without a failure.
+        var checkpoint = (record.State as LiveTaskState)?.Checkpoint as JsonObjectValue;
+        var answered = AnswerOf(live.Get("run"), checkpoint is null ? null : GenerationPhases.CheckpointAnswer(checkpoint));
+        if (answered is not null)
         {
-            EndRun(tx, live, record.Id, RunEnd.Done(new EntryId((long)answer.Value)));
+            var cut = outcome is OrphanedTaskOutcome ? RunCut.Orphaned : cutOff ? RunCut.Aborted : RunCut.Faulted;
+            await EndRunAsync(tx, live, conversationId, record.Id,
+                RunSettlement.Done(answered.Reason, answered.Answer, answered.Last, cut)).ConfigureAwait(false);
             return;
         }
         // Cut off, the abort handler may have died converting the partial: the run ends without it.
-        if (!cutOff) await HarnessTasks.ConvertPartialAsync(tx, live, record.ConversationId).ConfigureAwait(false);
-        EndRun(tx, live, record.Id, outcome switch
+        if (!cutOff) await HarnessTasks.ConvertPartialAsync(tx, live, conversationId).ConfigureAwait(false);
+        await EndRunAsync(tx, live, conversationId, record.Id, outcome switch
         {
-            FaultedTaskOutcome faulted => RunEnd.Unanswered(cutOff ? RunFailureReason.Aborted : RunFailureReason.Faulted, faulted.Error.Message),
+            FaultedTaskOutcome faulted => RunSettlement.Unanswered(cutOff ? RunFailureReason.Aborted : RunFailureReason.Faulted, faulted.Error.Message),
             // The run fails as orphaned, with why as its detail; its inputs keep the orphan reason as their settlement.
-            OrphanedTaskOutcome orphaned => RunEnd.Unanswered(RunFailureReason.Orphaned, orphaned.Reason, SubmissionSettlement.Unanswered(orphaned.Reason)),
+            OrphanedTaskOutcome orphaned => RunSettlement.Unanswered(RunFailureReason.Orphaned, orphaned.Reason, SubmissionSettlement.Unanswered(orphaned.Reason)),
             _ => throw new ArgumentException($"The scheduler settles faulted and orphaned outcomes, not {outcome.Status}"),
-        });
+        }).ConfigureAwait(false);
     }
 
     private static long? RunTaskId(DraftObject live) =>
@@ -478,34 +521,49 @@ public sealed record RunFailure(TaskId TaskId, ImmutableArray<SubmissionId> Inpu
 }
 
 /// <summary>
-/// How a run ends (upstream <c>RunEnd</c>): with an answer (<see cref="Done"/>), settling its inputs <c>done</c>, or without one
+/// How a run ends (upstream <c>RunSettlement</c>): with an answer (<see cref="Done"/>), settling its inputs <c>done</c>, or without one
 /// (<see cref="Unanswered"/>), settling them <c>unanswered</c> and recording why in <c>pi.live.runFailure</c>.
 /// </summary>
-public sealed class RunEnd
+public sealed class RunSettlement
 {
-    private RunEnd(EntryId? answer, RunFailureReason? reason, string? detail, SubmissionSettlement? settlement)
+    private RunSettlement(EntryId? answer, RunSummaryReason answerReason, EntryId? answerLast, RunCut? cut,
+        RunFailureReason? reason, string? detail, SubmissionSettlement? settlement, EntryId? last)
     {
-        Answer = answer; Reason = reason; Detail = detail; Settlement = settlement;
+        Answer = answer; AnswerReason = answerReason; AnswerLast = answerLast; Cut = cut;
+        Reason = reason; Detail = detail; Settlement = settlement; Last = last;
     }
 
     /// <summary>The run answered with <paramref name="answer"/>.</summary>
-    public static RunEnd Done(EntryId answer) => new(answer, null, null, null);
+    public static RunSettlement Done(EntryId answer) => Done(RunSummaryReason.Answer, answer, answer);
+
+    /// <summary>The run answered with <paramref name="reason"/>, <paramref name="answer"/>, and last entry <paramref name="last"/>.</summary>
+    public static RunSettlement Done(RunSummaryReason reason, EntryId answer, EntryId last, RunCut? cut = null) =>
+        new(answer, reason, last, cut, null, null, null, null);
 
     /// <summary>The run ended without an answer, for <paramref name="reason"/>, with <paramref name="detail"/>. <paramref name="settlement"/>
     /// is its inputs' settlement; default <c>unanswered</c> with the reason and the detail.</summary>
-    public static RunEnd Unanswered(RunFailureReason reason, string? detail = null, SubmissionSettlement? settlement = null)
+    public static RunSettlement Unanswered(RunFailureReason reason, string? detail = null, SubmissionSettlement? settlement = null,
+        EntryId? last = null)
     {
         if (settlement is not null && settlement.Status != SubmissionStatus.Unanswered)
             throw new ArgumentException("A run without an answer settles its inputs unanswered", nameof(settlement));
-        return new(null, reason, detail, settlement);
+        return new(null, default, null, null, reason, detail, settlement, last);
     }
 
     /// <summary>The answer of a run that answered.</summary>
     public EntryId? Answer { get; }
+    /// <summary>How an answered run ended (<c>answer</c> or <c>terminate</c>).</summary>
+    public RunSummaryReason AnswerReason { get; }
+    /// <summary>The answered run's last entry.</summary>
+    public EntryId? AnswerLast { get; }
+    /// <summary>How the after-answer tasks were cut short, if they were.</summary>
+    public RunCut? Cut { get; }
     /// <summary>Why a run without an answer ended.</summary>
     public RunFailureReason? Reason { get; }
     /// <summary>The failure's detail, if any.</summary>
     public string? Detail { get; }
     /// <summary>The inputs' settlement of a run without an answer, when it is not the default.</summary>
     public SubmissionSettlement? Settlement { get; }
+    /// <summary>The unanswered run's last entry when the commit also placed entries of a later run.</summary>
+    public EntryId? Last { get; }
 }

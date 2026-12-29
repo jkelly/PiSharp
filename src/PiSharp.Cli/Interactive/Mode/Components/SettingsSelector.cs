@@ -50,6 +50,7 @@ internal sealed class SettingsConfig
     public bool HideThinkingBlock { get; init; }
     /// <summary>"off" | "final" | "streaming".</summary>
     public string MermaidRenderingMode { get; init; } = "streaming";
+    public bool ShowLinkUrls { get; init; }
     public Func<string, bool> Notice { get; init; } = _ => false;
     public bool CollapseChangelog { get; init; }
     /// <summary>"fork" | "tree" | "none".</summary>
@@ -102,6 +103,7 @@ internal sealed class SettingsCallbacks
     public Action<string>? OnThemePreview { get; init; }
     public Action<bool> OnHideThinkingBlockChange { get; init; } = _ => { };
     public Action<string> OnMermaidRenderingModeChange { get; init; } = _ => { };
+    public Action<bool> OnShowLinkUrlsChange { get; init; } = _ => { };
     public Action<string, bool> OnNoticeChange { get; init; } = (_, _) => { };
     public Action<bool> OnCollapseChangelogChange { get; init; } = _ => { };
     public Action<string> OnDoubleEscapeActionChange { get; init; } = _ => { };
@@ -386,11 +388,11 @@ internal sealed class SettingsSelectorComponent : Container
     private static readonly Dictionary<string, string> ThinkingDescriptions = new(StringComparer.Ordinal)
     {
         ["off"] = "No reasoning",
-        ["minimal"] = "Very brief reasoning (~1k tokens)",
-        ["low"] = "Light reasoning (~2k tokens)",
-        ["medium"] = "Moderate reasoning (~8k tokens)",
-        ["high"] = "Deep reasoning (~16k tokens)",
-        ["xhigh"] = "Extra-high reasoning (~32k tokens)",
+        ["minimal"] = "Very brief reasoning",
+        ["low"] = "Light reasoning",
+        ["medium"] = "Moderate reasoning",
+        ["high"] = "Deep reasoning",
+        ["xhigh"] = "Extra-high reasoning",
         ["max"] = "Maximum reasoning",
     };
 
@@ -520,6 +522,14 @@ internal sealed class SettingsSelectorComponent : Container
                 Description = "Render Mermaid code blocks as Unicode diagrams",
                 CurrentValue = config.MermaidRenderingMode,
                 Values = ["off", "final", "streaming"],
+            },
+            new()
+            {
+                Id = "show-link-urls",
+                Label = "Show link URLs",
+                Description = "Print link targets after link text, also when the terminal makes links clickable",
+                CurrentValue = config.ShowLinkUrls ? "true" : "false",
+                Values = ["true", "false"],
             },
             new()
             {
@@ -860,6 +870,7 @@ internal sealed class SettingsSelectorComponent : Container
                 case "cache-warming-mode": callbacks.OnCacheWarmingModeChange(newValue); break;
                 case "hide-thinking": callbacks.OnHideThinkingBlockChange(newValue == "true"); break;
                 case "mermaid-rendering": callbacks.OnMermaidRenderingModeChange(newValue); break;
+                case "show-link-urls": callbacks.OnShowLinkUrlsChange(newValue == "true"); break;
                 case "collapse-changelog": callbacks.OnCollapseChangelogChange(newValue == "true"); break;
                 case "quiet-startup": callbacks.OnQuietStartupChange(newValue == "header" ? "header" : newValue == "true"); break;
                 case "default-project-trust":

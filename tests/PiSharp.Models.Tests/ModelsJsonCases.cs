@@ -115,7 +115,7 @@ internal static partial class Program
         var error = registry.GetError()!;
         Check(error.Contains("Provider \"my-custom-provider\": Provider my-custom-provider: \"baseUrl\" is required when defining custom models.", StringComparison.Ordinal), error);
         Check(error.Contains("Provider \"broken-one\"", StringComparison.Ordinal) && error.Contains("Provider \"broken-two\"", StringComparison.Ordinal), "every error");
-        Check(error.Contains("Provider \"empty\": Provider empty: must specify \"baseUrl\", \"headers\", \"compat\", \"modelOverrides\", or \"models\".", StringComparison.Ordinal), "empty");
+        Check(error.Contains("Provider \"empty\": Provider empty: must specify \"baseUrl\", \"headers\", \"compat\", \"modelOverrides\", \"imageModelOverrides\", \"classifierModelOverrides\", or \"models\".", StringComparison.Ordinal), "empty");
         Check(error.Contains("Provider no-api, model q: no \"api\" specified. Set at provider or model level.", StringComparison.Ordinal), "api");
         Check(!error.Contains("\n\n\n", StringComparison.Ordinal) && error.Split("\n\n").Length == 5, "joined by blank lines");
         // Pi 1.2.0 rejects a non-positive contextWindow in models.json at the schema (see SchemaV120); the composer still refuses it in a
@@ -171,7 +171,12 @@ internal static partial class Program
         Equal("Invalid models.json schema:\n" +
             "  - providers.x.authHeader: must be boolean\n" +
             "  - providers.x.models.0.id: must have required properties id\n" +
-            "  - providers.x.models.0.name: must not have fewer than 1 characters\n\nFile: /p/models.json", config.Error, "schema errors");
+            "  - providers.x.models.0.name: must not have fewer than 1 characters\n" +
+            "  - providers.x.models.0.type: must have required properties type, id\n" +
+            "  - providers.x.models.0.name: must not have fewer than 1 characters\n" +
+            "  - providers.x.models.0.type: must have required properties type, id, contextWindow\n" +
+            "  - providers.x.models.0.name: must not have fewer than 1 characters\n" +
+            "  - providers.x.models.0: must match a schema in anyOf\n\nFile: /p/models.json", config.Error, "schema errors");
         // Pi 1.2.0: compat is one object of every API's fields (compat-schema.ts ProviderCompatSchema), no longer a union of three API
         // objects, so {maxTokensField: 7} is checked against its literals; TypeBox lists each union branch's error and stops at 8 errors.
         Equal("Invalid models.json schema:\n" +
@@ -209,7 +214,14 @@ internal static partial class Program
         string Lines(params string[] lines) => "Invalid models.json schema:\n" + string.Join("\n", lines.Select(line => "  - " + line)) + "\n\nFile: /p";
         Equal<string?>(null, Error("""{"$schema":"https://pi.dev/schemas/models.schema.json","providers":{}}"""), "$schema accepted");
         Equal(Lines("$schema: must be string"), Error("""{"$schema":3,"providers":{}}"""), "$schema type");
-        Equal(Lines("providers.x.models.0.contextWindow: must be > 0", "providers.x.models.0.maxTokens: must be > 0", "providers.x.modelOverrides.m.contextWindow: must be > 0"),
+        Equal(Lines(
+                "providers.x.models.0.contextWindow: must be > 0",
+                "providers.x.models.0.maxTokens: must be > 0",
+                "providers.x.models.0.type: must have required properties type",
+                "providers.x.models.0.type: must have required properties type",
+                "providers.x.models.0.contextWindow: must be > 0",
+                "providers.x.models.0: must match a schema in anyOf",
+                "providers.x.modelOverrides.m.contextWindow: must be > 0"),
             Error("""{"providers":{"x":{"models":[{"id":"m","contextWindow":0,"maxTokens":-1}],"modelOverrides":{"m":{"contextWindow":0}}}}}"""), "positive token limits");
         Equal<string?>(null, Error("""{"providers":{"x":{"compat":{"chatTemplateKwargs":{"a":{"$var":"thinking.budget","omitWhenOff":true}},"thinkingTokenBudgetField":"thinking_budget","zaiToolStream":true,"supportsMidConvoToolChanges":false,"sessionAffinityFormat":"openrouter","custom":1}}}}"""),
             "new compat fields, thinking.budget and additional compat keys");

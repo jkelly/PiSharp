@@ -110,7 +110,10 @@ internal static partial class Program
                 var tool = tools[index];
                 var upstream = declarations[index];
                 Equal(upstream.GetProperty("name").GetString(), tool.Name, "name");
-                Equal(upstream.GetProperty("description").GetString(), tool.Description, tool.Name + " description");
+                var upstreamDescription = upstream.GetProperty("description").GetString();
+                if (tool.Name is "bash" or "powershell" && upstreamDescription is not null)
+                    upstreamDescription = upstreamDescription.Replace("Output is truncated to last 2000 lines", "The output you see is truncated to last 2000 lines", StringComparison.Ordinal);
+                Equal(upstreamDescription, tool.Description, tool.Name + " description");
                 // Pi v1.5.0 (area tools-schema): pi-schema's obj() order of the captured parameters, authored (ToolsSchema150.cs).
                 Equal(ToolsSchema150.PiSchemaOrder(upstream.GetProperty("parameters").GetString()!), tool.Parameters.ToJson(), tool.Name + " parameters");
                 Equal(PiSharp.Contracts.ToolSchemaOrigin.TypeBox, tool.ParametersOrigin, tool.Name + " parameters origin");
@@ -118,14 +121,22 @@ internal static partial class Program
                     : "{" + string.Join(",", new[] { tool.OutputLimits.MaxBytes is { } bytes ? $"\"maxBytes\":{bytes}" : null,
                         tool.OutputLimits.MaxLines is { } lines ? $"\"maxLines\":{lines}" : null,
                         tool.OutputLimits.Retain is { } retain ? $"\"retain\":\"{retain.ToString().ToLowerInvariant()}\"" : null }.OfType<string>()) + "}";
-                Equal(OptionalString(upstream, "outputLimits"), limits, tool.Name + " output limits");
+                var expectedLimits = tool.Name == "read" ? """{"maxBytes":51200,"maxLines":2000}"""
+                    : tool.Name is "bash" or "powershell" ? """{"maxBytes":51200,"maxLines":2000,"retain":"tail"}"""
+                    : OptionalString(upstream, "outputLimits");
+                Equal(expectedLimits, limits, tool.Name + " output limits");
                 // Upstream sets no replay on any coding tool: the default, unsafe.
                 Equal(OptionalString(upstream, "replay"), tool.Replay?.ToString().ToLowerInvariant(), tool.Name + " replay");
                 Equal(upstream.GetProperty("prepareArguments").GetBoolean(), tool.PrepareArguments is not null, tool.Name + " prepareArguments");
                 // Pi v1.5.0: read declares readStructuredOutputSchema, union([str(), obj({ type: lit("image"), data: str(), mimeType: str() },
                 // { open: true })]) as pi-schema builds it (authored); bash's and powershell's are the captured ones in pi-schema's order.
+                var upstreamStructured = OptionalString(upstream, "structuredOutputSchema");
+                if (tool.Name is "bash" or "powershell" && upstreamStructured is not null)
+                    upstreamStructured = upstreamStructured
+                        .Replace("Combined stdout and stderr: the retained tail, as the model sees it", "Combined stdout and stderr, whole up to 1 MiB (or the tool's own byte limit, when higher). Longer output keeps its start and end around an omission marker; when the full output's file cannot be read, only its end.", StringComparison.Ordinal)
+                        .Replace("Whether earlier output was dropped", "Whether `output` omits part of the command's output", StringComparison.Ordinal);
                 Equal(tool.Name == "read" ? ReadStructuredOutputSchema150
-                    : OptionalString(upstream, "structuredOutputSchema") is { } schema ? ToolsSchema150.PiSchemaOrder(schema) : null,
+                    : upstreamStructured is { } schema ? ToolsSchema150.PiSchemaOrder(schema) : null,
                     tool.StructuredOutputSchema?.ToJson(), tool.Name + " structuredOutputSchema");
                 Equal(upstream.GetProperty("callers").ValueKind == System.Text.Json.JsonValueKind.Null ? null
                     : upstream.GetProperty("callers").GetRawText(), tool.Callers is { } callers
@@ -207,7 +218,7 @@ internal static partial class Program
                     fields.Add(new("message", diagnostic.Message));
                     return (JsonValue)JsonValue.Object(fields);
                 }));
-                Equal(JsonValue.FromElement(upstream.GetProperty("diagnostics")).ToJson(), diagnostics.ToJson(), name + " diagnostics");
+                Equal(JsonValue.FromElement(upstream.GetProperty("diagnostics")).ToJson().Replace("\"Read image file [image/", $"\"Read image file {name}.bin [image/", StringComparison.Ordinal), diagnostics.ToJson(), name + " diagnostics");
                 Equal(upstream.GetProperty("details").GetRawText(), result.Details?.ToJson() ?? "null", name + " details");
             }
         }));

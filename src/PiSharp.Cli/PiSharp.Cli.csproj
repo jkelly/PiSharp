@@ -59,7 +59,7 @@
     <EmbeddedResource Include="Interactive/Mode/Theme/Highlight/hljs-grammars.json.gz" LogicalName="PiSharp.Cli.Hljs.grammars.json.gz" />
     <!-- Security review 2026-12-17 (M11): the lockfile of the Pi packages TypeScript extensions run against, the one CI installs and
          tests. PiNodeRuntime installs it with `npm ci ignore-scripts` and checks the result against it. Move it with PiNodeRuntime.PiVersion. -->
-    <EmbeddedResource Include="../../tools/NodeBridge/runtime-fixture-190/package-lock.json" LogicalName="PiSharp.Cli.PiRuntime.package-lock.json"
+    <EmbeddedResource Include="../../tools/NodeBridge/runtime-fixture-1120/package-lock.json" LogicalName="PiSharp.Cli.PiRuntime.package-lock.json"
                       Link="Extensions/Pi/pi-runtime-package-lock.json" />
   </ItemGroup>
   <ItemGroup>

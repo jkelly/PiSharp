@@ -189,10 +189,13 @@ public class LocalExecutionEnv : LocalFileSystem, IExecutionEnv
                 : null;
             using var registration = context.CancellationToken.Register(Kill);
             using var reads = new CancellationTokenSource();
+            var startedAt = System.Environment.TickCount64;
             var stdout = Pump(process.StandardOutput, ShellStream.Stdout, reads.Token);
             var stderr = Pump(process.StandardError, ShellStream.Stderr, reads.Token);
             var pumps = Task.WhenAll(stdout, stderr);
             var exit = await process.Exit.ConfigureAwait(false);
+            var exitedAt = System.Environment.TickCount64;
+            var exitedBeforeTimeout = !timedOut && !context.IsCancellationRequested && exit is not null;
             await WaitForStdioAsync(pumps).ConfigureAwait(false);
 
             // No output reaches the caller after exec settled, for example from a descendant holding stdio open.
@@ -219,6 +222,7 @@ public class LocalExecutionEnv : LocalFileSystem, IExecutionEnv
                 if (interrupted is not null)
                 {
                     if (spillPath is not null) interrupted.SpillPath = spillPath;
+                    if (timedOut && exitedBeforeTimeout) interrupted.Exited = new(exit!.Value, Math.Max(0, exitedAt - startedAt));
                     return interrupted;
                 }
                 if (spillError is not null) return spillError;

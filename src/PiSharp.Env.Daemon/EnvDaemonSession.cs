@@ -170,15 +170,18 @@ public sealed class EnvDaemonSession : IAsyncDisposable
         var drives = new JsonObject();
         foreach (System.Collections.DictionaryEntry variable in Environment.GetEnvironmentVariables())
             if (variable.Key is string key && key.Length == 3 && key[0] == '=' && key[2] == ':') drives[key[1..]] = variable.Value?.ToString();
-        return new(new JsonObject
+        var info = new JsonObject
         {
             ["protocol"] = 1, ["version"] = options.Version,
             ["os"] = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsAndroid() ? "android" : "linux",
             ["arch"] = RuntimeInformation.ProcessArchitecture switch { Architecture.X64 => "x86_64", Architecture.Arm64 => "aarch64", Architecture.X86 => "x86", _ => "arm" },
             ["home"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ["tmpdir"] = TemporaryDirectory(),
             ["cwd"] = Path.GetFullPath(options.WorkingDirectory), ["driveCwds"] = drives, ["separator"] = Path.DirectorySeparatorChar.ToString(),
-            ["pid"] = Environment.ProcessId, ["features"] = new JsonArray(new[] { "listFiles", "fsyncdir" }.Concat(options.Features).Distinct().Select(x => (JsonNode?)JsonValue.Create(x)).ToArray())
-        });
+            ["pid"] = Environment.ProcessId, ["features"] = new JsonArray(new[] { "listFiles", "fsyncdir", "stagedWrite" }.Concat(options.Features).Distinct().Select(x => (JsonNode?)JsonValue.Create(x)).ToArray())
+        };
+        if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("LOCALAPPDATA") is { Length: > 0 } localAppData && Path.IsPathFullyQualified(localAppData))
+            info["dataHome"] = localAppData;
+        return new(info);
     }
     private static string TemporaryDirectory()
     {

@@ -1,5 +1,5 @@
 // Pi 1a6ac0bd5f435e21e35f1f9314ac24765664820d (MIT): packages/coding-agent/src/core/extensions/loader.ts (getAliases: extensions resolve
-// Pi's own packages, and jiti loads them) and packages/coding-agent/package.json (the Pi 1.9.0 dependency set).
+// Pi's own packages, and jiti loads them) and packages/coding-agent/package.json (the Pi 1.12.0 dependency set).
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using PiSharp.Cli.Pi;
@@ -7,7 +7,7 @@ using PiSharp.Cli.Pi;
 namespace PiSharp.Cli.Extensions.Pi;
 
 /// <summary>
-/// The Pi packages extensions run against: on first extension use the exact Pi 1.9.0 packages are
+/// The Pi packages extensions run against: on first extension use the exact Pi 1.12.0 packages are
 /// installed with the user's npm into a version/policy-isolated child of <c>&lt;agentDir&gt;/pisharp/pi-runtime</c>
 /// (or <c>PISHARP_PI_RUNTIME_DIR</c>), the installed tree is checked against the shipped lockfile, and the result is recorded in
 /// <c>provenance.json</c>. The Node host then loads extensions with Pi's own jiti and aliases, as upstream's loader does. Offline
@@ -15,7 +15,7 @@ namespace PiSharp.Cli.Extensions.Pi;
 /// Upgrade authorized 2026-11-08: pi-modules.mjs suppresses default attribution on the actual shared agent-core module before
 /// extensions load. TypeBox/jiti identity stays native; explicit extension attribution is preserved. Older caches are never altered.
 /// Security review 2026-12-17 (M11): the install is <c>npm ci --ignore-scripts</c> from the package-lock.json CI installs and tests
-/// (tools/NodeBridge/runtime-fixture-190, embedded in this assembly), so every one of the ~120 packages is pinned by version and
+/// (tools/NodeBridge/runtime-fixture-1120, embedded in this assembly), so every one of the ~120 packages is pinned by version and
 /// integrity and no package's install script runs. A plain <c>npm install</c> from <see cref="PackageJson"/> would float every
 /// transitive dependency and run its scripts. None of the locked packages needs its script: protobufjs's postinstall only prints
 /// version warnings, and CI runs the ABI tests on an <c>--ignore-scripts</c> install. To move to a new Pi version, commit the new
@@ -23,11 +23,11 @@ namespace PiSharp.Cli.Extensions.Pi;
 /// </summary>
 internal static class PiNodeRuntime
 {
-    internal const string PiVersion = "1.9.0";
+    internal const string PiVersion = "1.12.0";
     internal const string RuntimePolicy = "no-default-attribution-v1";
     internal const string CacheVersion = PiVersion + "-" + RuntimePolicy;
     internal const string ProvenanceFile = "provenance.json";
-    /// <summary>Pi 1.9.0's packages/coding-agent/package.json undici, retained as an exact npm override.</summary>
+    /// <summary>Pi 1.12.0's packages/coding-agent/package.json undici, retained as an exact npm override.</summary>
     internal const string UndiciVersion = "8.12.4";
     /// <summary>The manifest name of the embedded package-lock.json (PiSharp.Cli.csproj).</summary>
     internal const string LockfileResource = "PiSharp.Cli.PiRuntime.package-lock.json";
@@ -45,7 +45,7 @@ internal static class PiNodeRuntime
     }
 
     /// <summary>The pinned set: the packages upstream's getAliases resolves for extensions, their loader (jiti) and, through overrides,
-    /// every @earendil-works package in the aliases at exactly 1.9.0 and
+    /// every @earendil-works package in the aliases at exactly 1.12.0 and
     /// undici at exactly <see cref="UndiciVersion"/>.</summary>
     internal static JsonObject PackageJson() => new()
     {

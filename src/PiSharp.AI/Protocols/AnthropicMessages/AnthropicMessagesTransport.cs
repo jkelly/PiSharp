@@ -181,6 +181,7 @@ public sealed partial class AnthropicMessagesTransport : IChatTransport
         private bool _messageStarted;
         private bool _messageStopped;
         private StopReason _reason = StopReason.Pending;
+        private string? _rawStopReason;
         private string? _stopErrorMessage;
         internal string? SourceMessage;
         internal bool RetryableTransportFailure;
@@ -355,6 +356,7 @@ public sealed partial class AnthropicMessagesTransport : IChatTransport
                     var stop = OptionalString(messageDelta, "stop_reason");
                     if (!string.IsNullOrEmpty(stop))
                     {
+                        _rawStopReason = stop;
                         _properties = _properties.Set("rawStopReason", TextData(stop)); _reason = Stop(stop);
                         if (stop == "refusal")
                         {
@@ -363,6 +365,8 @@ public sealed partial class AnthropicMessagesTransport : IChatTransport
                             _stopErrorMessage = string.IsNullOrEmpty(explanation) ? "The model refused to complete the request" : explanation;
                         }
                         else if (stop == "sensitive") _stopErrorMessage = "Provider stopped with: sensitive";
+                        else if (stop == "schema_enforcement_failed")
+                            _stopErrorMessage = "Claude's output did not match a strict schema (schema_enforcement_failed); the request can be sent again";
                     }
                     // calculateCost runs on every message_delta; only the usage fields it carries update the counts.
                     ReadUsage(value.TryGetUtf16Property("usage", out var usage) && usage.ValueKind != JsonValueKind.Null ? Object(usage) : NoUsage, initial: false);
@@ -384,6 +388,11 @@ public sealed partial class AnthropicMessagesTransport : IChatTransport
                 if (!_messageStarted || !_messageStopped || _reason == StopReason.Pending) failure = AnthropicMessagesFailure.UnexpectedEof;
                 else if (_reason == StopReason.Error) failure = AnthropicMessagesFailure.ProviderError;
                 else if (_slots.Values.Any(slot => !slot.Ended)) failure = AnthropicMessagesFailure.MalformedStream;
+            }
+            if (_rawStopReason == "schema_enforcement_failed" && _requestDiagnostics is { HasPreferredStrictTools: true } reqDiag)
+            {
+                StrictToolLimits.MarkExceeded(reqDiag.SessionId);
+                reqDiag.Add(AnthropicStrictToolsFallback.ReasonDiagnostic(_options.Clock, "schema_enforcement_failed"));
             }
             SyncDiagnostics();
             var snapshot = _reducer.Snapshot();
@@ -501,7 +510,7 @@ public sealed partial class AnthropicMessagesTransport : IChatTransport
         {
             "end_turn" or "pause_turn" or "stop_sequence" => StopReason.Stop,
             "max_tokens" => StopReason.Length, "tool_use" => StopReason.ToolUse,
-            "refusal" or "sensitive" => StopReason.Error, _ => throw Protocol()
+            "refusal" or "sensitive" or "schema_enforcement_failed" => StopReason.Error, _ => throw Protocol()
         };
         // anthropic-messages.ts keeps each count as the JavaScript number the stream reports (a fraction included).
         private static double Count(JsonElement value, string name, double fallback) => value.TryGetUtf16Property(name, out var count) &&

@@ -20,6 +20,8 @@ public sealed record SessionRegisteredTool(JsonData Declaration, IPreparedToolAd
     /// <summary>Catalog origin for default-extension initial selection; never inferred from the tool name.</summary>
     public bool IsExtension { get; init; }
     public Func<ToolLoadout, ToolLoadoutChanges?>? PrepareLoadout { get; init; }
+    /// <summary>Source ToolDefinition.directCallError: error text when the model calls an unknown tool directly.</summary>
+    public Func<string, ToolLoadout, string?>? DirectCallError { get; init; }
     /// <summary>Source promptGuidelines, reported to loadout preparation by ToolLoadout.GetPromptGuidelines.</summary>
     public ImmutableArray<string> PromptGuidelines { get; init; } = [];
     /// <summary>Source ToolAnnotations of an extension or MCP tool (getAllTools reports them).</summary>
@@ -601,11 +603,31 @@ public sealed partial class SessionRuntimeRegistry
                 token.ThrowIfCancellationRequested(); return blockImages() ? BlockedImages.Filter(transformed) : transformed;
             } };
         }
+        Func<string, string?>? missingToolError = null;
+        if (resolved.Any(tool => tool.DirectCallError is not null))
+        {
+            var declared = (presentation is null ? resolved : resolved.Where(t => !presentation.HiddenDeclarations.Contains(Name(t.Declaration.Value))))
+                .Select(Metadata).ToImmutableArray();
+            var loadout = new ToolLoadout(declared, callable.Select(Metadata).ToImmutableArray(), _registeredTools.Select(Metadata).ToImmutableArray());
+            var directErrorHandlers = resolved.Where(tool => tool.DirectCallError is not null).ToImmutableArray();
+            missingToolError = name =>
+            {
+                foreach (var tool in directErrorHandlers)
+                {
+                    try { if (tool.DirectCallError!(name, loadout) is { } message) return message; }
+                    catch (Exception error) { _options.ReportLoadoutDiagnostic?.Invoke(Name(tool.Declaration.Value), error); }
+                }
+                return null;
+            };
+        }
         cancellationToken.ThrowIfCancellationRequested();
         // Source sdk.ts: every request carries getClientIdentity's identity, over the agent's default (CodingAgentClientIdentity).
         return new(new AgentConfiguration(binding.Model, binding.Transport, definitions, binding.ToolHooks, binding.ExecutionMode, hooks)
-            { ThinkingLevel = thinkingLevel, ServiceTier = _options.ServiceTier, Identity = CodingAgentClientIdentity.Get() },
+            { ThinkingLevel = thinkingLevel, ServiceTier = _options.ServiceTier, Identity = CodingAgentClientIdentity.Get(), MissingToolError = missingToolError },
             rawDeclarations.ToImmutable()) { LoadoutDiagnostics = loadoutDiagnostics, ModelCatalogRevision = catalog.Revision, Invoker = invoker };
+
+        static ToolLoadoutTool Metadata(SessionRegisteredTool tool) => new(tool.Declaration, tool.Exposure)
+            { Namespace = tool.Namespace, PromptGuidelines = tool.PromptGuidelines.IsDefault ? [] : tool.PromptGuidelines, OutputSchema = tool.OutputSchema };
 
         void Count()
         {

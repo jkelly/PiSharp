@@ -35,7 +35,8 @@ internal static class McpCodemode
             {
                 DefaultActive = defaultActive, PromptGuidelines = CodemodeToolDefinition.PromptGuidelines,
                 ConstrainedSampling = CodemodeToolDefinition.ConstrainedSampling,
-                Renderers = CodemodeRenderer.Renderers
+                Renderers = CodemodeRenderer.Renderers,
+                DirectCallError = CodemodeToolDefinition.DirectCallError
             });
     }
 

@@ -33,6 +33,8 @@ public sealed record ExtensionToolRegistrationInfo(string OwnerId, long OwnerGen
     public JsonData? OutputSchema { get; init; }
     /// <summary>The descriptor's pure reachesTools function (see <see cref="ExtensionToolDescriptor.ReachesTools"/>).</summary>
     public Func<JsonData, ToolReach>? ReachesTools { get; init; }
+    /// <summary>The descriptor's pure directCallError function (see <see cref="ExtensionToolDescriptor.DirectCallError"/>).</summary>
+    public Func<string, ToolLoadout, string?>? DirectCallError { get; init; }
 }
 
 public sealed record ExtensionCommandRegistrationInfo(string OwnerId, long OwnerGeneration,
@@ -99,7 +101,7 @@ public sealed class ExtensionRegistrySnapshot
                     HasLoadoutPreparation = descriptor.PrepareLoadout is not null, PromptGuidelines = descriptor.PromptGuidelines,
                     ConstrainedSampling = descriptor.ConstrainedSampling, Annotations = descriptor.Annotations,
                     PromptSnippet = descriptor.PromptSnippet, SequentialExecution = descriptor.SequentialExecution, OutputSchema = descriptor.OutputSchema,
-                    ReachesTools = descriptor.ReachesTools };
+                    ReachesTools = descriptor.ReachesTools, DirectCallError = descriptor.DirectCallError };
         }).ToImmutableArray();
         ToolRenderers = Registrations.Where(row => row.Kind == nameof(RegistrationKind.ToolRenderer)).ToImmutableArray();
     }

@@ -42,7 +42,7 @@ public interface ITaskRuntime : IDocumentObserver, IDocumentReader, IHookApi
     /// <summary>Registry snapshot of the current phase; refreshed at every phase boundary.</summary>
     IRegistrySnapshot Registry { get; }
     /// <summary>The task's conversation's agent, resolved at most once per phase, at first use, and fixed for the phase.</summary>
-    Task<Agent> AgentAsync(DurableContext context);
+    new Task<Agent> AgentAsync(DurableContext context);
     /// <summary><c>HarnessOptions.Settings</c>, resolved at each access.</summary>
     Settings Settings { get; }
     /// <summary>Calls <c>HarnessOptions.Env</c> for the task's conversation; rejects with its error.</summary>

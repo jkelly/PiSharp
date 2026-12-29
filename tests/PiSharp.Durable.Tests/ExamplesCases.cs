@@ -97,7 +97,17 @@ internal static partial class Program
     // message records (ModelRequests150.cs). (Area events) the state mode's lines are authored from the ops lines (JsonModeStateLines).
     // (Area live-turns) and with pi.live's run turns (LiveV3150.cs).
     private static readonly string[] JsonModeOps = LiveV3150.OpsLines(
-        [.. JsonModeOpsLines(JsonModeFixture("ops", "v1.2.0"), JsonModeFixture("ops")).Select(line => ModelRequests150.AuthoredText(ToolsSchema150.AuthoredText(line)))]);
+        [.. JsonModeOpsLines(JsonModeFixture("ops", "v1.2.0"), JsonModeFixture("ops")).Select(line => JsonMode1120(ModelRequests150.AuthoredText(ToolsSchema150.AuthoredText(line))))]);
+
+    // Pi v1.12.0: bash description ("The output you see is truncated...") adds 12 chars (+3 faux input/cacheWrite tokens on turn 1, +3 cacheRead on turn 2).
+    private static string JsonMode1120(string line) => line
+        .Replace("Output is truncated to last 2000 lines", "The output you see is truncated to last 2000 lines", StringComparison.Ordinal)
+        .Replace("""{"input":315,"output":6,"cacheRead":0,"cacheWrite":315,"totalTokens":636""", """{"input":318,"output":6,"cacheRead":0,"cacheWrite":318,"totalTokens":642""", StringComparison.Ordinal)
+        .Replace("""{"input":41,"output":17,"cacheRead":315,"cacheWrite":42,"totalTokens":415""", """{"input":41,"output":17,"cacheRead":318,"cacheWrite":42,"totalTokens":418""", StringComparison.Ordinal)
+        .Replace("""["docs","pi.usage","models","faux/faux-1","input"],356]""", """["docs","pi.usage","models","faux/faux-1","input"],359]""", StringComparison.Ordinal)
+        .Replace("""["docs","pi.usage","models","faux/faux-1","cacheRead"],315]""", """["docs","pi.usage","models","faux/faux-1","cacheRead"],318]""", StringComparison.Ordinal)
+        .Replace("""["docs","pi.usage","models","faux/faux-1","cacheWrite"],357]""", """["docs","pi.usage","models","faux/faux-1","cacheWrite"],360]""", StringComparison.Ordinal)
+        .Replace("""["docs","pi.usage","models","faux/faux-1","totalTokens"],1051]""", """["docs","pi.usage","models","faux/faux-1","totalTokens"],1060]""", StringComparison.Ordinal);
     private static readonly string[] JsonModeState = JsonModeStateLines(JsonModeOps);
     private static readonly string[] ReviewerTranscript =
     [

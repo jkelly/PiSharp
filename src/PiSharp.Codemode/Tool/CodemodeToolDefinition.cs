@@ -67,6 +67,14 @@ public static class CodemodeToolDefinition
     /// <summary>Tools a script may call: every given tool except the codemode tool itself.</summary>
     public static ImmutableArray<CodemodeNestedTool> Callable(IEnumerable<CodemodeNestedTool> tools) => [.. tools.Where(tool => tool.Name != Name)];
 
+    /// <summary>tool.ts <c>directCallError</c>: error text when a direct call names a tool only callable inside scripts.</summary>
+    public static string? DirectCallError(string name, ToolLoadout loadout)
+    {
+        if (loadout.Declared.Any(tool => tool.Name == name)) return null;
+        if (!loadout.Callable.Any(tool => tool.Name == name)) return null;
+        return $"Tool {name} is not available as a direct tool call: call it from a {Name} script, as `await tools.{CodemodeIdentifier.ToIdentifier(name)}(args)`";
+    }
+
     internal static CodemodeDiscoveryCatalog BuildDiscoveryCatalog(
         IEnumerable<CodemodeNestedTool> tools,
         IReadOnlyDictionary<string, ImmutableArray<string>>? guidelines = null)

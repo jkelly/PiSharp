@@ -22,7 +22,7 @@ internal static partial class Program
             await File.WriteAllBytesAsync(wholePath, whole); await File.WriteAllBytesAsync(largePath, large);
             var wholeData = Convert.ToBase64String(whole);
             Equal("0", await Run(["session", "create", "--session", session, "--workspace", root, "--offline-api", "openai-completions", "--offline-images", "true"]), "create");
-            const string note = "Read image file [image/jpeg]\n[Image: original 3000x2400, displayed at 2000x1600. Multiply coordinates by 1.50 to map to original image.]";
+            var note = $"Read image file {largePath} [image/jpeg]\n[Image: original 3000x2400, displayed at 2000x1600. Multiply coordinates by 1.50 to map to original image.]";
             await File.WriteAllTextAsync(script, JsonSerializer.Serialize(new
             {
                 schemaVersion = 1,
@@ -30,7 +30,7 @@ internal static partial class Program
                 {
                     CompletionsToolTurn("read", "read-whole", new { path = wholePath }, ["look"]),
                     // The next request carries the whole image as a data URL; its tail proves nothing was cut.
-                    CompletionsToolTurn("read", "read-large", new { path = largePath }, ["Read image file [image/jpeg]", wholeData[^64..]]),
+                    CompletionsToolTurn("read", "read-large", new { path = largePath }, [$"Read image file {wholePath} [image/jpeg]", wholeData[^64..]]),
                     CompletionsTextTurn("seen both", [note])
                 }
             }), new UTF8Encoding(false));

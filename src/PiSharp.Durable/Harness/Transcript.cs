@@ -119,8 +119,14 @@ public sealed class ConversationTranscript
     /// <summary>Every entry held, in ID order, as items.</summary>
     private ImmutableArray<ConversationTranscriptEntry> entries = [];
     private readonly HashSet<EntryId> ids = [];
-    /// <summary>Gaps in ID order; each is an immutable item, replaced when it shrinks.</summary>
-    private ImmutableArray<ConversationTranscriptGap> gaps = [];
+    /// <summary>Gaps in ID order, a held entry between each two; a gap's item is replaced only when its bounds change.</summary>
+    private sealed class Missing(ConversationTranscriptGap item, double last)
+    {
+        public ConversationTranscriptGap Item { get; } = item;
+        public double Last { get; set; } = last;
+    }
+
+    private ImmutableArray<Missing> gaps = [];
     /// <summary>Whether anything was merged yet.</summary>
     private bool started;
     /// <summary>Exclusive lower bound of the known range: entries at or below it are not loaded; -Infinity at the start.</summary>
@@ -131,7 +137,7 @@ public sealed class ConversationTranscript
     private ConversationView? last;
     private ConversationTranscriptView? view;
     private Task<ConversationTranscriptView>? earlier;
-    private readonly Dictionary<(double After, double UpTo), Task<ConversationTranscriptView>> filling = [];
+    private readonly Dictionary<double, Task<ConversationTranscriptView>> filling = [];
 
     /// <summary>A transcript that loads through <paramref name="load"/>, such as
     /// <c>(query, limit, context) => conversation.EntriesAsync(query, limit, null, context)</c>.</summary>
@@ -179,9 +185,11 @@ public sealed class ConversationTranscript
         lock (gate)
         {
             last = view;
-            var before = view.Before is { } id ? id.Value : double.NegativeInfinity;
-            var hi = view.Entries.IsEmpty ? before : view.Entries[^1].Id.Value;
-            Cover(before, hi, view.Entries);
+            var lo = view.Before is { } id ? id.Value : double.NegativeInfinity;
+            var hi = view.Entries.IsEmpty ? lo : view.Entries[^1].Id.Value;
+            // An empty window only says that entries reach its `before`, as of its value: past `newest` that is news (a gap up to it);
+            // otherwise it may be an older value, after which entries came, so it tells nothing.
+            if (!view.Entries.IsEmpty || !started || lo > tail) Cover(lo, hi, view.Entries);
             return Result();
         }
     }
@@ -234,46 +242,53 @@ public sealed class ConversationTranscript
         ArgumentNullException.ThrowIfNull(context);
         lock (gate)
         {
-            ConversationTranscriptGap? current = null;
+            // The gap itself, else the one whose missing IDs meet those the stale descriptor's query would ask for.
+            Missing? current = null;
             foreach (var each in gaps)
-                if (each.After == gap.After && each.UpTo == gap.UpTo) { current = each; break; }
+                if (ReferenceEquals(each.Item, gap)) { current = each; break; }
             if (current is null)
                 foreach (var each in gaps)
-                    if (each.After.Value < gap.UpTo.Value && gap.After.Value < each.UpTo.Value) { current = each; break; }
+                    if (each.Item.After == gap.After && each.Item.UpTo == gap.UpTo) { current = each; break; }
+            if (current is null)
+                foreach (var each in gaps)
+                    if (Math.Max(each.Item.After.Value, gap.After.Value) + 1 <= Math.Min(each.Last, gap.UpTo.Value - 1))
+                    { current = each; break; }
             if (current is null)
             {
                 if (last is null) return NotMerged();
                 return Task.FromResult(Result());
             }
-            // Keyed by the gap the call resolved to, so a stale descriptor and the current one share the load.
-            var key = ((double)current.After.Value, (double)current.UpTo.Value);
-            if (filling.TryGetValue(key, out var running)) return running;
-            var (after, upTo) = key;
-            var task = Task.Run(async () =>
+            double after = current.Item.After.Value;
+            double gapLast = current.Last;
+            // A load from the same start serves this gap, also once a window shrank or widened it.
+            if (filling.TryGetValue(after, out var running)) return running;
+            Task<ConversationTranscriptView> task = null!;
+            task = Task.Run(async () =>
             {
                 try
                 {
                     var query = new EntryQueryBounds
                     {
                         MinEntryId = new EntryId((long)after + 1),
-                        MaxEntryId = new EntryId((long)upTo - 1),
+                        MaxEntryId = new EntryId((long)gapLast),
                         Order = ScanOrder.Ascending,
                     };
                     var page = await load(query, pageSize, context).ConfigureAwait(false);
                     lock (gate)
                     {
                         // No next page, or an empty one: nothing else is missing.
-                        if (page.Next is null || page.Items.IsEmpty) Cover(after, upTo - 1, page.Items);
+                        if (page.Next is null || page.Items.IsEmpty) Cover(after, gapLast, page.Items);
                         else Cover(after, page.Items[^1].Id.Value, page.Items);
                         return Result();
                     }
                 }
                 finally
                 {
-                    lock (gate) filling.Remove(key);
+                    lock (gate)
+                        if (filling.TryGetValue(after, out var active) && ReferenceEquals(active, task)) filling.Remove(after);
                 }
             });
-            filling[key] = task;
+            filling[after] = task;
             return task;
         }
     }
@@ -295,32 +310,34 @@ public sealed class ConversationTranscript
             if (ids.Add(entry.Id)) fresh.Add(new ConversationTranscriptEntry(entry));
         var held = entries;
         // New entries past every held one: the items grow at their end.
-        var appended = fresh.Count == 0 || held.IsEmpty || fresh[0].Entry.Id.Value > held[^1].Entry.Id.Value;
-        if (fresh.Count > 0) entries = appended ? held.AddRange(fresh) : MergeById(held, fresh);
+        var pastHeld = fresh.Count == 0 || held.IsEmpty || fresh[0].Entry.Id.Value > held[^1].Entry.Id.Value;
+        if (fresh.Count > 0) entries = pastHeld ? held.AddRange(fresh) : MergeById(held, fresh);
         var rebuild = false;
         if (!started || (held.IsEmpty && gaps.IsEmpty && lo >= tail))
         {
             // The first range, or one after an empty transcript: it is all the client knows.
-            rebuild = !started || lo != low;
+            rebuild = !started || double.IsNegativeInfinity(lo) != double.IsNegativeInfinity(low);
             started = true;
             low = lo;
             tail = Math.Max(tail, hi);
         }
         else if (lo > tail)
         {
-            // Past the newest known ID: what lies between is missing.
-            var upTo = added.IsEmpty ? lo + 1 : added[0].Id.Value;
-            gaps = gaps.Add(GapOf(tail, upTo));
+            // Past the newest known ID: entries up to `lo` are missing. A gap ending at the newest known ID (an empty window's `before`,
+            // no entry held after it) widens: one run of missing entries, one gap.
+            var trailing = gaps.IsEmpty ? null : gaps[^1];
+            double upTo = added.IsEmpty ? lo + 1 : added[0].Id.Value;
+            gaps = trailing is not null && trailing.Last == tail
+                ? [.. gaps.RemoveAt(gaps.Length - 1), MissingOf(trailing.Item.After.Value, lo, upTo)]
+                : gaps.Add(MissingOf(tail, lo, upTo));
             tail = hi;
             rebuild = true;
         }
         else if (!double.IsNegativeInfinity(hi) && hi < low)
         {
-            // Below the oldest known ID: what lies between is missing.
-            double upTo = low + 1;
-            foreach (var item in held)
-                if (item.Entry.Id.Value > hi) { upTo = item.Entry.Id.Value; break; }
-            gaps = gaps.Insert(0, GapOf(hi, upTo));
+            // Below the oldest known ID: entries up to it are missing.
+            double upTo = held.IsEmpty ? low + 1 : held[0].Entry.Id.Value;
+            gaps = gaps.Insert(0, MissingOf(hi, low, upTo));
             low = lo;
             rebuild = true;
         }
@@ -334,39 +351,46 @@ public sealed class ConversationTranscript
             }
             if (lo < low)
             {
+                if (double.IsNegativeInfinity(lo)) rebuild = true;
                 low = lo;
-                rebuild = true;
             }
             if (hi > tail) tail = hi;
         }
-        if (rebuild || !appended) items = Build();
+        if (rebuild || !pastHeld) items = Build();
         else if (fresh.Count > 0) items = items.AddRange(fresh);
     }
 
-    /// <summary>The gaps without (<paramref name="lo"/>, <paramref name="hi"/>]; the same array when none changes, as when the range is
-    /// empty (upstream <c>#subtract</c>).</summary>
-    private ImmutableArray<ConversationTranscriptGap> Subtract(double lo, double hi)
+    /// <summary>The gaps without (<paramref name="lo"/>, <paramref name="hi"/>]; a gap whose item stays keeps it, and the array stays the
+    /// same when no item changes (upstream <c>#subtract</c>).</summary>
+    private ImmutableArray<Missing> Subtract(double lo, double hi)
     {
         if (hi <= lo) return gaps;
         var changed = false;
-        var result = ImmutableArray.CreateBuilder<ConversationTranscriptGap>(gaps.Length + 1);
+        var result = ImmutableArray.CreateBuilder<Missing>(gaps.Length + 1);
         foreach (var gap in gaps)
         {
-            // Missing: IDs in (after, upTo); known now: IDs in (lo, hi].
-            if (hi <= gap.After.Value || lo + 1 >= gap.UpTo.Value)
+            if (hi <= gap.Item.After.Value || lo >= gap.Last)
             {
                 result.Add(gap);
                 continue;
             }
-            changed = true;
-            if (lo > gap.After.Value)
+            double? upTo = null;
+            if (lo > gap.Item.After.Value)
             {
-                var firstKnown = lo + 1;
+                double firstKnown = lo + 1;
                 foreach (var item in entries)
                     if (item.Entry.Id.Value > lo) { firstKnown = item.Entry.Id.Value; break; }
-                result.Add(GapOf(gap.After.Value, Math.Min(gap.UpTo.Value, firstKnown)));
+                upTo = firstKnown;
             }
-            if (hi + 1 < gap.UpTo.Value) result.Add(GapOf(hi, gap.UpTo.Value));
+            if (upTo == gap.Item.UpTo.Value && hi >= gap.Last)
+            {
+                gap.Last = lo;
+                result.Add(gap);
+                continue;
+            }
+            changed = true;
+            if (upTo is { } bound) result.Add(MissingOf(gap.Item.After.Value, lo, bound));
+            if (hi < gap.Last) result.Add(MissingOf(hi, gap.Last, gap.Item.UpTo.Value));
         }
         return changed ? result.ToImmutable() : gaps;
     }
@@ -380,10 +404,10 @@ public sealed class ConversationTranscript
         var next = 0;
         foreach (var item in entries)
         {
-            while (next < gaps.Length && gaps[next].After.Value < item.Entry.Id.Value) built.Add(gaps[next++]);
+            while (next < gaps.Length && gaps[next].Item.After.Value < item.Entry.Id.Value) built.Add(gaps[next++].Item);
             built.Add(item);
         }
-        while (next < gaps.Length) built.Add(gaps[next++]);
+        while (next < gaps.Length) built.Add(gaps[next++].Item);
         return built.ToImmutable();
     }
 
@@ -397,6 +421,8 @@ public sealed class ConversationTranscript
         view = new ConversationTranscriptView(current.Conversation, current.Docs, items);
         return view;
     }
+
+    private static Missing MissingOf(double after, double last, double upTo) => new(GapOf(after, upTo), last);
 
     private static ConversationTranscriptGap GapOf(double after, double upTo) => new(new EntryId((long)after), new EntryId((long)upTo));
 

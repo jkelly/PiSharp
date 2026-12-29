@@ -158,7 +158,7 @@ public static class Inbox
     /// <c>withdrawAbortedInputs</c>): each settles <c>unanswered</c> with reason <c>aborted</c> and leaves the inbox, except those submitted
     /// with <see cref="InputOnAbort.Keep"/>; queued writes stay for later placement.
     /// </summary>
-    public static Task WithdrawAbortedInputsAsync(ITx tx, ConversationId conversationId) =>
+    public static Task<ImmutableArray<WithdrawnInput>> WithdrawAbortedInputsAsync(ITx tx, ConversationId conversationId) =>
         WithdrawInputsAsync(tx, conversationId, "aborted", static item => !(item.TryGetValue("onAbort", out var onAbort) && onAbort is JsonStringValue { Value: "keep" }));
 
     /// <summary>
@@ -166,21 +166,33 @@ public static class Inbox
     /// <c>withdrawQueuedInputs</c>): each settles <c>unanswered</c> with <paramref name="reason"/> and leaves the inbox; queued writes stay
     /// for later placement.
     /// </summary>
-    public static Task WithdrawQueuedInputsAsync(ITx tx, ConversationId conversationId, string reason) =>
+    public static Task<ImmutableArray<WithdrawnInput>> WithdrawQueuedInputsAsync(ITx tx, ConversationId conversationId, string reason) =>
         WithdrawInputsAsync(tx, conversationId, reason, static _ => true);
 
     /// <summary>Settles and removes the queued inputs <paramref name="withdraws"/> selects, keeping the order of the items that stay
-    /// (upstream <c>withdrawInputs</c>).</summary>
-    private static async Task WithdrawInputsAsync(ITx tx, ConversationId conversationId, string reason, Func<JsonObjectValue, bool> withdraws)
+    /// (upstream <c>withdrawInputs</c>); returns them in ID order.</summary>
+    private static async Task<ImmutableArray<WithdrawnInput>> WithdrawInputsAsync(ITx tx, ConversationId conversationId, string reason,
+        Func<JsonObjectValue, bool> withdraws)
     {
         var items = (await tx.DocAsync(InboxDoc, conversationId).ConfigureAwait(false)).GetArray("items");
+        var withdrawn = new List<WithdrawnInput>();
         for (var index = items.Count - 1; index >= 0; index--)
         {
             var item = (JsonObjectValue)items.Get(index);
             if (item["mode"] is JsonStringValue { Value: "write" } || !withdraws(item)) continue;
-            tx.SettleSubmission(new SubmissionId(ItemId(item)), SubmissionSettlement.Unanswered(reason));
+            var id = new SubmissionId(ItemId(item));
+            tx.SettleSubmission(id, SubmissionSettlement.Unanswered(reason));
+            withdrawn.Add(new WithdrawnInput(
+                conversationId,
+                id,
+                Mode(item)!,
+                item["content"],
+                item.TryGetValue("entry", out var entry) ? InputEntryFromJson((JsonObjectValue)entry) : null,
+                item.TryGetValue("onAbort", out var onAbort) && onAbort is JsonStringValue { Value: "keep" } ? InputOnAbort.Keep : null));
             items.RemoveAt(index);
         }
+        withdrawn.Reverse();
+        return [.. withdrawn];
     }
 
     /// <summary>

@@ -30,7 +30,7 @@ public static class AnthropicResolvedProviderFactory
         // thinkingLevelMap.off !== null (Pi 1.5.0 dc939913f).
         if (profile is not null && profile.SupportsOff != projectionOptions.SupportsThinkingOff)
             factory = new(endpoint, model, projectionOptions = projectionOptions with { SupportsThinkingOff = profile.SupportsOff }, authentication, requestOptions);
-        var responseOptions = NativeProviderFactory.AnthropicMessagesOptionsForModel(modelMetadata, new AnthropicMessagesOptions(OAuthToolNames: authentication.UseOAuthProjection,
+        var responseOptions = NativeProviderFactory.AnthropicMessagesOptionsForModel(modelMetadata, new AnthropicMessagesOptions(OAuthToolNames: authentication.UseOAuthProjection && projectionOptions.ClaudeCodeToolNames,
             MaximumToolDeclarations: projectionOptions.MaximumDeclarations, MaximumActiveTools: projectionOptions.MaximumActiveTools,
             MaximumInputCharacters: projectionOptions.MaximumInputCharacters));
         return Bind(model, handler, factory.Federation is { } federation ? (endpoint, federation) : null, client =>

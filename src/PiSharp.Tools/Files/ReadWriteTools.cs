@@ -128,10 +128,12 @@ public sealed class ReadWriteTools
                 if (name == "write" && Path.GetDirectoryName(absolute) is { } directory && directory.Contains('\0')) absolute = directory;
                 throw new ToolSourceErrorException(NodeArgumentErrors.NullBytePath(absolute));
             }
-            var lexical = name == "read" ? await owner._paths.ResolveReadAsync(input.Path, token).ConfigureAwait(false) : owner._paths.Resolve(input.Path);
+            var (shown, lexical) = name == "read"
+                ? await owner._paths.ResolveReadCandidateAsync(input.Path, token).ConfigureAwait(false)
+                : (input.Path, owner._paths.Resolve(input.Path));
             var target = owner._paths.Absolute(await owner._operations.CanonicalizeAsync(lexical, token).ConfigureAwait(false));
             token.ThrowIfCancellationRequested();
-            var arguments = new Dictionary<string, object?> { ["path"] = target, ["displayPath"] = input.Path };
+            var arguments = new Dictionary<string, object?> { ["path"] = target, ["displayPath"] = shown };
             if (name == "read")
             {
                 if (input.Offset is { } offset) arguments["offset"] = offset;
@@ -278,7 +280,7 @@ public sealed class ReadWriteTools
                     if (image.Length + read > _options.MaximumReadBytes) throw new FileToolException(FileToolFailure.ResourceLimit);
                     image.Write(buffer, 0, read);
                 }
-                return await ReadImageAsync(image.ToArray(), imageMime, token).ConfigureAwait(false);
+                return await ReadImageAsync(image.ToArray(), imageMime, input.DisplayPath, token).ConfigureAwait(false);
             }
             var supplied = await _operations.ReadAsync(target, _options.MaximumReadBytes, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
@@ -301,7 +303,7 @@ public sealed class ReadWriteTools
         catch (IOException) { return ToolResult.Error(ToolFailureKind.ExecutionError, $"EIO: i/o error, read '{target}'"); }
         // Source detectSupportedImageMimeTypeFromFile sniffs the leading bytes; everything else is text.
         var mimeType = ImageMime.DetectSupportedImageMimeType(owned.AsSpan(0, Math.Min(owned.Length, ImageMime.SniffBytes)));
-        if (mimeType is not null) return await ReadImageAsync(owned, mimeType, token).ConfigureAwait(false);
+        if (mimeType is not null) return await ReadImageAsync(owned, mimeType, input.DisplayPath, token).ConfigureAwait(false);
         var lines = LenientUtf8.GetString(owned).Split('\n');
         // Source: a falsy offset starts at line 1; otherwise Math.max(0, offset - 1). All arithmetic is JavaScript number arithmetic.
         var start = input.Offset is { } offset && offset != 0 ? Math.Max(0, offset - 1) : 0;
@@ -435,7 +437,7 @@ public sealed class ReadWriteTools
 
     /// <summary>Source read image branch: processImage and the "Read image file" note with hints. A model without image input adds
     /// no text (#12131): the result keeps the image, and details.imageUnsupportedByModel names the model for renderers.</summary>
-    private async ValueTask<ToolResult> ReadImageAsync(byte[] bytes, string mimeType, CancellationToken token)
+    private async ValueTask<ToolResult> ReadImageAsync(byte[] bytes, string mimeType, string displayPath, CancellationToken token)
     {
         var processed = await Task.Run(() => ImageProcessor.Process(bytes, mimeType, _options.AutoResizeImages,
             _options.ImageResizeOptions, _options.ImageCodec), token).ConfigureAwait(false);
@@ -443,12 +445,12 @@ public sealed class ReadWriteTools
         string content; string? unsupportedBy = null;
         if (!processed.Ok)
         {
-            var note = $"Read image file [{mimeType}]\n{processed.Message}";
+            var note = $"Read image file {displayPath} [{mimeType}]\n{processed.Message}";
             content = JsonSerializer.Serialize(new object[] { new { type = "text", text = note } }, OutputJson);
         }
         else
         {
-            var note = $"Read image file [{processed.MimeType}]" + (processed.Hints.IsEmpty ? "" : "\n" + string.Join("\n", processed.Hints));
+            var note = $"Read image file {displayPath} [{processed.MimeType}]" + (processed.Hints.IsEmpty ? "" : "\n" + string.Join("\n", processed.Hints));
             content = JsonSerializer.Serialize(new object[]
             {
                 new { type = "text", text = note }, new { type = "image", data = processed.Data, mimeType = processed.MimeType }

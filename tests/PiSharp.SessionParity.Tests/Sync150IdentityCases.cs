@@ -24,17 +24,17 @@ internal static partial class Program
 
     private static async Task SessionRequestsCarryIdentity()
     {
-        Equal(new ClientIdentity { UserAgent = ClientUserAgent.Detailed, Version = ClientIdentities.PiVersion, AttributionOff = true },
+        Equal(new ClientIdentity { UserAgent = ClientUserAgent.Detailed, Version = ClientIdentities.PiVersion, AttributionOff = true, Client = "pi-coding-agent" },
             CodingAgentClientIdentity.Get(), "getClientIdentity");
         await using var f = await CreateAsync();
         f.StartRpc();
         await f.PromptAsync();
         var identity = f.Transport.Requests.Single().Identity;
-        Equal(new ClientIdentity { UserAgent = ClientUserAgent.Detailed, Version = ClientIdentities.PiVersion, AttributionOff = true }, identity, "request identity");
+        Equal(new ClientIdentity { UserAgent = ClientUserAgent.Detailed, Version = ClientIdentities.PiVersion, AttributionOff = true, Client = "pi-coding-agent" }, identity, "request identity");
         // Even over an identity naming pi below it (a transport's configured identity), the request sends no attribution.
         var below = new ClientIdentity { Attribution = new("pi", "https://pi.dev", ["cli-agent"]) };
         foreach (var (provider, baseUrl) in new[] { ("openrouter", "https://openrouter.ai/api/v1"), ("nvidia", "https://integrate.api.nvidia.com/v1"), ("opencode", "https://opencode.ai/zen/v1") })
-            Equal("User-Agent=" + ClientIdentities.FormatUserAgent(null),
+            Equal("User-Agent=" + ClientIdentities.FormatUserAgent(new ClientIdentity { Client = "" }),
                 string.Join("|", ClientIdentities.GetIdentityHeaders(provider, baseUrl, ClientIdentities.Merge(below, identity)).Select(pair => pair.Key + "=" + pair.Value)), provider);
     }
 

@@ -19,6 +19,7 @@ internal sealed class ToolExecutionComponent : Container, IDisposableComponent
     private readonly MouseRegion contentTextRegion;
     private readonly Container selfRenderContainer;
     private int selfRenderHeight;
+    private (IReadOnlyList<string> Source, IReadOnlyList<string> Lines)? selfLines;
     private IComponent? callRendererComponent;
     private IComponent? resultRendererComponent;
     private readonly Dictionary<string, object?> rendererState = new(StringComparer.Ordinal);
@@ -265,13 +266,14 @@ internal sealed class ToolExecutionComponent : Container, IDisposableComponent
     {
         if (disposed) return [];
         if (argsPending) UpdateDisplay();
-        if (hideComponent) return [];
+        if (hideComponent) { selfLines = null; return []; }
 
         if (HasRendererDefinition() && GetRenderShell() == ToolRenderShell.Self)
         {
             var contentLines = selfRenderContainer.Render(width);
             selfRenderHeight = contentLines.Count;
-            if (contentLines.Count == 0 && imageComponents.Count == 0) return [];
+            if (contentLines.Count == 0 && imageComponents.Count == 0) { selfLines = null; return []; }
+            if (imageComponents.Count == 0 && selfLines is { } cached && ReferenceEquals(cached.Source, contentLines)) return cached.Lines;
 
             var lines = new List<string>();
             if (contentLines.Count > 0)
@@ -286,6 +288,7 @@ internal sealed class ToolExecutionComponent : Container, IDisposableComponent
                 if (i < imageSpacers.Count) lines.AddRange(imageSpacers[i].Render(width));
                 lines.AddRange(imageComponents[i].Render(width));
             }
+            selfLines = imageComponents.Count == 0 ? (contentLines, lines) : null;
             return lines;
         }
 

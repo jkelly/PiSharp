@@ -53,7 +53,9 @@ internal sealed class ModelRegistry
     private readonly Dictionary<string, Dictionary<string, Registered>> virtualModels = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string?> authChecks = new(StringComparer.Ordinal);
     private ImmutableArray<RegistryModel>? radiusDynamic;
+    private string? radiusDefaultModel;
     internal ImmutableArray<RegistryModel>? RadiusCatalogSnapshot => radiusDynamic;
+    internal string? GetDefaultModelId(string provider) => provider == "radius" ? radiusDefaultModel : null;
     private ModelsJsonConfig config;
     private List<Composed> providers = [];
     private readonly List<string> maintainedErrors = [];
@@ -240,26 +242,26 @@ internal sealed class ModelRegistry
         }
         if (providers is null || providers.Contains("radius"))
         {
+            var radiusOrigin = new Uri(PiSharp.AI.Authentication.OAuth.RadiusOAuth.DefaultGateway).GetLeftPart(UriPartial.Authority);
             try
             {
-                if (store is not null && await store.ReadAsync("radius", cancellationToken).ConfigureAwait(false) is { } restored)
+                radiusDefaultModel = null;
+                var restored = store is not null ? await store.ReadAsync("radius", cancellationToken).ConfigureAwait(false) : null;
+                if (restored is { Source: var src } && string.Equals(src, radiusOrigin, StringComparison.Ordinal))
                     radiusDynamic = [.. restored.Models.OfType<JsonObject>().Where(KnownType)
                         .Where(model => JsonTree.String(model, "provider") == "radius").Select(RegistryModel.FromJson)];
-                else if (Stored("radius")?.GatewayConfig is { } legacy && RadiusCatalog.Parse(JsonNode.Parse(legacy.ToString()), chatOnly: true) is { Count: > 0 } cached)
-                {
-                    if (store is not null)
-                        await store.WriteAsync("radius", new(cached, CheckedAt: (options.Now?.Invoke() ?? DateTimeOffset.UtcNow).ToUnixTimeMilliseconds()), cancellationToken).ConfigureAwait(false);
-                    radiusDynamic = [.. cached.OfType<JsonObject>().Select(RegistryModel.FromJson)];
-                }
                 if (allowNetwork && await RefreshKeyAsync("radius", cancellationToken).ConfigureAwait(false) is { Length: > 0 } key)
                 {
+                    if (Stored("radius") is { Type: "oauth", Gateway: { } issuer } && !string.Equals(issuer, radiusOrigin, StringComparison.Ordinal))
+                        throw new InvalidOperationException($"This Radius sign-in is from {issuer}, not {radiusOrigin}. Sign in to Radius again.");
                     using var client = options.CreateCatalogClient?.Invoke() ?? new HttpClient();
-                    var catalog = await RadiusCatalog.FetchAsync(client, key, cancellationToken).ConfigureAwait(false);
+                    var (catalog, defaultModel) = await RadiusCatalog.FetchWithDefaultAsync(client, key, cancellationToken).ConfigureAwait(false);
                     var models = catalog.OfType<JsonObject>().Select(RegistryModel.FromJson).ToImmutableArray();
                     if (store is not null)
-                        await store.WriteAsync("radius", new(catalog, CheckedAt: (options.Now?.Invoke() ?? DateTimeOffset.UtcNow).ToUnixTimeMilliseconds()), cancellationToken).ConfigureAwait(false);
+                        await store.WriteAsync("radius", new(catalog, CheckedAt: (options.Now?.Invoke() ?? DateTimeOffset.UtcNow).ToUnixTimeMilliseconds(), Source: radiusOrigin), cancellationToken).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
                     radiusDynamic = models;
+                    radiusDefaultModel = defaultModel;
                 }
             }
             catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { errors["radius"] = error; }

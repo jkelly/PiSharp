@@ -34,7 +34,9 @@ public sealed record AgentConfiguration(ModelDescriptor Model, IChatTransport Tr
     /// (<c>{ attribution: PI_ATTRIBUTION }</c>). PiSharp's is <c>{ attribution: null }</c> (<see cref="ClientIdentity.AttributionOff"/>):
     /// no attribution, by owner decision of 2026-11-05 ("Use safe defaults", core.agent-identity), since PiSharp must not report as Pi.
     /// An agent identity that sets an attribution still sends it.</summary>
-    public static ClientIdentity DefaultIdentity { get; } = new() { AttributionOff = true };
+    public static ClientIdentity DefaultIdentity { get; } = new() { AttributionOff = true, Client = "pi-agent-core" };
+    /// <summary>Source AgentLoopConfig.missingToolError: error text for a call naming an unknown tool.</summary>
+    public Func<string, string?>? MissingToolError { get; init; }
 }
 public enum AgentCancellationBehavior { Propagate, SettleAborted }
 public sealed record AgentOptions(AgentLoopOptions? Loop = null, AgentPendingInputQueueOptions? Queue = null,
@@ -362,7 +364,7 @@ public sealed class Agent : IAsyncDisposable
             }
             var turn = new TurnRunner(new ChatClient(config.Transport, _options.StreamCapacity) { TimeProvider = _options.TimeProvider },
                 new ToolBatchScheduler(config.Tools, config.ToolHooks, config.ExecutionMode, _progressOptions, _options.ResultValues)
-                { TimeProvider = _options.TimeProvider }, config.ThinkingLevel, config.SessionId) { ServiceTier = config.ServiceTier, Identity = config.Identity };
+                { TimeProvider = _options.TimeProvider, MissingToolError = config.MissingToolError }, config.ThinkingLevel, config.SessionId) { ServiceTier = config.ServiceTier, Identity = config.Identity };
             async ValueTask<AgentLoopRequestPreparation?> PrepareBoundary(AgentRequestBoundary boundary, CancellationToken cancellation, int attempt = 0)
             {
                 if (attempt >= 16) throw new InvalidOperationException("Request boundary revision retry limit exceeded.");
@@ -388,7 +390,7 @@ public sealed class Agent : IAsyncDisposable
                     throw new ArgumentException("Invalid boundary system update.");
                 var nextRunner = new TurnRunner(new ChatClient(admitted.Transport, _options.StreamCapacity) { TimeProvider = _options.TimeProvider },
                     new ToolBatchScheduler(admitted.Tools, admitted.ToolHooks, admitted.ExecutionMode, _progressOptions, _options.ResultValues)
-                    { TimeProvider = _options.TimeProvider }, admitted.ThinkingLevel, admitted.SessionId) { ServiceTier = admitted.ServiceTier, Identity = admitted.Identity };
+                    { TimeProvider = _options.TimeProvider, MissingToolError = admitted.MissingToolError }, admitted.ThinkingLevel, admitted.SessionId) { ServiceTier = admitted.ServiceTier, Identity = admitted.Identity };
                 cancellation.ThrowIfCancellationRequested();
                 var published = false;
                 try { await InCallbackAsync(run, () => update.PublishAsync(() =>

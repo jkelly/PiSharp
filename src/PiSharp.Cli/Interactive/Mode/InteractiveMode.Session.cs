@@ -11,10 +11,13 @@ internal sealed class SessionState(string cwd) : PiSharp.Cli.Interactive.Mode.Co
 {
     /// <summary>modelRuntime.isUsingSubscription(provider) (OAuth subscription credentials).</summary>
     public Func<string, bool> UsingSubscription { get; set; } = _ => false;
+    /// <summary>getRadiusCreditPool(session, model): "plan", "payg", or null.</summary>
+    public Func<string, string, string?> RadiusCreditPool { get; set; } = (_, _) => null;
     JsonObject? PiSharp.Cli.Interactive.Mode.Components.IFooterSession.StateModel => Model;
     string? PiSharp.Cli.Interactive.Mode.Components.IFooterSession.StateThinkingLevel => ThinkingLevel;
     PiSharp.Cli.Interactive.Mode.Components.FooterRoutedModel? PiSharp.Cli.Interactive.Mode.Components.IFooterSession.RoutedModel => RoutedModel;
     object? PiSharp.Cli.Interactive.Mode.Components.IFooterSession.ContextUsageSource => Stats;
+    string? PiSharp.Cli.Interactive.Mode.Components.IFooterSession.GetRadiusCreditPool(string provider, string modelId) => RadiusCreditPool(provider, modelId);
 
     private (List<JsonObject> Entries, int Count, string? LeafId, JsonObject? Model, List<JsonObject> Models, PiSharp.Cli.Interactive.Mode.Components.FooterRoutedModel? Routed)? routedCache;
 

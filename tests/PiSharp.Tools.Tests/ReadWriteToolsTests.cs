@@ -138,7 +138,7 @@ internal static class ReadWriteToolsTests
         {
             await File.WriteAllBytesAsync(temp.File("image"), bytes);
             var result = await Invoke(contentTools, "read", new { path = "image" }); Success(result);
-            Equal($"Read image file [{mime}]\n[Image omitted: could not be resized below the inline image size limit.]", result.Content.Single().Text);
+            Equal($"Read image file image [{mime}]\n[Image omitted: could not be resized below the inline image size limit.]", result.Content.Single().Text);
         }
         const string ordinaryBmpPrefix = "BM is a text prefix with at least twenty six characters.";
         await File.WriteAllBytesAsync(temp.File("text"), Encoding.UTF8.GetBytes(ordinaryBmpPrefix));
@@ -307,8 +307,8 @@ internal static class ReadWriteToolsTests
     {
         using var temp = new TemporaryFiles(); var home = temp.File("home"); Directory.CreateDirectory(home);
         var operations = new LocalFileOperations(); var paths = new PathResolver(temp.Root, home, operations);
-        Equal(Path.Combine(home, "child"), paths.Resolve("@~/child"));
-        Equal(temp.File("na me"), paths.Resolve("na\u00a0me")); Equal(temp.File("$HOME"), paths.Resolve("$HOME"));
+        Equal(Path.Combine(temp.Root, "@~", "child"), paths.Resolve("@~/child"));
+        Equal(temp.File("na\u00a0me"), paths.Resolve("na\u00a0me")); Equal(temp.File("$HOME"), paths.Resolve("$HOME"));
         Equal(temp.File("~someone"), paths.Resolve("~someone"));
         var fileUrl = "file://" + (OperatingSystem.IsWindows() ? "/" + temp.File("url name").Replace('\\', '/') : temp.File("url name"));
         Equal(temp.File("url name"), paths.Resolve(fileUrl));
@@ -320,7 +320,7 @@ internal static class ReadWriteToolsTests
         }
         var tools = new ReadWriteTools(temp.Root, home);
         Success(await Invoke(tools, "write", new { path = "@~/child", content = "home text" }));
-        Equal("home text", await File.ReadAllTextAsync(Path.Combine(home, "child")));
+        Equal("home text", await File.ReadAllTextAsync(Path.Combine(temp.Root, "@~", "child")));
         var screenshot = "Shot 1\u202fAM.txt"; await File.WriteAllTextAsync(temp.File(screenshot), "screenshot text");
         Equal("screenshot text", (await Invoke(tools, "read", new { path = "Shot 1 AM.txt" })).Content.Single().Text);
         var original = "Capture d'\u00e9cran.txt"; var variant = original.Normalize(NormalizationForm.FormD).Replace('\'', '\u2019');

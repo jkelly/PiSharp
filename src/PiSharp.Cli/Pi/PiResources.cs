@@ -108,9 +108,9 @@ internal sealed class PiResources
     internal static ImmutableArray<PiContextFile> LoadProjectContextFiles(string cwd, string agentDir, List<PiDiagnostic>? warnings = null)
     {
         var resolvedCwd = Path.GetFullPath(cwd); var resolvedAgentDir = Path.GetFullPath(agentDir);
-        var files = new List<PiContextFile>(); var seen = new HashSet<string>(StringComparer.Ordinal);
+        var files = new List<PiContextFile>(); var seenKeys = new HashSet<string>(StringComparer.Ordinal);
         var global = LoadContextFileFromDir(resolvedAgentDir, warnings);
-        if (global is not null) { files.Add(global); seen.Add(global.Path); }
+        if (global is not null) { files.Add(global); seenKeys.Add(PiSharp.Cli.Extensions.Pi.PiSourceInfo.ResourcePathKey(global.Path)); }
         var ancestors = new List<PiContextFile>();
         var shadowed = FindShadowedContextFile(resolvedCwd);
         var current = resolvedCwd;
@@ -121,7 +121,8 @@ internal sealed class PiResources
             // resolves to the shadowed path itself.
             var isShadowed = shadowed is not null && context is not null &&
                 PiPaths.PathsEqual(Path.Join(PiPaths.Canonicalize(current), Path.GetFileName(context.Path)), shadowed);
-            if (context is not null && !isShadowed && seen.Add(context.Path)) ancestors.Insert(0, context);
+            if (context is not null && !isShadowed && seenKeys.Add(PiSharp.Cli.Extensions.Pi.PiSourceInfo.ResourcePathKey(context.Path)))
+                ancestors.Insert(0, context);
             var parent = Path.GetDirectoryName(current);
             if (parent is null || parent == current) break;
             current = parent;

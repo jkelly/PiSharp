@@ -244,7 +244,7 @@ internal sealed partial class DurableTaskScheduler
     /// <summary><c>pi.durable.tasks.active</c> deltas taken under the lock, counted outside it by <see cref="CountActive"/>.</summary>
     private readonly List<(int Delta, string Kind)> activeDeltas = [];
     private readonly SettleOutcome settleOutcome;
-    private readonly Func<Transaction, ConversationId, Task> withdrawInputs;
+    private readonly Func<Transaction, ConversationId, Task<ImmutableArray<WithdrawnInput>>> withdrawInputs;
     private readonly Func<ConversationId, InvocationBinding, DurableContext, Task<IConversationHandle?>> conversation;
     private readonly DurableContext context;
     private readonly bool readOnly;
@@ -858,11 +858,11 @@ internal sealed partial class DurableTaskScheduler
     /// <summary>
     /// <c>Conversation.AbortAsync()</c>: in one commit, withdraws the queued inputs and marks every live non-background task that ordinary
     /// traversal from the conversation reaches; resolves once the scope is idle. With <paramref name="background"/>, traversal crosses
-    /// background boundaries, and the wait also covers every task it reached.
+    /// background boundaries, and the wait also covers every task it reached. Returns the withdrawn inputs.
     /// </summary>
-    public async Task AbortConversationAsync(ConversationId conversationId, bool background, DurableContext callContext)
+    public async Task<ConversationAbortResult> AbortConversationAsync(ConversationId conversationId, bool background, DurableContext callContext)
     {
-        var reached = await session.CommitWithAsync(async tx =>
+        var (reached, withdrawn) = await session.CommitWithAsync(async tx =>
         {
             await PublishedAsync().ConfigureAwait(false);
             var queued = await LoadScopesAsync(true).ConfigureAwait(false);
@@ -877,16 +877,19 @@ internal sealed partial class DurableTaskScheduler
                     if (!record.AbortRequested || record.AbortReason is not null) tx.SetTask(WithAbortMark(record, restart: false));
                 }
             }
+            var withdrawn = new List<WithdrawnInput>();
             foreach (var id in queued)
             {
                 bool inScope;
                 lock (gate) inScope = InScopeLocked(Up.Of(id), scope, background) == true;
-                if (inScope) await withdrawInputs(tx, id).ConfigureAwait(false);
+                if (!inScope) continue;
+                withdrawn.AddRange(await withdrawInputs(tx, id).ConfigureAwait(false));
             }
-            return reached;
+            return (reached, (ImmutableArray<WithdrawnInput>)[.. withdrawn]);
         }, callContext).ConfigureAwait(false);
         if (background) foreach (var id in reached) await WaitForTaskAsync(id, callContext).ConfigureAwait(false);
         await WaitForIdleAsync(conversationId, callContext).ConfigureAwait(false);
+        return new ConversationAbortResult(withdrawn);
     }
 
     /// <summary>

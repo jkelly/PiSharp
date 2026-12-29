@@ -145,7 +145,7 @@ internal sealed partial class InteractiveMode
                     var compactionIndex = branch.FindIndex(item => SessionEntries.Id(item) == entryId);
                     var after = new HashSet<string>(branch.Skip(compactionIndex + 1).Select(item => SessionEntries.Id(item) ?? ""), StringComparer.Ordinal);
                     var retained = entries.Skip(1).ToList();
-                    RenderSessionEntries(retained.Where(item => !after.Contains(SessionEntries.Id(item) ?? "")).ToList());
+                    RenderKeptEntriesBelowNotice(retained.Where(item => !after.Contains(SessionEntries.Id(item) ?? "")).ToList(), N(entry["tokensBefore"]));
                     AddMessageToChat(SessionEntries.CreateCompactionSummaryMessage(S(entry["summary"]) ?? "", N(entry["tokensBefore"]), S(entry["timestamp"])));
                     if (entry["usage"] is JsonObject usage) AddCompactionCostNotice("compaction", usage);
                     RenderSessionEntries(retained.Where(item => after.Contains(SessionEntries.Id(item) ?? "")).ToList());
@@ -342,7 +342,7 @@ internal sealed partial class InteractiveMode
                     if (entries.Count == 0 || SessionEntries.Type(entries[0]) != "compaction")
                         throw new InvalidOperationException("Completed compaction is missing from the session context");
                     chatContainer.Clear();
-                    RenderSessionEntries(entries.Skip(1).ToList());
+                    RenderKeptEntriesBelowNotice(entries.Skip(1).ToList(), N(result["tokensBefore"]));
                     AddMessageToChat(SessionEntries.CreateCompactionSummaryMessage(S(result["summary"]) ?? "", N(result["tokensBefore"]),
                         DateTimeOffset.UtcNow.ToString("o", CultureInfo.InvariantCulture)));
                     if (result["usage"] is JsonObject usage) AddCompactionCostNotice("compaction", usage);
@@ -824,6 +824,20 @@ internal sealed partial class InteractiveMode
     {
         chatContainer.Clear();
         RenderSessionEntries(SessionEntries.BuildContextEntries(state.Entries, state.LeafId));
+    }
+
+    private void RenderKeptEntriesBelowNotice(IReadOnlyList<JsonObject> entries, double tokensBefore)
+    {
+        var spacer = new Spacer(1);
+        var notice = new CompactedHistoryNoticeComponent(tokensBefore, outputPad);
+        chatContainer.AddChild(spacer);
+        chatContainer.AddChild(notice);
+        RenderSessionEntries(entries);
+        if (chatContainer.Children.Count > 0 && ReferenceEquals(chatContainer.Children[^1], notice))
+        {
+            chatContainer.RemoveChild(spacer);
+            chatContainer.RemoveChild(notice);
+        }
     }
 
     private void RenderCurrentSessionState()

@@ -63,17 +63,50 @@ public static class Mouse
     { X = mouseEvent.ScreenX - target.OriginX, Y = mouseEvent.ScreenY - target.OriginY, Width = target.Width, Height = target.Height };
 }
 
-/// <summary>Concatenated child output of a container, kept across frames.</summary>
+/// <summary>Location in a container's output that survives width rewrapping.</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("PISHARP_TUI001")]
+public sealed record ChildLinesAnchor(IReadOnlyList<int> Path, IComponent Component, int TextBefore, bool IsBlank, int BlankRowsAbove);
+
+/// <summary>Concatenated child output of a container, kept across frames. Joined lazily on first read.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("PISHARP_TUI001")]
 public sealed class ChildLines
 {
+    internal readonly record struct Entry(IReadOnlyList<string>? Lines, ChildLines? Nested)
+    {
+        public int Height => Nested is { } nested ? nested.Height : Lines!.Count;
+    }
+
     public int Width { get; }
     public IReadOnlyList<IComponent> Children { get; }
-    public IReadOnlyList<IReadOnlyList<string>> Parts { get; }
-    public IReadOnlyList<string> Lines { get; }
+    internal Entry[] Entries { get; }
+    public int Height { get; }
+    private IReadOnlyList<string>[]? parts;
+    private string[]? joined;
+    public IReadOnlyList<IReadOnlyList<string>> Parts => parts ??= Entries.Select(e => e.Nested is { } nested ? nested.JoinLines() : e.Lines!).ToArray();
+    public IReadOnlyList<string> Lines => JoinLines();
 
-    private ChildLines(int width, IComponent[] children, IReadOnlyList<string>[] parts, string[] lines)
-    { Width = width; Children = children; Parts = parts; Lines = lines; }
+    private ChildLines(int width, IComponent[] children, Entry[] entries, int height)
+    { Width = width; Children = children; Entries = entries; Height = height; }
+
+    public IReadOnlyList<string> JoinLines()
+    {
+        if (joined is not null) return joined;
+        var lines = new string[Height];
+        AppendEntries(Entries, lines, 0);
+        joined = lines;
+        return lines;
+    }
+
+    private static int AppendEntries(Entry[] entries, string[] into, int at)
+    {
+        foreach (var entry in entries)
+        {
+            if (entry.Nested is { } nested) { at = AppendEntries(nested.Entries, into, at); continue; }
+            var part = entry.Lines!;
+            for (var index = 0; index < part.Count; index++) into[at++] = part[index];
+        }
+        return at;
+    }
 
     private static bool SameLines(IReadOnlyList<string> a, IReadOnlyList<string> b)
     {
@@ -83,28 +116,145 @@ public sealed class ChildLines
         return true;
     }
 
-    /// <summary>Renders children and concatenates their lines. Returns <paramref name="previous"/> unchanged when the children and
-    /// their lines are unchanged. Unchanged subtrees then keep list identity, so every ancestor container skips its copy too.
-    /// Without this, each frame of a long fullscreen transcript copied every rendered line once per nesting level. Callers must
-    /// treat the returned lines as read-only, like any component's cached render output.</summary>
+    private static int CountText(string line)
+    {
+        var count = 0;
+        for (var index = 0; index < line.Length; index++)
+        {
+            var code = line[index];
+            if (code == '\u001b')
+            {
+                var len = TextUtils.AnsiCodeLength(line, index);
+                if (len > 0) index += len - 1;
+            }
+            else if (code > 0x20 && code != 0xA0 && (code < 0x2500 || code > 0x259F))
+            {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public ChildLinesAnchor? AnchorAt(int row)
+    {
+        if (row < 0) return null;
+        var path = new List<int>();
+        var current = this;
+        var offset = row;
+        while (true)
+        {
+            var index = 0;
+            while (index < current.Entries.Length && offset >= current.Entries[index].Height)
+            {
+                offset -= current.Entries[index].Height;
+                index++;
+            }
+            if (index >= current.Entries.Length) return null;
+            var entry = current.Entries[index];
+            path.Add(index);
+            if (entry.Nested is { } nested) { current = nested; continue; }
+            var lines = entry.Lines!;
+            if (offset < 0 || offset >= lines.Count) return null;
+            var textBefore = 0;
+            for (var line = 0; line < offset; line++) textBefore += CountText(lines[line]);
+            var blankRowsAbove = 0;
+            var isBlank = CountText(lines[offset]) == 0;
+            if (isBlank)
+                while (blankRowsAbove < offset && CountText(lines[offset - blankRowsAbove - 1]) == 0)
+                    blankRowsAbove++;
+            return new ChildLinesAnchor(path, current.Children[index], textBefore, isBlank, blankRowsAbove);
+        }
+    }
+
+    public int? RowOf(ChildLinesAnchor anchor)
+    {
+        var found = FollowPath(this, anchor.Path, anchor.Component);
+        if (found is null) return null;
+        var (baseRow, lines) = found.Value;
+        var index = 0;
+        var count = 0;
+        if (!anchor.IsBlank)
+        {
+            while (index < lines.Count && count + CountText(lines[index]) <= anchor.TextBefore)
+            {
+                count += CountText(lines[index]);
+                index++;
+            }
+        }
+        else
+        {
+            while (index < lines.Count && count < anchor.TextBefore) count += CountText(lines[index++]);
+            for (var blank = 0; blank < anchor.BlankRowsAbove && index + 1 < lines.Count; blank++)
+            {
+                if (CountText(lines[index + 1]) > 0) break;
+                index++;
+            }
+        }
+        return baseRow + Math.Min(index, Math.Max(0, lines.Count - 1));
+    }
+
+    private static (int Row, IReadOnlyList<string> Lines)? FollowPath(ChildLines childLines, IReadOnlyList<int> path, IComponent component)
+    {
+        var current = childLines;
+        var row = 0;
+        for (var depth = 0; depth < path.Count; depth++)
+        {
+            var index = path[depth];
+            if (index < 0 || index >= current.Entries.Length) return null;
+            for (var prev = 0; prev < index; prev++) row += current.Entries[prev].Height;
+            var entry = current.Entries[index];
+            if (depth == path.Count - 1)
+                return entry.Nested is null && ReferenceEquals(current.Children[index], component) ? (row, entry.Lines!) : null;
+            if (entry.Nested is not { } nested) return null;
+            current = nested;
+        }
+        return null;
+    }
+
+    private static Entry RenderEntry(IComponent child, int width, Entry? previous)
+    {
+        if (child is Container container && child.GetType() == typeof(Container))
+        {
+            var nested = container.RenderChildLines(width);
+            return previous is { Nested: { } prevNested } && ReferenceEquals(prevNested, nested)
+                ? previous.Value
+                : new Entry(null, nested);
+        }
+        var lines = child.Render(width);
+        return previous is { Lines: { } prevLines } && ReferenceEquals(prevLines, lines)
+            ? previous.Value
+            : new Entry(lines, null);
+    }
+
+    /// <summary>Renders children and keeps their output without eagerly joining lines.</summary>
     public static ChildLines Render(IReadOnlyList<IComponent> children, int width, ChildLines? previous)
     {
         // A snapshot: a child's render may add or remove siblings.
         var rendered = new IComponent[children.Count];
         for (var index = 0; index < rendered.Length; index++) rendered[index] = children[index];
-        var parts = new IReadOnlyList<string>[rendered.Length];
-        var total = 0;
-        for (var index = 0; index < rendered.Length; index++) { parts[index] = rendered[index].Render(width); total += parts[index].Count; }
-        if (previous is not null && previous.Width == width && previous.Children.Count == rendered.Length)
+        var reusable = previous is not null && previous.Width == width && previous.Children.Count == rendered.Length ? previous : null;
+        Entry[]? entries = reusable is null ? new Entry[rendered.Length] : null;
+        var height = 0;
+        for (var index = 0; index < rendered.Length; index++)
         {
-            var same = true;
-            for (var index = 0; same && index < rendered.Length; index++)
-                same = ReferenceEquals(rendered[index], previous.Children[index]) && SameLines(parts[index], previous.Parts[index]);
-            if (same) return previous;
+            var child = rendered[index];
+            var entry = RenderEntry(child, width, reusable is not null && ReferenceEquals(reusable.Children[index], child) ? reusable.Entries[index] : null);
+            height += entry.Height;
+            if (entries is not null) { entries[index] = entry; continue; }
+            var previousEntry = reusable!.Entries[index];
+            if (entry.Nested is not null && previousEntry.Nested is not null && ReferenceEquals(entry.Nested, previousEntry.Nested)) continue;
+            if (entry.Lines is not null && previousEntry.Lines is not null)
+            {
+                if (ReferenceEquals(entry.Lines, previousEntry.Lines)) continue;
+                if (ReferenceEquals(child, reusable.Children[index]) && SameLines(entry.Lines, previousEntry.Lines))
+                { reusable.Entries[index] = entry; continue; }
+            }
+            entries = new Entry[rendered.Length];
+            for (var copy = 0; copy < index; copy++) entries[copy] = reusable.Entries[copy];
+            entries[index] = entry;
         }
-        var lines = new string[total]; var offset = 0;
-        foreach (var part in parts) for (var index = 0; index < part.Count; index++) lines[offset++] = part[index];
-        return new ChildLines(width, rendered, parts, lines);
+        if (entries is null) return reusable!;
+        return new ChildLines(width, rendered, entries, height);
     }
 
     /// <summary>Dispatches a mouse event to the child of a vertical child layout that covers its row.</summary>
@@ -113,7 +263,7 @@ public sealed class ChildLines
         var childY = 0;
         for (var index = 0; index < Children.Count; index++)
         {
-            var height = Parts[index].Count;
+            var height = Entries[index].Height;
             if (mouseEvent.Y >= childY && mouseEvent.Y < childY + height)
                 return Mouse.Dispatch(Children[index], mouseEvent with { Y = mouseEvent.Y - childY, Height = height });
             childY += height;
@@ -127,6 +277,7 @@ public class Container : IComponent, IMouseHandler
 {
     public List<IComponent> Children { get; protected set; } = [];
     private ChildLines? childLines;
+    internal ChildLines? RenderedChildLines => childLines;
     public virtual void AddChild(IComponent component) => Children.Add(component);
     public virtual void RemoveChild(IComponent component) => Children.Remove(component);
     public virtual void Clear() => Children = [];
@@ -139,13 +290,14 @@ public class Container : IComponent, IMouseHandler
         if (result is { Focus: true } && this is IInputHandler) return result with { FocusTarget = this };
         return result;
     }
-    /// <summary>The children's lines, stacked. Returns the same cached list while the children and their output are unchanged;
-    /// a subclass that modifies the result must copy it first.</summary>
-    public virtual IReadOnlyList<string> Render(int width)
+    internal ChildLines RenderChildLines(int width)
     {
         childLines = ChildLines.Render(Children, width, childLines);
-        return childLines.Lines;
+        return childLines;
     }
+    /// <summary>The children's lines, stacked. Returns the same cached list while the children and their output are unchanged;
+    /// a subclass that modifies the result must copy it first.</summary>
+    public virtual IReadOnlyList<string> Render(int width) => RenderChildLines(width).JoinLines();
 }
 
 public enum OverlayAnchor { Center, TopLeft, TopRight, BottomLeft, BottomRight, TopCenter, BottomCenter, LeftCenter, RightCenter }
@@ -268,6 +420,11 @@ public abstract partial class TuiBase : Container, ITui
     private IDisposable? renderTimer;
     private long lastRenderAt;
     private const int MinRenderIntervalMs = 16;
+    private const int MaxRenderIntervalMs = 100;
+    private const int FrameCostSamples = 5;
+    private readonly double[] frameCosts = new double[FrameCostSamples];
+    private int frameCostCount, frameCostIndex;
+    private bool viewChangeRequested;
     private bool showHardwareCursor;
     public bool ClearOnShrink { get; set; }
     protected int fullRedrawCount;
@@ -334,7 +491,7 @@ public abstract partial class TuiBase : Container, ITui
 
     public int FullRedraws => fullRedrawCount;
 
-    public bool ShowHardwareCursor
+    public virtual bool ShowHardwareCursor
     {
         get => showHardwareCursor;
         set
@@ -628,24 +785,58 @@ public abstract partial class TuiBase : Container, ITui
         if (force) ResetRenderState();
         MarkContentChanged();
         renderRequested = false; CancelRenderTimer();
-        lastRenderAt = Stopwatch.GetTimestamp();
-        DoRender();
+        RenderFrame();
     }
 
     public void RequestRender(bool force = false)
     {
         if (force) { ResetRenderState(); RequestImmediateRender(); return; }
         MarkContentChanged();
-        RequestViewRender();
+        RequestFrame();
     }
 
     /// <summary>Requests a frame for a change that leaves component output unchanged, such as a scroll position.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("PISHARP_TUI001")]
     protected void RequestViewRender()
     {
+        viewChangeRequested = true;
+        if (renderTimer is not null)
+        {
+            CancelRenderTimer();
+            ScheduleRender();
+            return;
+        }
+        RequestFrame();
+    }
+
+    private void RequestFrame()
+    {
         if (renderRequested) return;
         renderRequested = true;
         Loop.NextTick(ScheduleRender);
+    }
+
+    private void RenderFrame()
+    {
+        var measured = Volatile.Read(ref contentChanged) != 0;
+        viewChangeRequested = false;
+        var started = Stopwatch.GetTimestamp();
+        lastRenderAt = started;
+        DoRender();
+        if (!measured) return;
+        frameCosts[frameCostIndex] = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        frameCostIndex = (frameCostIndex + 1) % FrameCostSamples;
+        if (frameCostCount < FrameCostSamples) frameCostCount++;
+    }
+
+    private double GetRenderIntervalMs()
+    {
+        if (viewChangeRequested || frameCostCount == 0) return MinRenderIntervalMs;
+        var sorted = new double[frameCostCount];
+        Array.Copy(frameCosts, sorted, frameCostCount);
+        Array.Sort(sorted);
+        var interval = 2 * sorted[frameCostCount / 2];
+        return Math.Min(MaxRenderIntervalMs, Math.Max(MinRenderIntervalMs, interval));
     }
 
     private void RequestImmediateRender()
@@ -661,8 +852,7 @@ public abstract partial class TuiBase : Container, ITui
             if (stopped || !renderRequested) return;
             CancelRenderTimer();
             renderRequested = false;
-            lastRenderAt = Stopwatch.GetTimestamp();
-            DoRender();
+            RenderFrame();
         });
     }
 
@@ -672,14 +862,13 @@ public abstract partial class TuiBase : Container, ITui
     {
         if (stopped || renderTimer is not null || !renderRequested) return;
         var elapsed = Stopwatch.GetElapsedTime(lastRenderAt).TotalMilliseconds;
-        var delay = Math.Max(0, MinRenderIntervalMs - elapsed);
+        var delay = Math.Max(0, GetRenderIntervalMs() - elapsed);
         renderTimer = Loop.SetTimeout(() =>
         {
             renderTimer = null;
             if (stopped || !renderRequested) return;
             renderRequested = false;
-            lastRenderAt = Stopwatch.GetTimestamp();
-            DoRender();
+            RenderFrame();
             if (renderRequested) ScheduleRender();
         }, lastRenderAt == 0 ? 0 : delay);
     }
@@ -889,22 +1078,28 @@ public abstract partial class TuiBase : Container, ITui
     protected List<string> ResolveFakeCursors(IReadOnlyList<string> lines)
     {
         var result = new List<string>(lines.Count);
-        for (var index = 0; index < lines.Count; index++)
-        {
-            var line = lines[index];
-            if (!line.Contains(FakeCursorStart, StringComparison.Ordinal)) { result.Add(line); continue; }
-            var resolved = showHardwareCursor ? FocusedFakeCursor.Replace(line, "$1$2", 1) : line;
-            result.Add(resolved.Replace(FakeCursorStart, "\u001b[7m", StringComparison.Ordinal).Replace(FakeCursorEnd, "\u001b[27m", StringComparison.Ordinal));
-        }
+        for (var index = 0; index < lines.Count; index++) result.Add(ResolveFakeCursor(lines[index]));
         return result;
+    }
+
+    /// <summary>Resolves fake cursor markers of one line; see <see cref="ResolveFakeCursors"/>.</summary>
+    protected string ResolveFakeCursor(string line)
+    {
+        if (!line.Contains(FakeCursorStart, StringComparison.Ordinal)) return line;
+        var resolved = showHardwareCursor ? FocusedFakeCursor.Replace(line, "$1$2", 1) : line;
+        return resolved.Replace(FakeCursorStart, "\u001b[7m", StringComparison.Ordinal).Replace(FakeCursorEnd, "\u001b[27m", StringComparison.Ordinal);
     }
 
     protected static List<string> ApplyLineResets(List<string> lines)
     {
         for (var i = 0; i < lines.Count; i++)
-            if (!TerminalImage.IsImageLine(lines[i])) lines[i] = TextUtils.NormalizeTerminalOutput(lines[i].Replace(CursorMarker, "", StringComparison.Ordinal)) + SegmentReset;
+            if (!TerminalImage.IsImageLine(lines[i])) lines[i] = PrepareTextLine(lines[i]) + SegmentReset;
         return lines;
     }
+
+    /// <summary>Make a text line ready for the terminal except for the trailing <see cref="SegmentReset"/>: drop cursor markers and normalize it.</summary>
+    protected static string PrepareTextLine(string line) =>
+        TextUtils.NormalizeTerminalOutput(line.Contains(CursorMarker, StringComparison.Ordinal) ? line.Replace(CursorMarker, "", StringComparison.Ordinal) : line);
 
     /// <summary>Composites overlay content into a line at a fixed column.</summary>
     public static string CompositeLine(string baseLine, string overlayLine, int startCol, int overlayWidth, int totalWidth)

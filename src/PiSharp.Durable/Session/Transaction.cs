@@ -154,6 +154,8 @@ internal sealed class Transaction : ITx
     private readonly List<DocumentEntry> documents = [];
     // Latest transaction-local incarnation or retirement marker at each logical address.
     private readonly Dictionary<string, DocumentEntry> latestDocumentByAddress = new(StringComparer.Ordinal);
+    // Values for the Session's note listeners (Note()), in staging order; absent until the first.
+    private List<object>? notes;
 
     public Transaction(ITransactionHost host, DurableContext context, TransactionScope? scope = null)
     {
@@ -212,6 +214,44 @@ internal sealed class Transaction : ITx
 
     public Task<EntryId?> LatestEntryIdAsync(ConversationId conversationId) =>
         Read("latestEntryId", () => host.LatestEntryIdAsync(conversationId, context));
+
+    /// <summary>
+    /// Internal: the newest entry ID visible from <paramref name="conversationId"/>, this transaction's own appends included. Not a
+    /// caller table read, so it works after the commit's first table write: the Session knows the tail from its own commits, and the
+    /// commit's appends are its own.
+    /// </summary>
+    internal Task<EntryId?> TailAsync(ConversationId conversationId)
+    {
+        try
+        {
+            AssertOpen();
+        }
+        catch (Exception error)
+        {
+            return Task.FromException<EntryId?>(error);
+        }
+        lock (gate)
+        {
+            for (var index = writes.Count - 1; index >= 0; index--)
+                if (writes[index] is EntryWrite entry && entry.Value.ConversationId == conversationId)
+                    return Task.FromResult<EntryId?>(entry.Value.Id);
+        }
+        return Track(host.LatestEntryIdAsync(conversationId, context));
+    }
+
+    /// <summary>Internal: hand <paramref name="value"/> to the Session's note listeners once this commit is published, in the order
+    /// it was noted; a commit that is never published hands on nothing.</summary>
+    internal void Note(object value)
+    {
+        AssertOpen();
+        lock (gate) (notes ??= []).Add(value);
+    }
+
+    /// <summary>Internal: what this transaction noted (<see cref="Note"/>), in order.</summary>
+    internal IReadOnlyList<object>? Notes()
+    {
+        lock (gate) return notes is null ? null : [.. notes];
+    }
 
     public Task<Page<TaskRecord>> ScanTasksAsync(TaskQuery query, int limit, JsonObjectValue? cursor = null) =>
         Read("scanTasks", () => host.Storage.ScanTasksAsync(query, limit, cursor, context));

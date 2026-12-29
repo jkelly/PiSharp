@@ -178,6 +178,8 @@ internal sealed class InteractiveSettings
     // ---------------------------------------------------------------- settings
     public string? LastChangelogVersion => Str(Get("lastChangelogVersion"));
     public void SetLastChangelogVersion(string version) => Set("lastChangelogVersion", version);
+    public bool RadiusIntroShown => Get("radiusIntroShown") is JsonValue value && value.TryGetValue<bool>(out var shown) && shown;
+    public void SetRadiusIntroShown() => Set("radiusIntroShown", true);
     /// <summary>Pi 1.5.0 getExtensionChangelogVersion: the last seen changelog version of an extension package (getSourcePackageKey).</summary>
     public string? GetExtensionChangelogVersion(string key) => Str(Get("extensionChangelogVersions", key));
     /// <summary>Pi 1.5.0 setExtensionChangelogVersion (global settings, the one key marked modified).</summary>
@@ -315,6 +317,8 @@ internal sealed class InteractiveSettings
     public string CodeBlockIndent => Str(Get("markdown", "codeBlockIndent")) ?? "  ";
     public string MermaidRenderingMode => Str(Get("markdown", "mermaid")) is "off" or "final" ? Str(Get("markdown", "mermaid"))! : "streaming";
     public void SetMermaidRenderingMode(string mode) => SetNested("markdown", "mermaid", mode);
+    public bool ShowLinkUrls => Bool(Get("markdown", "showLinkUrls")) ?? false;
+    public void SetShowLinkUrls(bool show) => SetNested("markdown", "showLinkUrls", show);
     /// <summary>The <c>warnings</c> object (anthropicExtraUsage defaults to true).</summary>
     public bool WarningAnthropicExtraUsage => Bool(Get("warnings", "anthropicExtraUsage")) ?? true;
     public void SetWarningAnthropicExtraUsage(bool enabled) { global["warnings"] = new JsonObject { ["anthropicExtraUsage"] = enabled }; modified.Add("warnings"); Save(); }

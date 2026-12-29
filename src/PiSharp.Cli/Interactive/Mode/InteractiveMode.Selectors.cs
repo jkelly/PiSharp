@@ -47,6 +47,7 @@ internal sealed partial class InteractiveMode
                 AvailableThemes = Themes.GetAvailableThemes(),
                 HideThinkingBlock = hideThinkingBlock,
                 MermaidRenderingMode = settings.MermaidRenderingMode,
+                ShowLinkUrls = settings.ShowLinkUrls,
                 CollapseChangelog = settings.CollapseChangelog,
                 DoubleEscapeAction = settings.DoubleEscapeAction,
                 TreeFilterMode = settings.TreeFilterMode,
@@ -145,6 +146,11 @@ internal sealed partial class InteractiveMode
                     settings.SetMermaidRenderingMode(mode);
                     chatContainer.Invalidate();
                     ui.RequestRender();
+                },
+                OnShowLinkUrlsChange = show =>
+                {
+                    settings.SetShowLinkUrls(show);
+                    RebuildChatFromMessages();
                 },
                 OnNoticeChange = (key, shown) =>
                 {

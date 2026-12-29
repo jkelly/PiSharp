@@ -140,8 +140,35 @@ internal static partial class Program
             var skills = "<skills>\nThe following skills provide specialized instructions for specific tasks.\nUse the read tool to load a skill's file when the task matches its description.\n" +
                 "Resolve relative paths against the skill's directory (parent of SKILL.md). Use absolute paths in tool calls.\n\n" +
                 $"<available_skills>\n  <skill>\n    <name>deploy</name>\n    <description>Deploy the app &lt;safely&gt;</description>\n    <location>{skill}</location>\n  </skill>\n</available_skills>\n</skills>";
-            expected = expected.Replace("\n\n<cwd>\n", "\n\n" + skills + "\n\n<cwd>\n", StringComparison.Ordinal);
+            expected = expected.Replace("\n\n<model>\n", "\n\n" + skills + "\n\n<model>\n", StringComparison.Ordinal);
             Equal(expected, system, "prompt with context, addendum and skills");
         }),
+        ("resources.context-files-deduplicates-realpath-and-case", Sync(() =>
+        {
+            using var sandbox = new Sandbox("context-dedup");
+            var agents = sandbox.Write(Path.Combine(sandbox.Cwd, "AGENTS.md"), "single copy");
+            // When the same physical file appears in a symlinked ancestor/agent directory (or case-variant cwd on Windows), it loads once.
+            var linkPath = Path.Combine(sandbox.AgentDir, "AGENTS.md");
+            var linked = false;
+            try { File.CreateSymbolicLink(linkPath, agents); linked = true; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            if (linked)
+            {
+                var files = PiResources.LoadProjectContextFiles(sandbox.Cwd, sandbox.AgentDir)
+                    .Where(file => file.Path.StartsWith(sandbox.Root, StringComparison.OrdinalIgnoreCase)).ToArray();
+                Equal(1, files.Length, "symlinked global + cwd AGENTS.md loads once: " + string.Join(" | ", files.Select(f => f.Path)));
+            }
+            if (OperatingSystem.IsWindows())
+            {
+                var altCaseCwd = Path.Combine(Path.GetDirectoryName(sandbox.Cwd)!, Path.GetFileName(sandbox.Cwd).ToUpperInvariant());
+                var viaLower = PiResources.LoadProjectContextFiles(sandbox.Cwd, sandbox.AgentDir)
+                    .Where(file => file.Path.StartsWith(sandbox.Root, StringComparison.OrdinalIgnoreCase)).ToArray();
+                var viaUpper = PiResources.LoadProjectContextFiles(altCaseCwd, sandbox.AgentDir)
+                    .Where(file => file.Path.StartsWith(sandbox.Root, StringComparison.OrdinalIgnoreCase)).ToArray();
+                Equal(1, viaLower.Length, "lower cwd single context file");
+                Equal(1, viaUpper.Length, "case-variant cwd still produces single context file");
+                Equal("single copy", viaUpper[0].Content, "content intact");
+            }
+        })),
     ];
 }

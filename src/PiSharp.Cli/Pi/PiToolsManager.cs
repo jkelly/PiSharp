@@ -226,9 +226,13 @@ internal sealed class PiToolsManager
 
     /// <summary>Source fetchWithRetry with its defaults: two retries after the first attempt for transport failures and the
     /// retryable statuses, within one overall timeout. Redirects are followed here when asked (GitHub asset downloads redirect).</summary>
-    /// <summary>Pi 1.5.0 tools-manager.ts: downloads send getPiUserAgent(VERSION), pi-ai's detailed formatUserAgent with the Pi version
-    /// PiSharp tracks (<see cref="PiSharp.AI.ClientIdentities.FormatUserAgent"/>).</summary>
-    internal static string ToolsUserAgent { get; } = PiSharp.AI.ClientIdentities.FormatUserAgent(null);
+    /// <summary>Pi 1.12.0 tools-manager.ts: GitHub downloads get pi's version and platform, not the client token only pi.dev requests carry.</summary>
+    internal static string ToolsUserAgent { get; } = PiSharp.AI.ClientIdentities.FormatUserAgent(new()
+    {
+        UserAgent = PiSharp.AI.ClientUserAgent.Detailed,
+        Version = PiSharp.AI.ClientIdentities.PiVersion,
+        Client = "",
+    });
 
     private async Task<HttpResponseMessage> SendAsync(string url, int timeoutMs, bool followRedirects, CancellationToken cancellationToken)
     {

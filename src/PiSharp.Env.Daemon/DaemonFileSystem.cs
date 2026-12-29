@@ -53,6 +53,29 @@ internal sealed class DaemonFileSystem(string cwd, int maxHandles) : IAsyncDispo
                 if (Flag(json, "parents", true) && Path.GetDirectoryName(path) is { } parent)
                     (await local.CreateDirAsync(parent, new() { Recursive = true }, context).ConfigureAwait(false)).GetOrThrow();
                 if (Directory.Exists(path)) throw new EnvDaemonException("EISDIR", "Is a directory", path, "open");
+                if (Flag(json, "stage"))
+                {
+                    var totalSize = Number(json, "size");
+                    if (request.Payload.Length > totalSize) throw new EnvDaemonException("EINVAL", "Chunk exceeds staged size", path);
+                    var dir = Path.GetDirectoryName(path) ?? throw new EnvDaemonException("EINVAL", "Invalid path", path);
+                    var stagePath = Path.Combine(dir, $".pi-env-stage-{Guid.NewGuid():N}.tmp");
+                    SafeFileHandle? stageHandle = null;
+                    try
+                    {
+                        stageHandle = File.OpenHandle(stagePath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.ReadWrite, FileOptions.Asynchronous);
+                        if (!request.Payload.IsEmpty)
+                            await RandomAccess.WriteAsync(stageHandle, request.Payload, 0, request.SessionCancellationToken).ConfigureAwait(false);
+                        var id = Insert(new(path, stagePath, stageHandle, totalSize));
+                        stageHandle = null;
+                        return new(new() { ["handle"] = id });
+                    }
+                    catch
+                    {
+                        stageHandle?.Dispose();
+                        try { File.Delete(stagePath); } catch { }
+                        throw;
+                    }
+                }
                 var stream = new FileStream(path, Flag(json, "append") ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.Asynchronous);
                 try
                 {
@@ -62,6 +85,35 @@ internal sealed class DaemonFileSystem(string cwd, int maxHandles) : IAsyncDispo
                 catch { await stream.DisposeAsync().ConfigureAwait(false); throw; }
                 await stream.DisposeAsync().ConfigureAwait(false);
                 return EnvDaemonReply.Empty;
+            }
+            case "stageChunk":
+            {
+                var id = Number(json, "handle"); var file = Handle(id);
+                if (file.StageHandle is null) throw BadHandle();
+                var offset = Number(json, "offset");
+                if (offset + request.Payload.Length > file.StageSize)
+                    throw new EnvDaemonException("EINVAL", "Chunk exceeds staged size", file.Path);
+                try { await RandomAccess.WriteAsync(file.StageHandle, request.Payload, offset, request.SessionCancellationToken).ConfigureAwait(false); }
+                catch { await RemoveAsync(id).ConfigureAwait(false); throw; }
+                return EnvDaemonReply.Empty;
+            }
+            case "commit":
+            {
+                var id = Number(json, "handle");
+                var file = TakeHandle(id);
+                if (file.StageHandle is null || file.StagePath is null) { file.Dispose(); throw BadHandle(); }
+                try
+                {
+                    try { RandomAccess.FlushToDisk(file.StageHandle); } catch { }
+                    file.StageHandle.Dispose();
+                    File.Move(file.StagePath, file.Path, overwrite: true);
+                    return EnvDaemonReply.Empty;
+                }
+                catch
+                {
+                    try { File.Delete(file.StagePath); } catch { }
+                    throw;
+                }
             }
             case "writeChunk":
             {
@@ -213,10 +265,10 @@ internal sealed class DaemonFileSystem(string cwd, int maxHandles) : IAsyncDispo
         }
     }
     private OpenHandle Handle(long id) { lock (gate) return handles.TryGetValue(id, out var value) ? value : throw BadHandle(); }
+    private OpenHandle TakeHandle(long id) { lock (gate) { if (!handles.Remove(id, out var value)) throw BadHandle(); return value; } }
     private async ValueTask RemoveAsync(long id)
     {
-        OpenHandle? value;
-        lock (gate) { if (!handles.Remove(id, out value)) throw BadHandle(); }
+        var value = TakeHandle(id);
         await value.DisposeAsync().ConfigureAwait(false);
     }
     public async ValueTask DisposeAsync()
@@ -234,11 +286,26 @@ internal sealed class DaemonFileSystem(string cwd, int maxHandles) : IAsyncDispo
     {
         public OpenHandle(string path, FileStream stream) { Path = path; Stream = stream; }
         public OpenHandle(string path, DaemonDirectory directory) { Path = path; Directory = directory; }
+        public OpenHandle(string path, string stagePath, SafeFileHandle stageHandle, long stageSize)
+        { Path = path; StagePath = stagePath; StageHandle = stageHandle; StageSize = stageSize; }
         public string Path { get; }
         public FileStream? Stream { get; }
         public DaemonDirectory? Directory { get; }
+        public string? StagePath { get; }
+        public SafeFileHandle? StageHandle { get; }
+        public long StageSize { get; }
         public bool Done { get; set; }
-        public void Dispose() { Stream?.Dispose(); Directory?.Dispose(); }
-        public async ValueTask DisposeAsync() { if (Stream is not null) await Stream.DisposeAsync().ConfigureAwait(false); Directory?.Dispose(); }
+        public void Dispose()
+        {
+            Stream?.Dispose(); Directory?.Dispose(); StageHandle?.Dispose();
+            if (StagePath is not null) try { File.Delete(StagePath); } catch { }
+        }
+        public async ValueTask DisposeAsync()
+        {
+            if (Stream is not null) await Stream.DisposeAsync().ConfigureAwait(false);
+            Directory?.Dispose();
+            StageHandle?.Dispose();
+            if (StagePath is not null) try { File.Delete(StagePath); } catch { }
+        }
     }
 }

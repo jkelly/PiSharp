@@ -94,7 +94,7 @@ public sealed class GoogleVertexSimpleTransport : IChatTransport
                 value.ValueKind == JsonValueKind.String ? value.GetString()!.ToLowerInvariant() : clamped;
             if (mapped is not ("minimal" or "low" or "medium" or "high" or "xhigh")) throw GoogleData.Fail(GoogleFailure.UnsupportedValue);
             resolved = mapped;
-            thinking = UsesThinkingLevel(_model.Id) ? new(true, Level: mapped.ToUpperInvariant()) : new(true, BudgetTokens: Budget(mapped == "xhigh" ? "high" : mapped));
+            thinking = UsesThinkingLevel(_model.Id, _metadata) ? new(true, Level: mapped.ToUpperInvariant()) : new(true, BudgetTokens: Budget(mapped == "xhigh" ? "high" : mapped));
         }
         return new(estimate, maximum, GetSupportedThinkingLevels(), clamped, resolved, thinking);
     }
@@ -113,5 +113,5 @@ public sealed class GoogleVertexSimpleTransport : IChatTransport
         if (_model.Id.Contains("2.5-flash", StringComparison.Ordinal)) return level switch { "minimal" => 128, "low" => 2048, "medium" => 8192, _ => 24576 };
         return -1;
     }
-    private static bool UsesThinkingLevel(string id) => GoogleGenerativeAI.GoogleRequestProjector.UsesLevel(id);
+    private static bool UsesThinkingLevel(string id, JsonElement metadata = default) => GoogleGenerativeAI.GoogleRequestProjector.UsesLevel(id, metadata);
 }

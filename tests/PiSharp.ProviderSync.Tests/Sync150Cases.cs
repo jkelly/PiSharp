@@ -406,12 +406,13 @@ internal static partial class Program
     private static Task Sync150IdentityFormats()
     {
         var detailed = ClientIdentities.FormatUserAgent(null);
-        Check(System.Text.RegularExpressions.Regex.IsMatch(detailed, @"^pi/1\.9\.0 \([a-z0-9]+; dotnet/" +
-            System.Text.RegularExpressions.Regex.Escape(Environment.Version.ToString()) + @"; [a-z0-9]+\)$"), "detailed user agent: " + detailed);
-        Equal("1.9.0", ClientIdentities.GetClientVersion(null));
+        var thirdParty = ClientIdentities.FormatUserAgent(new() { Client = "" });
+        Check(System.Text.RegularExpressions.Regex.IsMatch(detailed, @"^pi/1\.12\.0 \([a-z0-9]+; dotnet/" +
+            System.Text.RegularExpressions.Regex.Escape(Environment.Version.ToString()) + @"; [a-z0-9]+\) pi-ai$"), "detailed user agent: " + detailed);
+        Equal("1.12.0", ClientIdentities.GetClientVersion(null));
         Equal(detailed, ClientIdentities.FormatUserAgent(new() { UserAgent = ClientUserAgent.Detailed }));
-        Equal("pi/9.9.9 " + detailed["pi/1.9.0 ".Length..], ClientIdentities.FormatUserAgent(new() { Version = "9.9.9" }));
-        Equal("pi", ClientIdentities.FormatUserAgent(new() { UserAgent = ClientUserAgent.Short, Version = "9.9.9" }));
+        Equal("pi/9.9.9 " + detailed["pi/1.12.0 ".Length..], ClientIdentities.FormatUserAgent(new() { Version = "9.9.9" }));
+        Equal("pi pi-ai", ClientIdentities.FormatUserAgent(new() { UserAgent = ClientUserAgent.Short, Version = "9.9.9" }));
         Equal("acme/1.0", ClientIdentities.FormatUserAgent(new() { UserAgent = ClientUserAgent.Custom("acme/1.0") }));
 
         // Field by field: later sources win, unset fields and null sources are skipped, and attribution off clears a merged attribution.
@@ -426,7 +427,7 @@ internal static partial class Program
         // No attribution unless an identity sets one.
         Equal("", Sync150Headers(ClientIdentities.GetAttributionHeaders("openrouter", "https://openrouter.ai/api/v1", null)));
         Equal("", Sync150Headers(ClientIdentities.GetAttributionHeaders("openrouter", "https://openrouter.ai/api/v1", off)));
-        Equal("User-Agent=" + detailed, Sync150Headers(ClientIdentities.GetIdentityHeaders("openrouter", "https://openrouter.ai/api/v1", null)));
+        Equal("User-Agent=" + thirdParty, Sync150Headers(ClientIdentities.GetIdentityHeaders("openrouter", "https://openrouter.ai/api/v1", null)));
         // OpenRouter by provider or by a base URL containing openrouter.ai (also one that is not a valid URL); no categories, no header.
         var identity = new ClientIdentity { Attribution = acme with { Categories = ["cli-agent", "cloud-agent"] } };
         const string openRouter = "HTTP-Referer=https://acme.example|X-OpenRouter-Title=acme|X-OpenRouter-Categories=cli-agent,cloud-agent";
@@ -453,7 +454,7 @@ internal static partial class Program
     // and a null request header removes one; a request identity (StreamOptions.identity) merges over the configured identity.
     private static async Task Sync150IdentityOnRequests()
     {
-        var detailed = ClientIdentities.FormatUserAgent(null);
+        var thirdParty = ClientIdentities.FormatUserAgent(new() { Client = "" });
         static string? Header(HttpRequestMessage request, string name) => request.Headers.TryGetValues(name, out var values) ? string.Join(UserAgentSeparator(name), values) : null;
         var acme = new ClientAttribution("acme", "https://acme.example", ["cli-agent"]);
 
@@ -462,7 +463,7 @@ internal static partial class Program
         var routerUrl = new Uri("https://openrouter.ai/api/v1/chat/completions");
         using (var sent = new CompletionsKeyAuthRequestFactory(routerUrl, router).Create(new(router, [Ask], 1), Key))
         {
-            Equal(detailed, Header(sent, "User-Agent"));
+            Equal(thirdParty, Header(sent, "User-Agent"));
             Check(Header(sent, "HTTP-Referer") is null && Header(sent, "X-OpenRouter-Title") is null, "completions: no attribution by default");
         }
         var configured = new CompletionsKeyAuthRequestFactory(routerUrl, router, null, new(ModelHeaders: JsonData.Parse("""{"X-OpenRouter-Title":"model-title"}"""),
@@ -486,7 +487,7 @@ internal static partial class Program
         // openai-responses
         var gpt = new ModelDescriptor("gpt-identity", "openai-responses", "openai");
         var responses = new ResponsesKeyAuthRequestFactory(new("https://responses.invalid/v1/responses"), gpt, new(true));
-        using (var sent = responses.Create(new(gpt, [Ask], 1), Key)) Equal(detailed, Header(sent, "User-Agent"));
+        using (var sent = responses.Create(new(gpt, [Ask], 1), Key)) Equal(thirdParty, Header(sent, "User-Agent"));
         using (var sent = responses.Create(new(gpt, [Ask], 1) { Identity = new() { UserAgent = ClientUserAgent.Custom("acme/2.0") } }, Key)) Equal("acme/2.0", Header(sent, "User-Agent"));
         using (var sent = new ResponsesKeyAuthRequestFactory(new("https://responses.invalid/v1/responses"), gpt, new(true),
             new() { Headers = JsonData.Parse("""{"user-agent":"caller-agent"}""") }).Create(new(gpt, [Ask], 1), Key))
@@ -495,7 +496,7 @@ internal static partial class Program
         // anthropic-messages (API key; the OAuth path sends Claude Code's headers instead)
         var opencode = new ModelDescriptor("claude-identity", "anthropic-messages", "opencode");
         var anthropic = new AnthropicMessagesKeyAuthRequestFactory(new("https://opencode.ai/zen"), opencode, new(256), new() { Identity = new() { Attribution = acme } });
-        using (var sent = anthropic.Create(new(opencode, [Ask], 1), Key)) { Equal(detailed, Header(sent, "User-Agent")); Equal("acme", Header(sent, "x-opencode-client")); }
+        using (var sent = anthropic.Create(new(opencode, [Ask], 1), Key)) { Equal(thirdParty, Header(sent, "User-Agent")); Equal("acme", Header(sent, "x-opencode-client")); }
         using (var sent = anthropic.Create(new(opencode, [Ask], 1) { Identity = new() { UserAgent = ClientUserAgent.Short, AttributionOff = true } }, Key))
         {
             Equal("pi", Header(sent, "User-Agent"));
@@ -503,7 +504,7 @@ internal static partial class Program
         }
         using (var sent = new AnthropicMessagesKeyAuthRequestFactory(new("https://anthropic.invalid"), Haiku, new(256)).Create(new(Haiku, [Ask], 1), Key))
         {
-            Equal(detailed, Header(sent, "User-Agent"));
+            Equal(thirdParty, Header(sent, "User-Agent"));
             Check(Header(sent, "x-opencode-client") is null && Header(sent, "HTTP-Referer") is null, "anthropic: no attribution by default");
         }
 

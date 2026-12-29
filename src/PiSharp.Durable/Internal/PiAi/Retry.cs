@@ -57,6 +57,7 @@ internal static class PiAiRetry
         "(?<![a-z0-9_])(?:ECONNRESET|ECONNABORTED|ECONNREFUSED|ETIMEDOUT|EPIPE)(?![a-z0-9_])", "connection reset by peer",
         "ENOTFOUND", "EAI_AGAIN", "upstream.?connect", "reset before headers", "socket hang up", "socket connection was closed", "timed? out",
         "timeout", "terminated",
+        "schema_enforcement_failed",
         // WebSocket close/error text.
         "websocket.?closed", "websocket.?error",
         // Codex's 60-minute WebSocket lifetime limit, as its code or its text; a retry opens a fresh connection (#12124).

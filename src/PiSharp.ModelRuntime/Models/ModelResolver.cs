@@ -61,13 +61,13 @@ internal static partial class ModelResolver
     internal const string DefaultThinkingLevel = "medium";
     internal static readonly ImmutableArray<string> ThinkingLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
-    /// <summary>Source defaultModelPerProvider at faac585884ae2c013a6b1400f3e9e77f10b34bac (Pi 1.6.0), in declaration order.</summary>
+    /// <summary>Source defaultModelPerProvider at 145f6b3a1f9239e82e587ad60a17290227ae1b55 (Pi 1.12.0), in declaration order.</summary>
     internal static readonly ImmutableArray<(string Provider, string Model)> DefaultModelPerProvider =
     [
         ("amazon-bedrock", "us.anthropic.claude-opus-5-5"), ("ant-ling", "Ling-3.1-flash"), ("anthropic", "claude-opus-5-5"),
-        ("openai", "gpt-6.2-sol"), ("azure", "gpt-6.2-sol"), ("openai-codex", "gpt-6.2-sol"), ("radius", "balanced"),
+        ("openai", "gpt-6.2-sol"), ("azure", "gpt-6.2-sol"), ("openai-codex", "gpt-6.2-sol"), ("radius", "deepseek-v4.1-flash"),
         ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b"), ("deepseek", "deepseek-v4-pro"), ("google", "gemini-4-argon"),
-        ("google-vertex", "gemini-4-argon"), ("google-ai-ultra", "gemini-4-hydrogen"), ("github-copilot", "gpt-6.1-sol"), ("openrouter", "moonshotai/kimi-k2.7-code"),
+        ("google-vertex", "gemini-4-argon"), ("google-ai-ultra", "gemini-helium"), ("github-copilot", "gpt-6.1-sol"), ("openrouter", "moonshotai/kimi-k2.7-code"),
         ("vercel-ai-gateway", "zai/glm-5.3"), ("xai", "grok-4.7"), ("groq", "openai/gpt-oss-120b"), ("cerebras", "gpt-oss-120b"),
         ("zai", "glm-5.3"), ("zai-coding-cn", "glm-5.3"), ("mistral", "mistral-medium-latest"), ("minimax", "MiniMax-M3"),
         ("minimax-cn", "MiniMax-M3"), ("moonshotai", "kimi-k2.7-code"), ("moonshotai-cn", "kimi-k2.7-code"), ("huggingface", "moonshotai/Kimi-K2.7-Code"),
@@ -342,12 +342,13 @@ internal static partial class ModelResolver
         bool isContinuing, string? defaultProvider, string? defaultModelId, string? defaultThinkingLevel,
         IReadOnlyDictionary<string, string>? modelThinkingLevels, ModelRegistry registry) =>
         FindInitialModel(scopedModels, isContinuing, defaultProvider, defaultModelId, defaultThinkingLevel, modelThinkingLevels,
-            registry.Find, registry.HasConfiguredAuth, registry.GetAvailable);
+            registry.Find, registry.HasConfiguredAuth, registry.GetAvailable, registry.GetDefaultModelId);
 
     internal static InitialModelResult FindInitialModel(IReadOnlyList<ScopedModel> scopedModels,
         bool isContinuing, string? defaultProvider, string? defaultModelId, string? defaultThinkingLevel,
         IReadOnlyDictionary<string, string>? modelThinkingLevels, Func<string, string, RegistryModel?> find,
-        Func<string, bool> hasConfiguredAuth, Func<IReadOnlyList<RegistryModel>> available)
+        Func<string, bool> hasConfiguredAuth, Func<IReadOnlyList<RegistryModel>> available,
+        Func<string, string?>? getDefaultModelId = null)
     {
         if (scopedModels.Count > 0 && !isContinuing)
         {
@@ -361,14 +362,19 @@ internal static partial class ModelResolver
             return new(saved, perModel ?? defaultThinkingLevel ?? DefaultThinkingLevel, null);
         }
         var models = available();
-        if (models.Count > 0) return new(FirstDefault(models) ?? models[0], DefaultThinkingLevel, null);
+        if (models.Count > 0) return new(FirstDefault(models, getDefaultModelId) ?? models[0], DefaultThinkingLevel, null);
         return new(null, DefaultThinkingLevel, null);
     }
 
-    private static RegistryModel? FirstDefault(IReadOnlyList<RegistryModel> available)
+    private static RegistryModel? FirstDefault(IReadOnlyList<RegistryModel> available, Func<string, string?>? getDefaultModelId = null)
     {
-        foreach (var (provider, id) in DefaultModelPerProvider)
-            if (available.FirstOrDefault(model => model.Provider == provider && model.Id == id) is { } match) return match;
+        foreach (var (provider, defaultId) in DefaultModelPerProvider)
+        {
+            var recommended = getDefaultModelId?.Invoke(provider);
+            if (recommended is not null && available.FirstOrDefault(model => model.Provider == provider && model.Id == recommended) is { } dynamicMatch)
+                return dynamicMatch;
+            if (available.FirstOrDefault(model => model.Provider == provider && model.Id == defaultId) is { } match) return match;
+        }
         return null;
     }
 

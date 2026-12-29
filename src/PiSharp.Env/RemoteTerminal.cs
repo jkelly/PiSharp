@@ -16,7 +16,9 @@ public sealed record TerminalOptions
     public required Action<ReadOnlyMemory<byte>> OnData { get; init; }
 }
 
-public sealed record TerminalForeground(int Pid, string? Name);
+public enum TerminalForegroundKind { Program, Job, Unknown }
+
+public sealed record TerminalForeground(TerminalForegroundKind Kind, int? Pid = null, string? Name = null);
 
 /// <summary>A session-bound remote Unix pseudo-terminal. Closing it aborts Exited.</summary>
 public sealed class RemoteTerminal : IAsyncDisposable
@@ -37,6 +39,9 @@ public sealed class RemoteTerminal : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(connection); ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.OnData);
+        var info = await connection.InfoAsync(cancellationToken).ConfigureAwait(false);
+        if (info.Os == "windows" && !info.Features.Contains("pty"))
+            throw new RemoteError(new() { ["code"] = "not_supported", ["message"] = "The pi-env daemon cannot run terminals on Windows; update it" });
         var abort = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var started = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         uint id = 0; long session = 0;
@@ -81,10 +86,21 @@ public sealed class RemoteTerminal : IAsyncDisposable
     public void Resize(int cols, int rows) => _ = IgnoreAsync(ResizeAsync(cols, rows));
     public Task ResizeAsync(int cols, int rows, CancellationToken cancellationToken = default) =>
         RequestAsync("ptyResize", new() { ["cols"] = cols, ["rows"] = rows }, cancellationToken: cancellationToken);
-    public async Task<TerminalForeground?> ForegroundAsync(CancellationToken cancellationToken = default)
+    public async Task<TerminalForeground> ForegroundAsync(CancellationToken cancellationToken = default)
     {
         var reply = await RequestAsync("ptyForeground", new(), cancellationToken: cancellationToken).ConfigureAwait(false);
-        return reply.Json["foreground"] is JsonObject foreground ? new(foreground["pid"]!.GetValue<int>(), foreground["name"]?.GetValue<string>()) : null;
+        if (reply.Json["kind"] is JsonValue kindValue && kindValue.TryGetValue<string>(out var kindText))
+        {
+            return kindText switch
+            {
+                "job" => new(TerminalForegroundKind.Job, reply.Json["pid"]!.GetValue<int>(), reply.Json["name"]?.GetValue<string>()),
+                "unknown" => new(TerminalForegroundKind.Unknown),
+                _ => new(TerminalForegroundKind.Program),
+            };
+        }
+        return reply.Json["foreground"] is JsonObject foreground
+            ? new(TerminalForegroundKind.Job, foreground["pid"]!.GetValue<int>(), foreground["name"]?.GetValue<string>())
+            : new(TerminalForegroundKind.Program);
     }
     public void Close()
     {

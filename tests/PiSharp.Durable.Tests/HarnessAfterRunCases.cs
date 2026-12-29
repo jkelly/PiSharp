@@ -1119,7 +1119,9 @@ internal static class AfterRunTests
             opened = await OpenKillable(openFile, killed, path, setup);
             var stored = await LiveOf(opened.Harness, opened.Root.Id);
             Equal<JsonValue?>(null, Field(stored, "generation"), "stored generation");
-            SameJson("{}", Field(stored, "run", "afterRun"), "stored afterRun");
+            var storedAfterRun = Field(stored, "run", "afterRun") as JsonObjectValue;
+            Check(storedAfterRun is not null && storedAfterRun.TryGetValue("summary", out var summaryNode) &&
+                summaryNode is JsonObjectValue summaryObj && S(summaryObj["reason"]) == "answer", "stored afterRun summary");
             Equal(new string('x', 40), TextOf(KindOf(await AllEntries(opened.Root), "pi.assistant")[0].Model![0]), "stored answer");
             opened.Harness.Resume();
             await Eventually(() => state.Asked.Count == 2);
@@ -1142,9 +1144,9 @@ internal static class AfterRunTests
             {
                 var live = await tx.DocAsync(Live.LiveDoc, root.Id);
                 live.Set("run", O("""{"taskId":1,"inputs":[],"turns":0,"afterRun":{"tasks":[5]}}"""));
-                Live.EndRun(tx, live, new TaskId(2), RunEnd.Unanswered(RunFailureReason.Faulted));
+                await Live.EndRunAsync(tx, live, root.Id, new TaskId(2), RunSettlement.Unanswered(RunFailureReason.Faulted)).ConfigureAwait(false);
                 var kept = Field(live.ToValue(), "run", "afterRun");
-                Live.EndRun(tx, live, new TaskId(1), RunEnd.Unanswered(RunFailureReason.Aborted));
+                await Live.EndRunAsync(tx, live, root.Id, new TaskId(1), RunSettlement.Done(new EntryId(7))).ConfigureAwait(false);
                 return (kept, (JsonObjectValue)live.ToValue());
             }, Context);
             SameJson("""{"tasks":[5]}""", kept, "a run of another task");
@@ -1161,7 +1163,7 @@ internal static class AfterRunTests
             {
                 var live = await tx.DocAsync(Live.LiveDoc, root.Id);
                 live.Set("run", O("""{"taskId":1,"inputs":[],"turns":0,"first":7}"""));
-                Live.EndRun(tx, live, new TaskId(1), RunEnd.Unanswered(RunFailureReason.ModelError));
+                await Live.EndRunAsync(tx, live, root.Id, new TaskId(1), RunSettlement.Unanswered(RunFailureReason.ModelError)).ConfigureAwait(false);
                 return (JsonObjectValue)live.ToValue();
             }, Context);
             MatchJson("""{"reason":"model_error","first":7}""", Field(ended, "runFailure"), "runFailure");

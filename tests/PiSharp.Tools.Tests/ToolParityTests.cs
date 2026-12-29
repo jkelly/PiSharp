@@ -82,11 +82,11 @@ internal static class ToolParityTests
             var result = await Read(tools, name); Check(!result.IsError, name + " read failed.");
             var blocks = result.ContentValue.Value;
             Equal(2, blocks.GetArrayLength());
-            Equal($"Read image file [{mime}]", blocks[0].GetProperty("text").GetString());
+            Equal($"Read image file {name} [{mime}]", blocks[0].GetProperty("text").GetString());
             Equal("image", blocks[1].GetProperty("type").GetString()); Equal(mime, blocks[1].GetProperty("mimeType").GetString());
             // Within the limits the source returns the original bytes unchanged.
             Equal(Convert.ToBase64String(bytes), blocks[1].GetProperty("data").GetString());
-            Equal(JsonSerializer.Serialize(new { type = "image", data = Convert.ToBase64String(bytes), mimeType = mime, note = $"Read image file [{mime}]" }, Relaxed),
+            Equal(JsonSerializer.Serialize(new { type = "image", data = Convert.ToBase64String(bytes), mimeType = mime, note = $"Read image file {name} [{mime}]" }, Relaxed),
                 result.StructuredContent!.ToString());
         }
     }
@@ -97,7 +97,7 @@ internal static class ToolParityTests
         await File.WriteAllBytesAsync(temp.File("image.bmp"), Bmp1x1Red());
         var result = await Read(tools, "image.bmp");
         var blocks = result.ContentValue.Value;
-        Equal("Read image file [image/png]\n[Image converted from image/bmp to image/png.]", blocks[0].GetProperty("text").GetString());
+        Equal("Read image file image.bmp [image/png]\n[Image converted from image/bmp to image/png.]", blocks[0].GetProperty("text").GetString());
         Equal("image/png", blocks[1].GetProperty("mimeType").GetString());
         var png = Convert.FromBase64String(blocks[1].GetProperty("data").GetString()!);
         Equal(0x89, png[0]); Equal(1u, BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(16))); Equal(1u, BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(20)));
@@ -120,10 +120,10 @@ internal static class ToolParityTests
         var blind = new ReadWriteTools(temp.Root, temp.Root, options: new() { CurrentModelSupportsImages = () => false });
         var result = await Read(blind, "pixel.png");
         // Pi 1.6.0 (#12131): the stored text no longer says the model cannot see images; details name the model for renderers instead.
-        Equal("Read image file [image/png]", result.ContentValue.Value[0].GetProperty("text").GetString());
+        Equal("Read image file pixel.png [image/png]", result.ContentValue.Value[0].GetProperty("text").GetString());
         Equal(ReadWriteTools.UnnamedModel, result.Details.Value.GetProperty("imageUnsupportedByModel").GetString());
         var noModel = new ReadWriteTools(temp.Root, temp.Root, options: new() { CurrentModelSupportsImages = () => null });
-        Equal("Read image file [image/png]", (await Read(noModel, "pixel.png")).ContentValue.Value[0].GetProperty("text").GetString());
+        Equal("Read image file pixel.png [image/png]", (await Read(noModel, "pixel.png")).ContentValue.Value[0].GetProperty("text").GetString());
     }
 
     private static async Task ImageSizeLimits()
@@ -148,13 +148,13 @@ internal static class ToolParityTests
         await File.WriteAllBytesAsync(temp.File("medium.png"), Convert.FromBase64String(MediumPng100));
         var limited = new ReadWriteTools(temp.Root, temp.Root, options: new() { ImageResizeOptions = new(50, 50) });
         var read = await Read(limited, "medium.png");
-        Equal("Read image file [image/png]\n[Image: original 100x100, displayed at 50x50. Multiply coordinates by 2.00 to map to original image.]",
+        Equal("Read image file medium.png [image/png]\n[Image: original 100x100, displayed at 50x50. Multiply coordinates by 2.00 to map to original image.]",
             read.ContentValue.Value[0].GetProperty("text").GetString());
         var impossible = new ReadWriteTools(temp.Root, temp.Root, options: new() { ImageResizeOptions = new(MaxBytes: 1) });
         var omitted = await Read(impossible, "medium.png");
         Equal(1, omitted.ContentValue.Value.GetArrayLength());
-        Equal("Read image file [image/png]\n[Image omitted: could not be resized below the inline image size limit.]", Text(omitted));
-        Equal("\"Read image file [image/png]\\n[Image omitted: could not be resized below the inline image size limit.]\"", omitted.StructuredContent!.ToString());
+        Equal("Read image file medium.png [image/png]\n[Image omitted: could not be resized below the inline image size limit.]", Text(omitted));
+        Equal("\"Read image file medium.png [image/png]\\n[Image omitted: could not be resized below the inline image size limit.]\"", omitted.StructuredContent!.ToString());
         // autoResizeImages false: the original bytes, even beyond the limits.
         var raw = new ReadWriteTools(temp.Root, temp.Root, options: new() { AutoResizeImages = false, ImageResizeOptions = new(MaxBytes: 1) });
         Equal(MediumPng100, (await Read(raw, "medium.png")).ContentValue.Value[1].GetProperty("data").GetString());

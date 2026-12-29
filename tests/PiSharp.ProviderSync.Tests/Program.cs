@@ -59,6 +59,7 @@ internal static partial class Program
             ("anthropic.mid-effort-input-transformations-diagnostic", MidEffortInputTransformations),
             ("anthropic.input-transformations-unchecked-entries-and-completion-clock", AnthropicInputTransformationsUnchecked),
             ("anthropic.unmanaged-fable-5-and-budget-sonnet-4-5-unchanged", UnmanagedAnthropicModelsUnchanged),
+            ("sync1100.anthropic-oauth-claude-code-tool-names-opt-out", Sync1100OAuthClaudeCodeToolNames),
             ("tiers.names-and-mappings", ServiceTierNames),
             ("tiers.completions-service-tier-per-request-and-configured", ServiceTierCompletions),
             ("tiers.responses-service-tier-per-request", ServiceTierResponses),
@@ -107,7 +108,7 @@ internal static partial class Program
         cases = [.. cases, .. Sync150CatalogCases()];
         cases = [.. cases, .. Sync160ProviderCases];
         cases = [.. cases, .. Sync190ProviderCases()];
-        cases = [.. cases, .. TransportRetryClassificationCases];
+        cases = [.. cases, .. TransportRetryClassificationCases, .. Sync1120ProviderCases];
         var results = new List<object>(); var failures = 0;
         foreach (var test in cases)
         {
@@ -361,7 +362,7 @@ internal static partial class Program
             await foreach (var _ in provider.Transport.StreamAsync(new(selected, [system, Ask], 1))) { }
             return seen[^1];
         }
-        var headers = "accept=application/json|authorization=Bearer inert-provider-sync-key|content-type=application/json|user-agent=" + ClientIdentities.FormatUserAgent(null) + "|x-stainless-retry-count=0";
+        var headers = "accept=application/json|authorization=Bearer inert-provider-sync-key|content-type=application/json|user-agent=" + ClientIdentities.FormatUserAgent(new() { Client = "" }) + "|x-stainless-retry-count=0";
         var metadata = JsonData.Parse(DeepSeekV4Pro);
         // Resource name + deployment map; the model's compat sends the system prompt as "system" and reasoning_effort for openai thinking.
         var catalog = await Send(new() { Environment = environment }, new(MaxTokens: 4096, ReasoningEffort: "high") { ModelMetadata = metadata }, metadata);
@@ -629,7 +630,7 @@ internal static partial class Program
             using var request = await new GoogleKeyAuthRequestFactory(Gemini, options).CreateAsync(new(Gemini, [Ask], 1));
             return string.Join(" ", request.Headers.GetValues("User-Agent"));
         }
-        Equal(ClientIdentities.FormatUserAgent(null), await Agent(GoogleMetadata()));
+        Equal(ClientIdentities.FormatUserAgent(new() { Client = "" }), await Agent(GoogleMetadata()));
         Equal("model-agent", await Agent(GoogleMetadata(headers: ""","headers":{"User-Agent":"model-agent"}""")));
         Equal("caller-agent", await Agent(GoogleMetadata(headers: ""","headers":{"User-Agent":"model-agent"}"""), """{"user-agent":"caller-agent"}"""));
     }

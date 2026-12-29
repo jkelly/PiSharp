@@ -914,14 +914,13 @@ internal sealed partial class PiPackageManager
 
     private async Task<string> GetRemoteGitHead(string installedPath, CancellationToken cancellationToken)
     {
-        var environment = new Dictionary<string, string> { ["GIT_TERMINAL_PROMPT"] = "0" };
         if (await GetGitUpstreamRef(installedPath, cancellationToken).ConfigureAwait(false) is { } upstreamRef)
         {
-            var heads = await Capture("git", ["ls-remote", "origin", upstreamRef], installedPath, cancellationToken, environment).ConfigureAwait(false);
+            var heads = await Capture("git", ["ls-remote", "origin", upstreamRef], installedPath, cancellationToken).ConfigureAwait(false);
             var match = System.Text.RegularExpressions.Regex.Match(heads, @"^([0-9a-f]{40})\s+", System.Text.RegularExpressions.RegexOptions.Multiline);
             if (match.Success) return match.Groups[1].Value;
         }
-        var remote = await Capture("git", ["ls-remote", "origin", "HEAD"], installedPath, cancellationToken, environment).ConfigureAwait(false);
+        var remote = await Capture("git", ["ls-remote", "origin", "HEAD"], installedPath, cancellationToken).ConfigureAwait(false);
         var head = System.Text.RegularExpressions.Regex.Match(remote.Replace("\r\n", "\n"), @"^([0-9a-f]{40})\s+HEAD$", System.Text.RegularExpressions.RegexOptions.Multiline);
         if (!head.Success) throw new PiPackageException("Failed to determine remote HEAD");
         return head.Groups[1].Value;

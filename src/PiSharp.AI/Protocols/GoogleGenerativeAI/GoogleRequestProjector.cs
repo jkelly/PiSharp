@@ -112,8 +112,8 @@ public static class GoogleRequestProjector
             }
             else
             {
-                // Gemini 3 cannot always switch off; use its first declared supported level.
-                if (UsesLevel(request.Model.Id) && model.TryGetProperty("thinkingLevelMap", out var levels) && levels.ValueKind == JsonValueKind.Object)
+                // Gemini 3+ cannot always switch off; use its first declared supported level.
+                if (UsesLevel(request.Model.Id, model) && model.TryGetProperty("thinkingLevelMap", out var levels) && levels.ValueKind == JsonValueKind.Object)
                 {
                     var fallback = new[] { "off", "minimal", "low", "medium", "high", "xhigh", "max" }.FirstOrDefault(level =>
                         levels.TryGetProperty(level, out var mapped) ? mapped.ValueKind != JsonValueKind.Null : level is not ("xhigh" or "max")) ?? "off";
@@ -262,6 +262,9 @@ public static class GoogleRequestProjector
         var result = new JsonArray(); var pending = new List<JsonObject>(); var answered = new HashSet<string>(StringComparer.Ordinal);
         var images = metadata.TryGetProperty("input", out var input) && input.EnumerateArray().Any(x => x.GetString() == "image");
         var includeId = model.Id.StartsWith("claude-", StringComparison.Ordinal) || model.Id.StartsWith("gpt-oss-", StringComparison.Ordinal) || Major(model.Id) >= 3;
+        if (metadata.TryGetProperty("compat", out var c) && c.ValueKind == JsonValueKind.Object &&
+            c.TryGetProperty("requiresToolCallId", out var reqId) && reqId.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            includeId = reqId.GetBoolean();
         // transformMessages normalizes the entire history before filtering failed turns or
         // inserting missing results. Keep mappings only for changed foreign IDs and bind
         // each real result at its original position; synthetic results are already normalized.
@@ -390,9 +393,13 @@ public static class GoogleRequestProjector
     private static string ContentText(JsonNode? content) => content is JsonValue value ? value.GetValue<string>() :
         string.Join("\n", (content as JsonArray ?? new JsonArray()).Where(x => Text(x, "type") == "text").Select(x => Text(x, "text") ?? ""));
     internal static int? Major(string id) => Regex.Match(id.ToLowerInvariant(), @"gemini(?:-live)?-(\d+)") is { Success: true } m && int.TryParse(m.Groups[1].Value, out var n) ? n : null;
-    // usesGoogleThinkingLevel: Gemini 3 Pro/Flash, Gemini 4 and later (#10890), the flash aliases and both Gemma 4 forms.
-    internal static bool UsesLevel(string id)
+    // usesGoogleThinkingLevel: compat.thinkingConfig ("level" | "budget"), else Gemini 3 Pro/Flash, Gemini 4+, Flash aliases, Gemma 4.
+    internal static bool UsesLevel(string id, JsonElement metadata = default)
     {
+        if (metadata.ValueKind == JsonValueKind.Object && metadata.TryGetProperty("compat", out var compat) &&
+            compat.ValueKind == JsonValueKind.Object && compat.TryGetProperty("thinkingConfig", out var config) &&
+            config.ValueKind == JsonValueKind.String)
+            return config.GetString() == "level";
         var normalized = id.ToLowerInvariant();
         return Regex.IsMatch(normalized, @"gemini-3(?:\.[0-9]+)?-(?:pro|flash)|gemma-?4") || Major(normalized) >= 4 || normalized is "gemini-flash-latest" or "gemini-flash-lite-latest";
     }

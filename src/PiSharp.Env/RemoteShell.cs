@@ -75,8 +75,13 @@ public sealed partial class RemoteExecutionEnv
                 "shell_unavailable" => ExecutionErrorCode.ShellUnavailable, "spawn_error" => ExecutionErrorCode.SpawnError,
                 _ => error is OperationCanceledException ? Volatile.Read(ref stopReason) == 2 ? ExecutionErrorCode.Timeout : ExecutionErrorCode.Aborted : ExecutionErrorCode.Unknown,
             };
+            var exited = code == ExecutionErrorCode.Timeout &&
+                remote?.Fields["exitCode"] is System.Text.Json.Nodes.JsonValue ec && ec.TryGetValue<int>(out var exitCode) &&
+                remote?.Fields["exitedAfterMs"] is System.Text.Json.Nodes.JsonValue ms && ms.TryGetValue<double>(out var afterMs)
+                ? new ExecutionExited(exitCode, afterMs)
+                : null;
             return new ExecutionError(code, code == ExecutionErrorCode.Timeout ? "timeout:" + options?.Timeout?.ToString("R", System.Globalization.CultureInfo.InvariantCulture) : error.Message, error)
-                { SpillPath = remote?.Fields["spillPath"]?.GetValue<string>() };
+                { SpillPath = remote?.Fields["spillPath"]?.GetValue<string>(), Exited = exited };
         }
         finally { settled = true; if (requestId is { } id) running.TryRemove(id, out _); }
     }

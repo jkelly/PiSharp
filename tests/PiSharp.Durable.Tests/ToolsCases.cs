@@ -144,7 +144,7 @@ internal static partial class Program
             Equal("""[{"type":"image","data":"%s","mimeType":"image/png"}]""".Replace("%s", data, StringComparison.Ordinal),
                 result.Result.Output?.ToJson(), "output");
             Equal(null, result.Result.IsError, "isError");
-            Equal("Read image file [image/png].", result.DiagnosticText, "diagnostic");
+            Equal("Read image file image.txt [image/png].", result.DiagnosticText, "diagnostic");
         });
 
         // ─── write ──────────────────────────────────────────────────────────

@@ -23,6 +23,7 @@ internal sealed partial class PiExtensionHost
     private ReplaceableAgentSession? _owner;
     private NativeExtensionActivation? _activation;
     private NativeExistingSessionRegistrationActions? _actions;
+    private NativeExtensionContextFacadeHost? _facadeHost;
     private readonly ConcurrentDictionary<string, (ExtensionShellOutputCallback Callback, Task Chain)> _shellOutputs = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (IExtensionCustomComponentUi Ui, ExtensionCustomComponentIdentity Identity)> _components = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ExtensionCustomComponentOverlayHandle> _overlayHandles = new(StringComparer.Ordinal);
@@ -38,7 +39,7 @@ internal sealed partial class PiExtensionHost
     internal void BindActivation(NativeExtensionActivation activation, ExtensionRegistry registry, NativeExistingSessionRegistrationActions actions,
         NativeExtensionContextFacadeHost facadeHost)
     {
-        _activation = activation; _actions = actions; _ = facadeHost;
+        _activation = activation; _actions = actions; _facadeHost = facadeHost;
         // pi.events: the Node extensions and the native extensions of the session share one event bus.
         _eventBus = registry.SharedEventBus;
         _eventBus.Tap = (channel, data) =>
@@ -652,7 +653,7 @@ internal sealed partial class PiExtensionHost
             }
             case "callableTools":
                 return ContextOf(p) is IExtensionToolContext tool ? new JsonArray([.. tool.Tools.Select(name => (JsonNode)new JsonObject { ["name"] = name })]) : new JsonArray();
-            case "systemPromptOptions": return new JsonObject { ["cwd"] = Cwd };
+            case "systemPromptOptions": return TryGetSystemPromptOptions(ContextOf(p)) ?? new JsonObject { ["cwd"] = Cwd };
             default: throw new NotSupportedException($"ctx.{op} is not available in this PiSharp host");
         }
     }

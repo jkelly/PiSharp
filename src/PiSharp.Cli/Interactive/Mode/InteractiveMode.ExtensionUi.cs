@@ -142,6 +142,7 @@ internal sealed partial class InteractiveMode : IRpcExtensionUiPresentationObser
     {
         var top = extensionDialogs.Count > 0 ? extensionDialogs[^1] : default;
         var component = top.Component ?? editor;
+        component.Invalidate();
         editorContainer.Clear();
         editorContainer.AddChild(component);
         ui.SetFocus(component);
@@ -509,6 +510,7 @@ internal sealed partial class InteractiveMode : IRpcExtensionUiPresentationObser
             if (!ReferenceEquals(activeSelectorToken, token)) return;
             activeSelectorToken = null;
             activeSelectorDispose = null;
+            editor.Invalidate();
             editorContainer.Clear();
             editorContainer.AddChild(editor);
             ui.SetFocus(editor);

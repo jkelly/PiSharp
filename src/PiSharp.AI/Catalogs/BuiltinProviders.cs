@@ -30,6 +30,7 @@ public sealed record ProviderStoredCredential(string Type, string? Key = null, I
     ImmutableArray<string>? AvailableModelIds = null)
 {
     public PiSharp.Contracts.JsonData? GatewayConfig { get; init; }
+    public string? Gateway { get; init; }
     public override string ToString() => $"ProviderStoredCredential ({Type}) [redacted]";
 }
 

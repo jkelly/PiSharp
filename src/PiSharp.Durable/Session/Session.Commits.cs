@@ -113,7 +113,8 @@ public partial class Session
         IndexTaskDocuments(tx, writes, documentChanges, seq);
         // Before the keys leave: a job that then touches a document whose held changes this commit stored must not find them held.
         if (taken.Count > 0) Release(taken);
-        var failure = Publish(seq, writes, documentChanges, context, unregister);
+        var notes = tx.Notes();
+        var failure = Publish(seq, writes, documentChanges, notes, context, unregister);
         foreach (var adopted in documentChanges.Stored)
         {
             var record = adopted switch
@@ -162,8 +163,8 @@ public partial class Session
     /// nothing else runs until it returns, but here a job on another thread that touched one in between would read scheduler memory that has
     /// not adopted the commit yet.
     /// </summary>
-    private Exception? Publish(Seq seq, IReadOnlyList<StorageWrite> writes, AdoptedDocuments documentChanges, DurableContext context,
-        Action unregister)
+    private Exception? Publish(Seq seq, IReadOnlyList<StorageWrite> writes, AdoptedDocuments documentChanges,
+        IReadOnlyList<object>? notes, DurableContext context, Action unregister)
     {
         // Its telemetry events first, listeners or not.
         foreach (var write in writes)
@@ -179,13 +180,15 @@ public partial class Session
                 }, context);
         }
         Action<ObservedCommit, DurableContext>[] internals;
+        Action<IReadOnlyList<object>, DurableContext>[] noteHandlers;
         bool hosts;
         lock (listenersGate)
         {
             internals = [.. internalListeners];
+            noteHandlers = notes is null || noteListeners.Count == 0 ? [] : [.. noteListeners];
             hosts = commitListeners.Count > 0;
         }
-        if (internals.Length == 0 && !hosts)
+        if (internals.Length == 0 && noteHandlers.Length == 0 && !hosts)
         {
             unregister();
             return null;
@@ -203,6 +206,9 @@ public partial class Session
         Exception? failure = null;
         RunPublishing(() =>
         {
+            // Notes run first inside publication so any work they defer executes before waits and host continuations.
+            if (notes is not null)
+                foreach (var listener in noteHandlers) Contained(() => listener(notes, context), error => failure ??= error);
             // The commit is durable: a failing listener neither fails the commit nor skips the others. A host observer's guard reports its
             // throw, detaches it and ends it listener_error.
             foreach (var listener in internals) Contained(() => listener(observed, context), error => failure ??= error);
