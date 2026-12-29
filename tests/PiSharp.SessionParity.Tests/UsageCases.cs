@@ -163,6 +163,26 @@ internal static partial class Program
             Check(CacheStats.DetectCacheMiss([Turn1()], StatsMessage(cacheRead: 98_976, cacheWrite: 5_000), CacheReadPrice) is null, "1024 missed tokens are noise");
             Equal(CacheStats.CacheTtlMs, 300_000d, "TTL");
         });
+        yield return Case("cache-stats/uses-response-model-for-served-model-key", () =>
+        {
+            // v1.10.0: CacheStats compares responseModel ?? model when detecting model changes across turns.
+            var first = AssistantEntry("r1", UsageJson(0, 10, 0, 100_000, costCacheWrite: 0.375), model: "auto-router", timestamp: 0, extra: ",\"responseModel\":\"served-a\"");
+            var sameServed = StatsMessage(cacheRead: 100_000, cacheWrite: 5_000, costCacheRead: 0.03m, costCacheWrite: 0.019m, model: "auto-router", timestamp: 60_000);
+            var changedServed = new AssistantMessage("anthropic-messages", "test", "auto-router", 120_000, [],
+                new(0, 10, 0, 110_000, 110_010, new(0m, 0m, 0m, 0.4125m, 0.4125m)), StopReason.Stop,
+                JsonFields.Empty.Set("responseModel", JsonData.Parse("\"served-b\"")));
+            var sameServedMsg = new AssistantMessage("anthropic-messages", "test", "auto-router", 60_000, [],
+                new(0, 10, 100_000, 5_000, 105_010, new(0m, 0m, 0.03m, 0.019m, 0.049m)), StopReason.Stop,
+                JsonFields.Empty.Set("responseModel", JsonData.Parse("\"served-a\"")));
+            Check(CacheStats.DetectCacheMiss([first], sameServedMsg, CacheReadPrice) is null, "matching responseModel keeps cache continuity");
+            var switchMiss = CacheStats.DetectCacheMiss([first], changedServed, CacheReadPrice);
+            Check(switchMiss is { ModelChanged: true }, "responseModel switch counts as model change even when request model matches");
+            var waste = CacheStats.ComputeCacheWaste([first,
+                AssistantEntry("r2", UsageJson(0, 10, 0, 100_000, costCacheWrite: 0.375), model: "auto-router", timestamp: 60_000, extra: ",\"responseModel\":\"served-b\"")],
+                CacheReadPrice);
+            Equal((100_000d, 1), (waste.MissedTokens, waste.MissCount), "ComputeCacheWaste tracks responseModel transition");
+            _ = sameServed;
+        });
     }
 
     // ----- cache-warmer.test.ts -----

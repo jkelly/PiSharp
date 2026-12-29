@@ -322,7 +322,7 @@ internal static partial class Program
             var png = EncodeImage(8, 6, "png");
             var result = await ReadImageFile(directory, "a.png", png);
             Equal(ImageBlocks((ImageFormats.ToBase64(png), "image/png")), result.Output?.ToJson(), "output");
-            Equal("Read image file [image/png].", string.Join("|", Messages(result)), "messages");
+            Equal("Read image file a.png [image/png].", string.Join("|", Messages(result)), "messages");
             var tiny = await ReadImageFile(directory, "a.gif", Gif());
             Equal((ImageFormats.ToBase64(Gif()), "image/gif"), OnlyImage(tiny), "gif");
         });
@@ -361,7 +361,7 @@ internal static partial class Program
             // The result is replayed after a switch to a vision model, so it keeps the image and no note that the model cannot see it; pi-ai
             // replaces the image per request instead (#12131).
             Equal("image/png", OnlyImage(result).MimeType, "mimeType");
-            Equal("Read image file [image/png].", string.Join("|", Messages(result)), "messages");
+            Equal("Read image file a.png [image/png].", string.Join("|", Messages(result)), "messages");
             Equal("""{"imageUnsupportedByModel":"test"}""", result.Details?.ToJson(), "details");
             var vision = await ReadImageFile(directory, "a.png", EncodeImage(4, 4, "png"));
             Check(vision.Details is null, "a vision model's read has no details");
@@ -434,7 +434,7 @@ internal static partial class Program
             var block = OnlyImage(result);
             var decoded = DecodedImage(block.Data);
             Equal((2000, 500), (decoded.Width, decoded.Height), "size");
-            Equal($"Read image file [{block.MimeType}]. Resized from 4000x1000 to 2000x500. Multiply coordinates by 2.00 to map them to the original.",
+            Equal($"Read image file wide.png [{block.MimeType}]. Resized from 4000x1000 to 2000x500. Multiply coordinates by 2.00 to map them to the original.",
                 string.Join("|", Messages(result)), "messages");
         });
 
@@ -443,7 +443,7 @@ internal static partial class Program
             var result = await ReadImageFile(directory, "big.png", NoisyPng(1100, 1100), Processor);
             var jpeg = OnlyImage(result);
             Equal("image/jpeg", jpeg.MimeType, "mime");
-            Equal("Read image file [image/jpeg]. Converted from image/png to image/jpeg.", string.Join("|", Messages(result)), "messages");
+            Equal("Read image file big.png [image/jpeg]. Converted from image/png to image/jpeg.", string.Join("|", Messages(result)), "messages");
             Check(jpeg.Data.Length <= CodingTools.DefaultImageLimits.MaxBytes, "within the byte limit");
             var decoded = DecodedImage(jpeg.Data);
             Equal((1100, 1100), (decoded.Width, decoded.Height), "size");
@@ -476,7 +476,7 @@ internal static partial class Program
         {
             var result = await ReadImageFile(directory, "a.bmp", Bmp(4, 4), Processor);
             Equal("image/png", OnlyImage(result).MimeType, "mime");
-            Equal("Read image file [image/png]. Converted from image/bmp to image/png.", string.Join("|", Messages(result)), "messages");
+            Equal("Read image file a.bmp [image/png]. Converted from image/bmp to image/png.", string.Join("|", Messages(result)), "messages");
         });
 
         yield return ImagesCase("processor.reports-bytes-it-cannot-decode-as-an-error", async directory =>

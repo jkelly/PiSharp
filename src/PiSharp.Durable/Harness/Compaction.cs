@@ -106,10 +106,10 @@ internal static class Compaction
         "Keep each section concise. Preserve exact file paths, function names, and error messages.";
 
     /// <summary>The pinned summarization request (upstream <c>SummaryRequest</c>).</summary>
-    private sealed record SummaryRequest(int Attempt, ModelRef Model, string ThinkingLevel, JsonObjectValue StreamOptions, double MaxTokens,
+    private sealed record SummaryRequest(int Attempt, ModelRef Model, string ThinkingLevel, JsonObjectValue StreamOptions, double? MaxTokens,
         EntryId Tail, EntryId FirstKept)
     {
-        /// <summary><c>{phase, attempt, model, thinkingLevel, streamOptions, maxTokens, tail, firstKept, until?}</c>.</summary>
+        /// <summary><c>{phase, attempt, model, thinkingLevel, streamOptions, maxTokens?, tail, firstKept, until?}</c>.</summary>
         public JsonObjectValue Checkpoint(string phase, double? until = null) => new RecordJson.Writer()
             .Add("phase", phase)
             .Number("attempt", Attempt)
@@ -127,7 +127,7 @@ internal static class Compaction
             ModelRef.FromJson(checkpoint["model"]) ?? throw new FormatException("Invalid compaction checkpoint: model"),
             ((JsonStringValue)checkpoint["thinkingLevel"]).Value,
             checkpoint.TryGetValue("streamOptions", out var options) && options is JsonObjectValue pinned ? pinned : JsonObjectValue.Empty,
-            ((JsonNumberValue)checkpoint["maxTokens"]).Value,
+            checkpoint.TryGetValue("maxTokens", out var maxTokens) && maxTokens is JsonNumberValue maxTokensNumber ? maxTokensNumber.Value : null,
             new EntryId(Id(checkpoint["tail"])),
             new EntryId(Id(checkpoint["firstKept"])));
     }
@@ -195,7 +195,7 @@ internal static class Compaction
             reference,
             agent.ThinkingLevel,
             GenerationPhases.StreamOptionsJson(settings.Stream),
-            Math.Min(Math.Floor(0.8 * policy.ReserveTokens), model.MaxTokens > 0 ? model.MaxTokens : double.PositiveInfinity),
+            null,
             tail,
             firstKept);
         await runtime.CommitAsync((_, _) => (TaskState?)NextTaskState.Running(request.Checkpoint("summarize")), context).ConfigureAwait(false);

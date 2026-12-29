@@ -22,10 +22,10 @@ public sealed class PathResolver
     public string Resolve(string path)
     {
         // Source resolveToCwd: path.resolve(cwd, "") is the working directory.
+        // Pi 1.12.0 paths.ts: keeps `@` and Unicode spaces verbatim as written.
         if (path is { Length: 0 }) return WorkingDirectory;
         CheckText(path);
-        var normalized = Regex.Replace(path, "[\u00a0\u2000-\u200a\u202f\u205f\u3000]", " ");
-        if (normalized.StartsWith('@')) normalized = normalized[1..];
+        var normalized = path;
         if (OperatingSystem.IsWindows() && normalized.StartsWith('/') && !normalized.StartsWith("//", StringComparison.Ordinal) && !normalized.Contains('\\'))
         {
             var drive = Regex.Match(normalized, "^/(?:mnt/|cygdrive/)?([a-z])(?:/(.*))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -54,21 +54,70 @@ public sealed class PathResolver
         return Resolve(path.Replace('\0', placeholder)).Replace(placeholder, '\0');
     }
 
-    public async ValueTask<string> ResolveReadAsync(string path, CancellationToken cancellationToken)
+    private static readonly Regex UnicodeSpacesRegex = new("[\u00A0\u2000-\u200A\u202F\u205F\u3000]", RegexOptions.Compiled);
+
+    private static string[] Variants(string filePath)
     {
-        var resolved = Resolve(path);
-        var nfd = resolved.Normalize(System.Text.NormalizationForm.FormD);
-        var variants = new[] { resolved,
-            Regex.Replace(resolved, " (AM|PM)\\.", "\u202f$1.", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
-            nfd, resolved.Replace('\'', '\u2019'), nfd.Replace('\'', '\u2019') };
-        foreach (var variant in variants.Distinct(StringComparer.Ordinal))
+        var decomposed = filePath.Normalize(System.Text.NormalizationForm.FormD);
+        return
+        [
+            filePath,
+            Regex.Replace(filePath, " (AM|PM)\\.", "\u202f$1.", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
+            decomposed,
+            filePath.Replace('\'', '\u2019'),
+            decomposed.Replace('\'', '\u2019')
+        ];
+    }
+
+    private static IEnumerable<string> Forms(string path) =>
+        [.. Variants(path), .. Variants(UnicodeSpacesRegex.Replace(path, " "))];
+
+    private static IEnumerable<string> Spellings(string path)
+    {
+        if (!path.StartsWith("file://", StringComparison.Ordinal)) return Forms(path);
+        if (!Uri.TryCreate(path, UriKind.Absolute, out var uri)) return [path];
+        var builder = new UriBuilder(uri);
+        var segments = uri.AbsolutePath.Split('/');
+        var matrix = segments.Select(seg => Forms(Uri.UnescapeDataString(seg)).ToArray()).ToArray();
+        var result = new List<string> { path };
+        var seen = new HashSet<string>(StringComparer.Ordinal) { path };
+        for (var f = 1; f < matrix[0].Length; f++)
+        {
+            if (matrix.All(col => col[f] == col[0])) continue;
+            builder.Path = string.Join('/', matrix.Select(col => Uri.EscapeDataString(col[f]).Replace("%3A", ":", StringComparison.OrdinalIgnoreCase)));
+            var next = builder.Uri.AbsoluteUri;
+            if (seen.Add(next)) result.Add(next);
+        }
+        return result;
+    }
+
+    /// <summary>Source readCandidates: spellings in order (written, macOS screenshot/NFD/curly variants, then Unicode spaces -> plain space).</summary>
+    public IReadOnlyList<(string Spelling, string AbsolutePath)> ReadCandidates(string path)
+    {
+        var list = new List<(string Spelling, string AbsolutePath)>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var spelling in Spellings(path))
+        {
+            var absolute = Resolve(spelling);
+            if (seen.Add(absolute)) list.Add((spelling, absolute));
+        }
+        return list;
+    }
+
+    public async ValueTask<(string Spelling, string AbsolutePath)> ResolveReadCandidateAsync(string path, CancellationToken cancellationToken)
+    {
+        var candidates = ReadCandidates(path);
+        foreach (var (spelling, variant) in candidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
             CheckText(variant);
-            if (await _operations.ExistsAsync(variant, cancellationToken).ConfigureAwait(false)) return variant;
+            if (await _operations.ExistsAsync(variant, cancellationToken).ConfigureAwait(false)) return (spelling, variant);
         }
-        return resolved;
+        return candidates[0];
     }
+
+    public async ValueTask<string> ResolveReadAsync(string path, CancellationToken cancellationToken) =>
+        (await ResolveReadCandidateAsync(path, cancellationToken).ConfigureAwait(false)).AbsolutePath;
 
     public string Absolute(string path)
     {

@@ -182,7 +182,7 @@ internal static partial class Program
         {
             var handler = new RecordingHandler(_ => Sse(ResponsesText));
             using var models = Models(new() { ["OPENAI_API_KEY"] = "test-openai-key" }, handler);
-            await models.CompleteSimpleAsync(models.GetModel("openai", "gpt-5")!, UserTurn("hi"), new DurableStreamOptions
+            await models.CompleteSimpleAsync(models.GetModel("openai", "gpt-5.1")!, UserTurn("hi"), new DurableStreamOptions
             {
                 MaxTokens = 1000, Reasoning = "high", SessionId = "session-1", CacheRetention = "long",
                 Headers = new Dictionary<string, string> { ["X-Durable-Test"] = "yes" },
@@ -190,7 +190,7 @@ internal static partial class Program
             var request = handler.Requests.Single();
             Equal("https://api.openai.com/v1/responses", request.Uri, "endpoint");
             var body = request.Json;
-            Equal("gpt-5", body.GetProperty("model").GetString(), "model");
+            Equal("gpt-5.1", body.GetProperty("model").GetString(), "model");
             Equal(1000, body.GetProperty("max_output_tokens").GetInt32(), "max_output_tokens");
             Equal("high", body.GetProperty("reasoning").GetProperty("effort").GetString(), "effort");
             Equal("session-1", body.GetProperty("prompt_cache_key").GetString(), "cache key");
@@ -202,7 +202,7 @@ internal static partial class Program
         {
             var handler = new RecordingHandler(_ => Sse(ResponsesText));
             using var models = Models(new() { ["OPENAI_API_KEY"] = "test-openai-key" }, handler);
-            var model = models.GetModel("openai", "gpt-5")!;
+            var model = models.GetModel("openai", "gpt-5.1")!;
             var seen = new List<string>();
             await models.CompleteSimpleAsync(model, UserTurn("hi"), new DurableStreamOptions
             {
@@ -215,10 +215,10 @@ internal static partial class Program
             await models.CompleteSimpleAsync(model, UserTurn("hi"), new DurableStreamOptions { OnPayload = (_, _, _) => Task.FromResult<JsonValue?>(null) },
                 CancellationToken.None);
             await models.CompleteSimpleAsync(model, UserTurn("hi"), null, CancellationToken.None);
-            Equal("openai/gpt-5 \"gpt-5\"", string.Join(" | ", seen), "the hook sees the provider body and the model");
+            Equal("openai/gpt-5.1 \"gpt-5.1\"", string.Join(" | ", seen), "the hook sees the provider body and the model");
             var (replaced, kept, plain) = (handler.Requests[0], handler.Requests[1], handler.Requests[2]);
             Equal("yes", replaced.Json.GetProperty("x_hook").GetString(), "the replacement is sent");
-            Equal("gpt-5", replaced.Json.GetProperty("model").GetString(), "the rest of the body");
+            Equal("gpt-5.1", replaced.Json.GetProperty("model").GetString(), "the rest of the body");
             Equal(plain.Header("Content-Type"), replaced.Header("Content-Type"), "content type");
             Equal(plain.Body, kept.Body, "a null result sends the body as built");
             Check(!kept.Json.TryGetProperty("x_hook", out _), "no replacement");
@@ -227,14 +227,14 @@ internal static partial class Program
         {
             var handler = new RecordingHandler(_ => Sse(ResponsesText));
             using var models = Models(new() { ["OPENAI_API_KEY"] = "test-openai-key" }, handler);
-            var model = models.GetModel("openai", "gpt-5")!;
+            var model = models.GetModel("openai", "gpt-5.1")!;
             await models.CompleteSimpleAsync(model, UserTurn("hi"), null, CancellationToken.None);
             await models.CompleteSimpleAsync(model, UserTurn("hi"), new DurableStreamOptions { Identity = new PiSharp.AI.ClientIdentity() }, CancellationToken.None);
             await models.CompleteSimpleAsync(model, UserTurn("hi"),
                 new DurableStreamOptions { Identity = new PiSharp.AI.ClientIdentity { UserAgent = PiSharp.AI.ClientUserAgent.Custom("acme-agent/2") } },
                 CancellationToken.None);
-            var detailed = PiSharp.AI.ClientIdentities.FormatUserAgent(null);
-            Check(detailed.StartsWith("pi/1.9.0 (", StringComparison.Ordinal), "the default user agent: " + detailed);
+            var detailed = PiSharp.AI.ClientIdentities.FormatUserAgent(new PiSharp.AI.ClientIdentity { Client = "" });
+            Check(detailed.StartsWith("pi/1.12.0 (", StringComparison.Ordinal), "the default user agent: " + detailed);
             // RecordingHandler joins a header's values with commas, and HttpHeaders splits User-Agent into its products and comment.
             static string Recorded(string userAgent)
             {
@@ -250,10 +250,10 @@ internal static partial class Program
         {
             var handler = new RecordingHandler(_ => Sse(ResponsesText));
             using var models = Models(new() { ["OPENAI_API_KEY"] = "test-openai-key" }, handler);
-            // gpt-5 maps xhigh to null: the level clamps down to high. No session and cache retention none: no cache key.
-            await models.CompleteSimpleAsync(models.GetModel("openai", "gpt-5")!, UserTurn("hi"), new DurableStreamOptions { Reasoning = "xhigh" },
+            // gpt-5.1 maps xhigh to null: the level clamps down to high. No session and cache retention none: no cache key.
+            await models.CompleteSimpleAsync(models.GetModel("openai", "gpt-5.1")!, UserTurn("hi"), new DurableStreamOptions { Reasoning = "xhigh" },
                 CancellationToken.None);
-            await models.CompleteSimpleAsync(models.GetModel("openai", "gpt-5")!, UserTurn("hi"),
+            await models.CompleteSimpleAsync(models.GetModel("openai", "gpt-5.1")!, UserTurn("hi"),
                 new DurableStreamOptions { SessionId = "session-2", CacheRetention = "none" }, CancellationToken.None);
             var first = handler.Requests[0].Json;
             Equal(128000, first.GetProperty("max_output_tokens").GetInt32(), "model cap");

@@ -8,10 +8,10 @@ namespace PiSharp.Cli.Interactive.Mode.Components;
 
 internal static class PreferredProviders
 {
-    internal static int Rank(string providerId) => providerId switch { "radius" => 0, "openrouter" => 1, _ => 2 };
-    internal static bool IsPreferred(string providerId) => Rank(providerId) < 2;
+    internal static int Rank(string providerId) => PiSharp.AI.Providers.PreferredProviders.Rank(providerId);
+    internal static bool IsPreferred(string providerId) => PiSharp.AI.Providers.PreferredProviders.IsPreferred(providerId);
     internal static IOrderedEnumerable<T> Sort<T>(IEnumerable<T> providers, Func<T, string> id, Func<T, string> name) =>
-        providers.OrderBy(provider => Rank(id(provider))).ThenBy(name, StringComparer.Create(CultureInfo.InvariantCulture, false));
+        PiSharp.AI.Providers.PreferredProviders.Sort(providers, id, name);
 }
 
 internal static class ProviderBrand

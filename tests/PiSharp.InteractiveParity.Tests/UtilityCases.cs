@@ -1246,7 +1246,8 @@ internal static class UtilityCases
             Equal("~draft.md", Paths.NormalizePath("~draft.md"), "~draft.md literal");
             Equal(Path.GetFullPath(Path.Combine(cwd, "subdir/file.txt")), Paths.ResolvePath("subdir/file.txt", cwd), "relative");
             Equal(Path.GetFullPath(Path.Combine(cwd, "subdir/file.txt")), Paths.ResolvePath("subdir/file.txt", new Uri(cwd).AbsoluteUri), "file URL base");
-            Equal("file name.txt", Paths.NormalizePath("@file\u00A0name.txt", new(StripAtPrefix: true, NormalizeUnicodeSpaces: true)), "@ and unicode spaces");
+            Equal("file\u00A0name.txt", Paths.NormalizePath("file\u00A0name.txt"), "preserves unicode spaces");
+            Equal("@file.txt", Paths.NormalizePath("@file.txt"), "leading @ kept");
             Equal("x", Paths.NormalizePath("  x  ", new(Trim: true)), "trim");
             Equal("~/x", Paths.NormalizePath("~/x", new(ExpandTilde: false)), "no tilde expansion");
         }));
@@ -1477,7 +1478,7 @@ internal static class UtilityCases
                     ui.Status, label + ": status");
                 var (title, body) = IssueQuery(url);
                 Equal("Bug report from PiSharp 1.1.0.2", title, label + ": title without a description");
-                Contains(body, "## Description\n\n_No description given._\n\n## Environment\n\n- PiSharp: 1.1.0.2\n- Pi baseline: 1.9.0\n- OS: unknown (unknown unknown)\n- Runtime: unknown\n- Model: none\n", label + ": body");
+                Contains(body, "## Description\n\n_No description given._\n\n## Environment\n\n- PiSharp: 1.1.0.2\n- Pi baseline: 1.12.0\n- OS: unknown (unknown unknown)\n- Runtime: unknown\n- Model: none\n", label + ": body");
                 Contains(body, "(report.json, diagnostics.json, session.jsonl) on the reporter's machine. Attach it to this issue: GitHub cannot attach files from a link. It contains the session transcript; review it before attaching.\n", label + ": transcript warning");
                 Check(!body.Contains("{\"type\":\"session\"}", StringComparison.Ordinal), label + ": transcript stays out of the link");
                 Equal(1, session.SerializeCalls, label + ": transcript in the zip");

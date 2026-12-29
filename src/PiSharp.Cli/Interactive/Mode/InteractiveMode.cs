@@ -188,6 +188,7 @@ internal sealed partial class InteractiveMode
         editorContainer.AddChild(editor);
         footerDataProvider = new FooterDataProvider(Cwd);
         state.UsingSubscription = context.UsingSubscription;
+        state.RadiusCreditPool = context.RadiusCreditPool;
         footer = new FooterComponent(state, footerDataProvider);
         footer.SetAutoCompactEnabled(state.AutoCompactionEnabled);
         footerContainer = new Container();
@@ -334,6 +335,12 @@ internal sealed partial class InteractiveMode
 
         // An external SIGTSTP (kill -TSTP) restores the terminal like Ctrl+Z (#12272).
         ui.SetSuspendSignalHandler(HandleCtrlZ);
+        Themes.OnThemeChange(() => context.Loop.Post(() =>
+        {
+            ui.Invalidate();
+            UpdateEditorBorderColor();
+            ui.RequestRender();
+        }));
         ui.Start();
         isInitialized = true;
         programStatus.Report();
@@ -412,12 +419,6 @@ internal sealed partial class InteractiveMode
         await RebindCurrentSessionAsync();
         RenderInitialMessages();
 
-        Themes.OnThemeChange(() => context.Loop.Post(() =>
-        {
-            ui.Invalidate();
-            UpdateEditorBorderColor();
-            ui.RequestRender();
-        }));
         footerDataProvider.OnBranchChange(() => context.Loop.Post(() => ui.RequestRender()));
         UpdateAvailableProviderCount();
         ui.RenderNow();
@@ -568,7 +569,10 @@ internal sealed partial class InteractiveMode
         return null;
     }
 
-    private MarkdownTheme GetMarkdownThemeWithSettings() => Themes.GetMarkdownTheme(settings.CodeBlockIndent);
+    private MarkdownTheme GetMarkdownThemeWithSettings() => Themes.GetMarkdownTheme(
+        settings.CodeBlockIndent,
+        resolveLink: href => PiSharp.Cli.Interactive.Mode.Utilities.Paths.ResolveLinkUrl(href, Cwd),
+        showLinkUrls: settings.ShowLinkUrls);
 
     private bool GetStartupExpansionState() => options.Verbose || toolOutputExpanded;
 

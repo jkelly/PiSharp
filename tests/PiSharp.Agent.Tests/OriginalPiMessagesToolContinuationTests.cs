@@ -362,7 +362,7 @@ internal static class OriginalPiMessagesToolContinuationTests
     {
         if (headers.EnumerateObject().Any(field => field.Name.Equals("user-agent", StringComparison.OrdinalIgnoreCase))) return headers;
         using var probe = new HttpRequestMessage();
-        probe.Headers.TryAddWithoutValidation("user-agent", ClientIdentities.FormatUserAgent(null));
+        probe.Headers.TryAddWithoutValidation("user-agent", ClientIdentities.FormatUserAgent(new ClientIdentity { Client = "" }));
         var node = new JsonObject { ["user-agent"] = new JsonArray([.. probe.Headers.GetValues("user-agent").Select(value => (JsonNode?)JsonValue.Create(value))]) };
         foreach (var field in headers.EnumerateObject()) node[field.Name] = JsonNode.Parse(field.Value.GetRawText());
         return JsonSerializer.SerializeToElement(node);

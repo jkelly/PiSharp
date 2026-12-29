@@ -94,6 +94,8 @@ public sealed record ExtensionToolDescriptor(
     public bool DefaultActive { get; init; } = true;
     /// <summary>Pure synchronous presentation preparation; called only while this tool is active.</summary>
     public Func<ToolLoadout, ToolLoadoutChanges?>? PrepareLoadout { get; init; }
+    /// <summary>Source ToolDefinition.directCallError: error text when the model calls an unknown tool directly.</summary>
+    public Func<string, ToolLoadout, string?>? DirectCallError { get; init; }
     /// <summary>Source promptGuidelines, reported to loadout preparation by ToolLoadout.GetPromptGuidelines.</summary>
     public ImmutableArray<string> PromptGuidelines { get; init; } = [];
     /// <summary>Source constrainedSampling: provider sampling constraints carried on the model-facing declaration, for example

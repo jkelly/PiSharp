@@ -54,15 +54,15 @@ public sealed class PiGrepTool : IToolArgumentSchemaAdapter
         return new(Text("pattern", true)!, Text("path", false) ?? "", Text("glob", false), Flag("ignoreCase"), Flag("literal"), Number("context") ?? 0, Number("limit"));
     }
 
-    public ValueTask<PreparedToolAction> PrepareAsync(ToolInvocation invocation, CancellationToken token)
+    public async ValueTask<PreparedToolAction> PrepareAsync(ToolInvocation invocation, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var input = Parse(invocation.Call.Arguments);
         // Source grep.ts: existsSync(path with a NUL byte) is false.
         if (input.Path.Contains('\0')) throw new ToolSourceErrorException("Path not found: " + _paths.ResolveWithNul(input.Path));
-        var target = _paths.Resolve(input.Path.Length == 0 ? "." : input.Path);
-        return ValueTask.FromResult(new PreparedToolAction(Name, Name, PreparedToolActionKind.Path, target, Arguments(input, target), [],
-            _paths.WorkingDirectory, ImmutableDictionary<string, string>.Empty));
+        var (_, target) = await _paths.ResolveReadCandidateAsync(input.Path.Length == 0 ? "." : input.Path, token).ConfigureAwait(false);
+        return new PreparedToolAction(Name, Name, PreparedToolActionKind.Path, target, Arguments(input, target), [],
+            _paths.WorkingDirectory, ImmutableDictionary<string, string>.Empty);
     }
     private static JsonData Arguments(Input input, string target) => JsonData.Parse(JsonSerializer.Serialize(new
     { pattern = input.Pattern, path = target, glob = input.Glob, ignoreCase = input.IgnoreCase, literal = input.Literal, context = input.Context, limit = input.Limit }));

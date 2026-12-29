@@ -574,7 +574,7 @@ internal static class CompactionTests
             Check(prompt.EndsWith("\n\nAdditional focus: focus on files", StringComparison.Ordinal), "prompt ends with the focus");
             var provider = await chat.Harness.SnapshotAsync(ProviderIdentity.ProviderDoc, chat.Root.Id, Context);
             Equal("none", request.Options?.CacheRetention, "cacheRetention");
-            Equal(800.0, request.Options?.MaxTokens, "maxTokens");
+            Equal<double?>(null, request.Options?.MaxTokens, "maxTokens");
             Equal(S(provider!["sessionId"]), request.Options?.SessionId, "sessionId");
             Check(request.Options?.Deferred is null, "deferred is absent");
 
@@ -1041,6 +1041,7 @@ internal static class CompactionTests
             }
         });
 
+        // #13546: a cap at 0.8 * reserveTokens left too little room for thinking at high levels.
         yield return Case(prefix + "caps-maxtokens-at-the-models-output-limit-and-sends-no-tools", async () =>
         {
             var chat = await Open(fresh);
@@ -1057,8 +1058,7 @@ internal static class CompactionTests
             chat.Faux.Summaries.Push(Summary());
             await Result(chat, await Compact(chat.Root));
             var request = chat.Faux.SummaryRequests[0];
-            // 0.8 * 2000 = 1600, above the model's 900.
-            Equal(900.0, request.Options?.MaxTokens, "maxTokens");
+            Equal<double?>(null, request.Options?.MaxTokens, "maxTokens");
             Equal(2, request.Messages.Length, "messages");
             Check(!request.Messages.Any(message => Role(message) == "system" && ((JsonObjectValue)message).ContainsKey("toolsAdded")), "no tools");
             await chat.Harness.CloseAsync(Context);
@@ -2608,8 +2608,6 @@ internal static class CompactionTests
             };
             chat.Faux.Summaries.Push(Summary());
             Equal("completed", S((await Result(chat, await Compact(chat.Root)))["status"]), "status");
-            // 0.8 * 500 from the override, below the model's 900.
-            Equal(400.0, chat.Faux.SummaryRequests[0].Options?.MaxTokens, "maxTokens");
             var messages = (await chat.Root.ContextAsync(Context)).Messages;
             Seq([Text("u3", 100), Text("a3", 100)], messages.Skip(1).Select(UserText), "kept messages");
             await chat.Harness.CloseAsync(Context);

@@ -420,13 +420,18 @@ internal sealed partial class InteractiveMode
         if (context.Mcp?.RadiusServerOffer(providerId) is not { } offer) return;
         ShowSelector(done =>
         {
-            var selector = new ExtensionSelectorComponent($"Configure {providerName} MCP in {offer.ConfigPath}?", ["Yes", "No"], option =>
+            var selector = new ExtensionSelectorComponent($"Configure the {providerName} MCP for the best experience within Pi and to add web search?", ["Yes", "No"], option =>
             {
                 done();
                 if (option != "Yes") return;
-                try { offer.Apply(); }
+                bool replaced;
+                try { replaced = offer.Apply(); }
                 catch (Exception error) { ShowError($"Could not update {offer.ConfigPath}: {error.Message}"); return; }
-                Run(HandleReloadCommandAsync);
+                Run(async () =>
+                {
+                    await HandleReloadCommandAsync();
+                    ShowStatus($"{(replaced ? "Updated" : "Added")} MCP server \"{offer.Name}\" in {offer.ConfigPath} using the {providerName} login.");
+                });
             }, () => { done(); ui.RequestRender(); });
             return (selector, selector, selector.Dispose);
         });

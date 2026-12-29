@@ -21,6 +21,10 @@ public sealed record ReadToolOptions
 {
     /// <summary>Resizes and converts images; without one, images within <see cref="ImageLimits.Default"/> pass through as they are.</summary>
     public IImageProcessor? Images { get; init; }
+    /// <summary>The most lines of text one read returns; default <see cref="Truncation.DefaultMaxLines"/>.</summary>
+    public int? MaxLines { get; init; }
+    /// <summary>The most bytes of text one read returns; default <see cref="Truncation.DefaultMaxBytes"/>.</summary>
+    public int? MaxBytes { get; init; }
 }
 
 /// <summary>Upstream <c>createReadTool</c>.</summary>
@@ -54,16 +58,24 @@ internal static class ReadTool
     {
         var images = options?.Images;
         var formats = images is null ? "jpg, png, gif, webp" : "jpg, png, gif, webp, bmp";
+        var limits = new TruncationOptions
+        {
+            MaxLines = options?.MaxLines ?? Truncation.DefaultMaxLines,
+            MaxBytes = options?.MaxBytes ?? Truncation.DefaultMaxBytes,
+        };
+        var maxLines = limits.MaxLines!.Value;
+        var maxBytes = limits.MaxBytes!.Value;
         return Define.Tool(new ToolRegistration
         {
             Name = "read",
-            Description = $"Read the contents of a file. Supports text files and images ({formats}). Images are sent as attachments. For text files, output is truncated to {Truncation.DefaultMaxLines} lines or {Truncation.DefaultMaxBytes / 1024}KB (whichever is hit first). Use offset/limit for large files. When you need the full file, continue with offset until complete.",
+            Description = $"Read the contents of a file. Supports text files and images ({formats}). Images are sent as attachments. For text files, output is truncated to {maxLines} lines or {Truncation.FormatLimit(maxBytes)} (whichever is hit first). Use offset/limit for large files. When you need the full file, continue with offset until complete.",
             Parameters = Parameters,
             StructuredOutputSchema = StructuredOutputSchema,
+            OutputLimits = new ToolOutputLimits { MaxLines = maxLines, MaxBytes = maxBytes },
             Execute = (arguments, api, context) =>
             {
                 var args = (JsonObjectValue)arguments;
-                return ExecuteAsync(((JsonStringValue)args["path"]).Value, Number(args, "offset"), Number(args, "limit"), api, context, images);
+                return ExecuteAsync(((JsonStringValue)args["path"]).Value, Number(args, "offset"), Number(args, "limit"), api, context, images, limits);
             },
         });
     }
@@ -71,11 +83,12 @@ internal static class ReadTool
     private static double? Number(JsonObjectValue args, string key) => args.TryGetValue(key, out var value) && value is JsonNumberValue number ? number.Value : null;
 
     /// <summary>The tool's execution with its arguments as JavaScript numbers, NaN included (JSON arguments cannot carry NaN).</summary>
-    internal static async Task<ToolExecutionResult> ExecuteAsync(string path, double? offset, double? limit, IToolExecutionApi api, DurableContext context,
-        IImageProcessor? images = null)
+    internal static async Task<ToolExecutionResult> ExecuteAsync(string rawPath, double? offset, double? limit, IToolExecutionApi api, DurableContext context,
+        IImageProcessor? images = null, TruncationOptions? limits = null)
     {
+        limits ??= new TruncationOptions { MaxLines = Truncation.DefaultMaxLines, MaxBytes = Truncation.DefaultMaxBytes };
         var env = ToolEnv.Require(api);
-        var absolutePath = await PathUtils.ResolveReadToolPathAsync(env, path, context).ConfigureAwait(false);
+        var (path, absolutePath) = await PathUtils.ResolveReadToolPathAsync(env, rawPath, context).ConfigureAwait(false);
         var reader = (await env.OpenBinaryReaderAsync(absolutePath, null, context).ConfigureAwait(false)).GetOrThrow();
         try
         {
@@ -87,7 +100,7 @@ internal static class ReadTool
                 var mimeType = await ImageDetection.DetectSupportedImageMimeTypeOfAsync(new ByteSource(before.Size,
                     async (position, length) => (await reader.ReadAsync(position, length, context).ConfigureAwait(false)).GetOrThrow())).ConfigureAwait(false);
                 var result = mimeType is null
-                    ? await ReadTextAsync(reader, path, offset, limit, context).ConfigureAwait(false)
+                    ? await ReadTextAsync(reader, path, offset, limit, limits, context).ConfigureAwait(false)
                     : await ReadImageAsync(reader, before, path, mimeType, images, await ImageModelAsync(api, context).ConfigureAwait(false), context)
                         .ConfigureAwait(false);
                 var after = (await reader.InfoAsync(context).ConfigureAwait(false)).GetOrThrow();
@@ -142,7 +155,7 @@ internal static class ReadTool
             Output = JsonValue.Array(block),
             StructuredOutput = block,
             Details = model.ImageUnsupportedByModel is { } unsupported ? JsonValue.Object([new(ImageUnsupportedByModelProperty, unsupported)]) : null,
-            Diagnostics = [new ToolDiagnostic(ToolDiagnosticSeverity.Info, string.Join(" ", [$"Read image file [{imageMimeType}].", .. notes]), "image")],
+            Diagnostics = [new ToolDiagnostic(ToolDiagnosticSeverity.Info, string.Join(" ", [$"Read image file {path} [{imageMimeType}].", .. notes]), "image")],
         };
     }
 
@@ -176,11 +189,15 @@ internal static class ReadTool
     /// The decoded start of bytes <c>[start, end)</c> of the file, decoded as part of the whole file: all of it, or enough for
     /// <see cref="Truncation.TruncateHeadOf"/> (more than <c>DefaultMaxBytes + 1</c> bytes, or <c>DefaultMaxLines</c> newlines).
     /// </summary>
-    private static async Task<string> ReadHeadAsync(IBinaryReader reader, long start, long end, bool skipBom, DurableContext context)
+    private static async Task<string> ReadHeadAsync(IBinaryReader reader, long start, long end, bool skipBom, TruncationOptions limits,
+        DurableContext context)
     {
+        var maxLines = limits.MaxLines ?? Truncation.DefaultMaxLines;
+        var maxBytes = limits.MaxBytes ?? Truncation.DefaultMaxBytes;
         var decoder = Utf8Decoding.RangeDecoder();
         var text = new StringBuilder();
         long newlines = 0;
+        long size = 0;
         for (var position = skipBom && start == 0 ? 3 : start; position < end;)
         {
             var bytes = (await reader.ReadAsync(position, Math.Min(ReadChunk, end - position), context).ConfigureAwait(false)).GetOrThrow();
@@ -188,9 +205,9 @@ internal static class ReadTool
             position += bytes.Length;
             var decoded = Utf8Decoding.Decode(decoder, bytes, flush: false);
             text.Append(decoded);
+            size += Truncation.Utf8ByteLength(decoded);
             foreach (var character in decoded) if (character == '\n') newlines++;
-            if (newlines >= Truncation.DefaultMaxLines || Truncation.Utf8ByteLength(text.ToString()) > Truncation.DefaultMaxBytes + 1)
-                return text.ToString();
+            if (newlines >= maxLines || size > maxBytes + 1) return text.ToString();
         }
         return text.Append(Utf8Decoding.Decode(decoder, [], flush: true)).ToString();
     }
@@ -199,7 +216,8 @@ internal static class ReadTool
     /// The read result for the opened file. It equals decoding the whole file with <c>TextDecoder</c>, splitting it on <c>\n</c>, and
     /// bounding the selected lines with <c>truncateHead</c>, while reading only one scan's worth of the file plus the head.
     /// </summary>
-    private static async Task<ToolExecutionResult> ReadTextAsync(IBinaryReader reader, string path, double? offset, double? limit, DurableContext context)
+    private static async Task<ToolExecutionResult> ReadTextAsync(IBinaryReader reader, string path, double? offset, double? limit,
+        TruncationOptions limits, DurableContext context)
     {
         // `offset ? Math.max(0, offset - 1) : 0`: zero and NaN are falsy.
         var startLine = offset is { } given && given != 0 && !double.IsNaN(given) ? Math.Max(0, given - 1) : 0;
@@ -237,12 +255,13 @@ internal static class ReadTool
         var totalLines = empty || scan.SelectedBytes == 0 ? 0 : (int)(selectedLineCount - (endsWithNewline ? 1 : 0));
         var totalBytes = empty ? 0 : scan.SelectedBytes;
         var firstBytes = (await reader.ReadAsync(0, 3, context).ConfigureAwait(false)).GetOrThrow();
-        var head = empty ? "" : await ReadHeadAsync(reader, scan.Start, scan.End, Utf8Decoding.StartsWithBom(firstBytes), context).ConfigureAwait(false);
+        var head = empty ? "" : await ReadHeadAsync(reader, scan.Start, scan.End, Utf8Decoding.StartsWithBom(firstBytes), limits, context).ConfigureAwait(false);
 
-        var truncation = Truncation.TruncateHeadOf(head, totalLines, totalBytes);
+        var truncation = Truncation.TruncateHeadOf(head, totalLines, totalBytes, limits);
         var diagnostics = ImmutableArray.CreateBuilder<ToolDiagnostic>();
         var outputText = truncation.Content;
         JsonValue? details = null;
+        var maxBytes = limits.MaxBytes ?? Truncation.DefaultMaxBytes;
         if (truncation.FirstLineExceedsLimit)
         {
             // Show the start of the line, cut at the byte limit on a character boundary. Like `allLines[startLine]`, a fractional start line
@@ -250,11 +269,11 @@ internal static class ReadTool
             var integral = Math.Truncate(startLine) == startLine;
             var lineBytes = Utf8.GetBytes(integral ? head.Split('\n')[0] : "");
             var lineSize = integral ? scan.FirstLineBytes : 0;
-            var cut = ToolOutput.CharacterEnd(lineBytes, Truncation.DefaultMaxBytes);
+            var cut = ToolOutput.CharacterEnd(lineBytes, maxBytes);
             outputText = DecodeLikeTextDecoder(lineBytes.AsSpan(0, cut));
             var display = Js.NumberToString(startLineDisplay);
             diagnostics.Add(new ToolDiagnostic(ToolDiagnosticSeverity.Warn,
-                $"Line {display} is {Truncation.FormatSize(lineSize)}, exceeds the {Truncation.FormatSize(Truncation.DefaultMaxBytes)} limit; showing its first {Truncation.FormatSize(cut)}. Use bash: sed -n '{display}p' {path} | tail -c +{cut + 1}",
+                $"Line {display} is {Truncation.FormatSize(lineSize)}, exceeds the {Truncation.FormatSize(maxBytes)} limit; showing its first {Truncation.FormatSize(cut)}. Use bash: sed -n '{display}p' {path} | tail -c +{cut + 1}",
                 "truncated"));
             details = Details(truncation with { OutputBytes = cut, OutputLines = 1 });
         }
@@ -262,7 +281,7 @@ internal static class ReadTool
         {
             var endLineDisplay = startLineDisplay + truncation.OutputLines - 1;
             var nextOffset = endLineDisplay + 1;
-            var limitText = truncation.TruncatedBy == TruncationLimit.Lines ? "" : $" ({Truncation.FormatSize(Truncation.DefaultMaxBytes)} limit)";
+            var limitText = truncation.TruncatedBy == TruncationLimit.Lines ? "" : $" ({Truncation.FormatSize(maxBytes)} limit)";
             diagnostics.Add(new ToolDiagnostic(ToolDiagnosticSeverity.Info,
                 $"Showing lines {Js.NumberToString(startLineDisplay)}-{Js.NumberToString(endLineDisplay)} of {Js.NumberToString(totalFileLines)}{limitText}. Use offset={Js.NumberToString(nextOffset)} to continue.",
                 "truncated"));

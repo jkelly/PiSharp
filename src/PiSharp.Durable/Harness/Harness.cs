@@ -64,7 +64,7 @@ public static class Harness
     /// Upstream's attributes requests to Pi (<c>{ attribution: PI_ATTRIBUTION }</c>); PiSharp's is empty, so the Harness adds no attribution
     /// and requests keep PiSharp.AI's defaults (the default attribution is the owner's decision, core.client-identity-attribution).
     /// </summary>
-    public static ClientIdentity DefaultIdentity { get; } = new();
+    public static ClientIdentity DefaultIdentity { get; } = new() { Client = "pi-durable" };
 
     /// <summary>
     /// Opens a Harness over <paramref name="storage"/>: surviving <c>running</c> tasks become <c>pending</c>, and nothing runs until
@@ -183,8 +183,28 @@ internal sealed class DurableHarness : Session, IHarness
             Gated = ToolPhases.GatedCall,
         });
         submissions = new Submissions(this, Now, () => Agents.ResolveSettings(hostSettings()), () => scheduler.Resume(), options.Telemetry);
+        RunEnds.FollowRunEnds(new RunEndsHost(this, CurrentModels(options), () => Agents.ResolveSettings(hostSettings())),
+            context.WithoutCancellation());
         views = new ConversationViews(this);
         taskGraph = new TaskGraphView(this, scheduler.BlockedReasonOf, scheduler.SubscribeBlocked);
+    }
+
+    private sealed class RunEndsHost(DurableHarness harness, Func<IDurableModels> models, Func<Settings> settings) : IRunEndsHost
+    {
+        public IDocumentReader Documents => harness;
+        public async Task<EntryRecord?> EntryAsync(ConversationId conversationId, EntryId id, DurableContext context) =>
+            (await harness.ReadOnLineAsync(line => line.GetEntryAsync(conversationId, id, context)).ConfigureAwait(false))?.Entry;
+        public Task<Page<EntryRecord>> EntriesAsync(ConversationId conversationId, EntryQueryBounds query, int limit, JsonObjectValue? cursor,
+            DurableContext context) =>
+            harness.ReadOnLineAsync(line => line.ScanEntriesAsync(HarnessUtil.ConversationEntries(conversationId, query), limit, cursor, context));
+        public IRegistrySnapshot Snapshot() => harness.options.Registry.Snapshot();
+        public Settings Settings() => settings();
+        public IDurableModels Models() => models();
+        public double Now() => harness.Now();
+        public void Report(Exception error, ReportInfo info, DurableContext? context = null) => harness.report(error, info, context);
+        public IDisposable FollowNotes(Action<IReadOnlyList<object>, DurableContext> listener) => harness.FollowNotes(listener);
+        public IDisposable SubscribeClose(Action listener) => harness.SubscribeClose(listener);
+        public void Defer(Action work) => harness.Defer(work);
     }
 
     /// <summary>The Harness clock.</summary>
@@ -551,10 +571,10 @@ internal sealed class ConversationImpl(ConversationId id, DurableHarness harness
         return harness.CreateAsync(DurableHarness.CreateTarget.Fork(Id, at, options.Ownership), options.Agent, options.Init, context);
     }
 
-    public async Task AbortAsync(DurableContext context, ConversationAbortOptions? options = null)
+    public Task<ConversationAbortResult> AbortAsync(DurableContext context, ConversationAbortOptions? options = null)
     {
         harness.Scheduler.Resume();
-        await harness.Scheduler.AbortConversationAsync(Id, options?.Background == true, context).ConfigureAwait(false);
+        return harness.Scheduler.AbortConversationAsync(Id, options?.Background == true, context);
     }
 
     public async Task WaitForIdleAsync(DurableContext context)
@@ -599,10 +619,10 @@ internal sealed class BoundConversation(ConversationId id, InvocationBinding bin
         return submissions.AdmitAsync(tx, Id, submission);
     }
 
-    public async Task AbortAsync(DurableContext context, ConversationAbortOptions? options = null)
+    public Task<ConversationAbortResult> AbortAsync(DurableContext context, ConversationAbortOptions? options = null)
     {
         binding.Check();
-        await scheduler.AbortConversationAsync(Id, options?.Background == true, context.WithSignal(binding.Signal)).ConfigureAwait(false);
+        return scheduler.AbortConversationAsync(Id, options?.Background == true, context.WithSignal(binding.Signal));
     }
 
     public async Task WaitForIdleAsync(DurableContext context)

@@ -9,10 +9,10 @@ import { loadPiModules } from './pi-host/pi-modules.mjs';
 const nodeModules = path.resolve(process.argv[2]);
 delete process.env.PI_TELEMETRY;
 const pi = await loadPiModules(nodeModules, 'dark');
-assert.equal(pi.version, '1.9.0');
+assert.equal(pi.version, '1.12.0');
 assert.equal(process.env.PI_TELEMETRY, '0');
 const { getClientIdentity } = await import(pathToFileURL(path.join(nodeModules, '@earendil-works/pi-coding-agent/dist/core/client-identity.js')).href);
-assert.deepEqual(getClientIdentity(), { userAgent: 'detailed', version: '1.9.0', attribution: null });
+assert.deepEqual(getClientIdentity(), { userAgent: 'detailed', version: '1.12.0', client: 'pi-coding-agent', attribution: null });
 process.env.PI_TELEMETRY = '1';
 await loadPiModules(nodeModules, 'dark');
 assert.equal(process.env.PI_TELEMETRY, '1', 'explicit telemetry environment choice is preserved');
@@ -63,7 +63,7 @@ try {
     };`);
   const extension = await pi.importExtension(filename);
   const result = await extension();
-  assert.equal(result.codingAgentVersion, '1.9.0');
+  assert.equal(result.codingAgentVersion, '1.12.0');
   assert.equal(result.sameTui, true);
   assert.equal(result.sameCompile, true);
   assert.equal(result.sameAgent, true);
@@ -71,8 +71,8 @@ try {
   assert.equal(result.sameType, true);
   assert.equal(result.sameValue, true);
   assert.equal(result.sameModels, true);
-  assert.deepEqual(result.defaultIdentity, { attribution: null });
-  assert.deepEqual(result.identities, [{ attribution: null }, { attribution: { name: 'caller' }, userAgent: 'caller/1' }, { attribution: null }]);
+  assert.deepEqual(result.defaultIdentity, { client: 'pi-agent-core', attribution: null });
+  assert.deepEqual(result.identities, [{ client: 'pi-agent-core', attribution: null }, { attribution: { name: 'caller' }, client: 'pi-agent-core', userAgent: 'caller/1' }, { client: 'pi-agent-core', attribution: null }]);
   // Native ESM and jiti must reach the same singleton. Reload uses a fresh extension module, not fresh dependency identities.
   const native = await import(pathToFileURL(pi.alias['@earendil-works/pi-agent-core']).href);
   assert.equal(native.DEFAULT_AGENT_IDENTITY.attribution, null);

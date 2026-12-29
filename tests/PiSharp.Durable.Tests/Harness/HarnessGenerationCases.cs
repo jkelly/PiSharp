@@ -428,8 +428,8 @@ internal static class GenerationTests
                 await (await Submit(root, "hi")).WaitAsync(Context);
                 await harness.CloseAsync(Context);
             }
-            // Upstream's first is { attribution: PI_ATTRIBUTION }: PiSharp's default identity adds nothing.
-            Seq([new PiSharp.AI.ClientIdentity(), new PiSharp.AI.ClientIdentity { Attribution = acme, UserAgent = PiSharp.AI.ClientUserAgent.Short }],
+            // Upstream's first is { attribution: PI_ATTRIBUTION, client: "pi-durable" }: PiSharp's default identity sets Client = "pi-durable".
+            Seq([new PiSharp.AI.ClientIdentity { Client = "pi-durable" }, new PiSharp.AI.ClientIdentity { Attribution = acme, Client = "pi-durable", UserAgent = PiSharp.AI.ClientUserAgent.Short }],
                 seen.Snapshot(), "identities");
         });
 

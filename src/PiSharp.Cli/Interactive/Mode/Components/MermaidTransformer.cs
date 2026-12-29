@@ -50,7 +50,8 @@ internal static partial class MermaidTransformer
     internal static MarkdownTransformer Create(Func<string> getMode, Func<Theme?>? theme = null) => (markdown, context) =>
     {
         var mode = getMode();
-        if (mode == "off" || context.MessageType is not (MarkdownMessageType.User or MarkdownMessageType.Assistant or MarkdownMessageType.Summary) || context.IsStreaming && mode != "streaming")
+        if (mode == "off" || context.MessageType is not (MarkdownMessageType.User or MarkdownMessageType.Assistant or MarkdownMessageType.Summary) ||
+            context.IsStreaming && mode != "streaming" || !markdown.Contains("mermaid", StringComparison.OrdinalIgnoreCase))
             return markdown;
         var themed = theme?.Invoke();
         return string.Concat(MarkdownLexer.Lex(markdown).Select(token =>

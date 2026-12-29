@@ -116,14 +116,14 @@ internal static partial class Program
 
     private static void ReviewedGpt63Astra()
     {
-        // CurrentModelCatalog stays byte-pinned to @earendil-works/pi-ai@1.9.0; ReviewedModelCatalog layers GPT-6.3 Astra on top.
-        Check(!CurrentModelCatalog.Get("openai")!.Models.Any(m => m.Id == "gpt-6.3-astra"), "1.9.0 pinned shard stays immutable");
+        // ReleasedModelCatalog.Pi170 stays byte-pinned to @earendil-works/pi-ai@1.7.0; CurrentModelCatalog (1.12.0) ships GPT-6.3 Astra natively.
+        Check(!ReleasedModelCatalog.Pi170.Get("openai")!.Models.Any(m => m.Id == "gpt-6.3-astra"), "1.7.0 pinned shard stays immutable");
         var registry = ModelRegistry.Create(new());
         var expected = new (string Provider, string Id, string Api, int Context)[]
         {
             ("openai", "gpt-6.3-astra", "openai-responses", 272000),
             ("openai-codex", "gpt-6.3-astra", "openai-codex-responses", 272000),
-            ("azure", "gpt-6.3-astra", "azure-openai-responses", 1050000),
+            ("azure", "gpt-6.3-astra", "azure-openai-responses", 272000),
             ("openrouter", "openai/gpt-6.3-astra", "openai-completions", 1050000),
             ("github-copilot", "gpt-6.3-astra", "openai-responses", 1050000),
             ("cloudflare-ai-gateway", "gpt-6.3-astra", "openai-responses", 1050000),

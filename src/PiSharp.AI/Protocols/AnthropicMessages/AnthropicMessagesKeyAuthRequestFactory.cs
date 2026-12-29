@@ -273,11 +273,15 @@ public sealed class AnthropicMessagesKeyAuthRequestFactory
                 if (pair.Key.Equals("content-type", StringComparison.OrdinalIgnoreCase)) result.Content!.Headers.ContentType = new MediaTypeHeaderValue(pair.Value);
                 else if (!result.Headers.TryAddWithoutValidation(pair.Key, pair.Value)) throw Fail(AnthropicMessagesKeyAuthRequestFailure.UnsupportedOptions);
             if (details?.HasPreferredStrictTools == true)
+            {
+                var session = _options.SessionId ?? request.SessionId;
+                result.Options.Set(AnthropicStrictToolsFallback.SessionKey, session);
                 result.Options.Set(AnthropicStrictToolsFallback.RequestKey, token =>
                 {
-                    StrictToolLimits.MarkExceeded(_options.SessionId ?? request.SessionId);
+                    StrictToolLimits.MarkExceeded(session);
                     return WithoutPreferredStrict().CreateCore(request, explicitApiKey, token, null);
                 });
+            }
             if (threadEligible && !request.DisableContinuation)
             {
                 var full = AnthropicThreadJson.Parse(Encoding.UTF8.GetString(buffer.ToArray())).AsObject();

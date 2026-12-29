@@ -22,15 +22,15 @@ internal static partial class Program
                 OnPayload = async (payload, model, signal) =>
                 {
                     calls.Add(tag);
-                    Equal("gpt-5", ((PiSharp.Durable.Chord.JsonStringValue)((ChordObject)payload)["model"]).Value, "post-shaping provider body");
+                    Equal("gpt-5.1", ((PiSharp.Durable.Chord.JsonStringValue)((ChordObject)payload)["model"]).Value, "post-shaping provider body");
                     Equal("openai", model.Provider, "hook model");
                     if (Interlocked.Increment(ref arrivals) == 2) gate.SetResult();
                     await gate.Task.WaitAsync(signal);
                     return ((ChordObject)payload).SetItem("scope_tag", tag);
                 },
             };
-            var results = await Task.WhenAll(host.SendAsync("openai", "gpt-5", first, "first", Options("first")),
-                host.SendAsync("openai", "gpt-5", second, "second", Options("second")));
+            var results = await Task.WhenAll(host.SendAsync("openai", "gpt-5.1", first, "first", Options("first")),
+                host.SendAsync("openai", "gpt-5.1", second, "second", Options("second")));
             Check(results.All(value => value.Terminal.Reason == StopReason.Stop), "both requests completed");
             Equal(2, calls.Count, "exactly once per request");
             foreach (var request in host.Provider.Requests)
@@ -41,21 +41,21 @@ internal static partial class Program
                 Equal(tag + "-agent/1", request.Header("user-agent"), "the scoped identity is preserved");
                 Check(request.Header("content-type")!.StartsWith("application/json"), "JSON content type is preserved");
             }
-            await host.SendAsync("openai", "gpt-5", first, "plain");
+            await host.SendAsync("openai", "gpt-5.1", first, "plain");
             Check(!host.Provider.Requests.Last().Body!.Contains("scope_tag"), "following request has no inherited hook");
         });
         yield return Case("routing.payload-hooks.failures-and-cancellation-do-not-send", async () =>
         {
             await using var host = new RoutingHost("payload-errors");
             var account = await host.AddKeyAsync("openai", "fake-error-key");
-            var failed = await host.SendAsync("openai", "gpt-5", account, options: new()
+            var failed = await host.SendAsync("openai", "gpt-5.1", account, options: new()
             { OnPayload = (_, _, _) => throw new InvalidOperationException("hook failed") });
             Equal(StopReason.Error, failed.Terminal.Reason, "hook throw is a stream error");
             Check(failed.Error!.Contains("hook failed"), "hook error is surfaced");
             Equal(0, host.Provider.Requests.Count, "exception prevents sending");
             using var cancel = new CancellationTokenSource();
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var task = host.Models.CompleteSimpleAsync(host.Models.GetModel("openai", "gpt-5")!, UserTurn("cancel"), new()
+            var task = host.Models.CompleteSimpleAsync(host.Models.GetModel("openai", "gpt-5.1")!, UserTurn("cancel"), new()
             {
                 Metadata = ChatMetadata(account, "standard", "cancel-hook"),
                 OnPayload = async (_, _, signal) => { entered.SetResult(); await Task.Delay(Timeout.Infinite, signal); return null; },
@@ -64,7 +64,7 @@ internal static partial class Program
             cancel.Cancel();
             Equal(StopReason.Aborted, (await task).StopReason, "callback receives cancellation");
             Equal(0, host.Provider.Requests.Count, "cancelled callback prevents sending");
-            Equal(StopReason.Stop, (await host.SendAsync("openai", "gpt-5", account)).Terminal.Reason, "failure scope did not leak");
+            Equal(StopReason.Stop, (await host.SendAsync("openai", "gpt-5.1", account)).Terminal.Reason, "failure scope did not leak");
         });
         yield return Case("routing.payload-hooks.codex-compressed-body", async () =>
         {

@@ -338,6 +338,19 @@ public sealed class RadiusOAuth(HttpMessageInvoker http, string name, string gat
     }
 
     private string Url(string path) => new Uri(new Uri(_gateway + "/"), path).AbsoluteUri;
+    private string GatewayOrigin => new Uri(_gateway).GetLeftPart(UriPartial.Authority);
+
+    /// <summary>assertRadiusCredentialGateway: rejects tokens issued by a different gateway origin; credentials predating the field pass.</summary>
+    public static void AssertGateway(OAuthCredentialSnapshot credential, string gateway)
+    {
+        ArgumentNullException.ThrowIfNull(credential); ArgumentNullException.ThrowIfNull(gateway);
+        if (credential.ProviderData.TryGetValue("gateway", out var issuer))
+        {
+            var origin = new Uri(NormalizeGateway(gateway)).GetLeftPart(UriPartial.Authority);
+            if (!string.Equals(issuer, origin, StringComparison.Ordinal))
+                throw new InvalidOperationException($"This Radius sign-in is from {issuer}, not {origin}. Sign in to Radius again.");
+        }
+    }
 
     public async Task<OAuthCredentialSnapshot> LoginAsync(IProviderAuthInteraction interaction, ProviderLoginOptions? options, CancellationToken cancellationToken)
     {
@@ -388,7 +401,7 @@ public sealed class RadiusOAuth(HttpMessageInvoker http, string name, string gat
             [new("accept", "application/json")], time: _time, loginCancellation: login).ConfigureAwait(false);
         if (!response.Ok) throw ResponseError(response, "Radius OAuth token request failed");
         var data = response.Json() ?? new JsonObject();
-        var extra = new Dictionary<string, string>();
+        var extra = new Dictionary<string, string> { ["gateway"] = GatewayOrigin };
         if (OAuthFlows.OptionalText(data, "scope") is { } scope) extra["scope"] = scope;
         return new(OAuthFlows.Text(data, "access_token"), OAuthFlows.Text(data, "refresh_token"),
             (long)(_time.GetUtcNow().ToUnixTimeMilliseconds() + (OAuthFlows.Number(data, "expires_in") ?? 0) * 1000 - 60_000), extra);
@@ -427,9 +440,16 @@ public sealed class RadiusOAuth(HttpMessageInvoker http, string name, string gat
         }, interval, expires, false, token, _time).ConfigureAwait(false);
     }
 
-    public Task<OAuthCredentialSnapshot> RefreshAsync(string provider, OAuthCredentialSnapshot current, CancellationToken cancellationToken) =>
-        TokenAsync(OAuthFlows.Form(("grant_type", "refresh_token"), ("client_id", ClientId), ("refresh_token", current.Refresh)), cancellationToken, login: false);
-    public ProviderModelAuth ToAuth(OAuthCredentialSnapshot credential) => new(credential.Access);
+    public Task<OAuthCredentialSnapshot> RefreshAsync(string provider, OAuthCredentialSnapshot current, CancellationToken cancellationToken)
+    {
+        AssertGateway(current, _gateway);
+        return TokenAsync(OAuthFlows.Form(("grant_type", "refresh_token"), ("client_id", ClientId), ("refresh_token", current.Refresh)), cancellationToken, login: false);
+    }
+    public ProviderModelAuth ToAuth(OAuthCredentialSnapshot credential)
+    {
+        AssertGateway(credential, _gateway);
+        return new(credential.Access);
+    }
 }
 
 /// <summary>Anthropic (Claude Pro/Max) OAuth over the shared interaction: select, manual-code prompts and auth-url/progress events.</summary>

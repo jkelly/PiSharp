@@ -139,7 +139,7 @@ internal partial class PiPackageProcesses
     internal virtual async Task<string> CaptureAsync(string command, IReadOnlyList<string> args, string? cwd, int? timeoutMs,
         IReadOnlyDictionary<string, string>? environment, CancellationToken cancellationToken)
     {
-        using var process = Start(command, args, cwd, environment, capture: true);
+        using var process = Start(command, args, cwd, environment, capture: true, nonInteractive: true);
         var stdout = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
         var stderr = process.StandardError.ReadToEndAsync(CancellationToken.None);
         using var timeout = timeoutMs is { } milliseconds ? new CancellationTokenSource(milliseconds) : new CancellationTokenSource();

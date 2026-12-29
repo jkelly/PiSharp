@@ -6,15 +6,16 @@ using PiSharp.Contracts.ModelOperations;
 // following test/typesafe-system-one.test.ts and test/cloudflare-workers-ai-system-one.test.ts by reading. Fake HTTP answers in process.
 internal static partial class Program
 {
-    private static ClassifierModel SystemOneModel(string provider, string id, string api, string baseUrl, string? compat = null, bool images = true) => Classifier($$$"""
-        {"type":"classifier","id":"{{{id}}}","name":"{{{id}}}","api":"{{{api}}}","provider":"{{{provider}}}","baseUrl":"{{{baseUrl}}}","input":{{{(images ? """["text","image"]""" : """["text"]""")}}},"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":64000{{{(compat is null ? "" : ",\"compat\":" + compat)}}}}
+    private static ClassifierModel SystemOneModel(string provider, string id, string api, string baseUrl, string? compat = null, bool images = true, string? inputLimits = null) => Classifier($$$"""
+        {"type":"classifier","id":"{{{id}}}","name":"{{{id}}}","api":"{{{api}}}","provider":"{{{provider}}}","baseUrl":"{{{baseUrl}}}","input":{{{(images ? """["text","image"]""" : """["text"]""")}}},"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":64000{{{(compat is null ? "" : ",\"compat\":" + compat)}}}{{{(inputLimits is null ? "" : ",\"inputLimits\":" + inputLimits)}}}}
         """);
 
     private static ClassifierModel ImageJev(string? compat = null, string provider = "typesafe", string baseUrl = "https://api.typesafe.ai/v1/") =>
         SystemOneModel(provider, "jev-latest", TypeSafeSystemOneClassifier.ApiId, baseUrl, compat);
 
-    private static ClassifierModel WorkersModel(string id, string? compat = null) =>
-        SystemOneModel("cloudflare-workers-ai", id, CloudflareWorkersAISystemOneClassifier.ApiId, CloudflareCatalog, compat);
+    private static ClassifierModel WorkersModel(string id, string? compat = null, int? maxImagesPerRequest = null) =>
+        SystemOneModel("cloudflare-workers-ai", id, CloudflareWorkersAISystemOneClassifier.ApiId, CloudflareCatalog, compat,
+            inputLimits: maxImagesPerRequest is { } limit ? "{\"images\":{\"maxPerRequest\":" + limit + "}}" : null);
 
     private static ClassifierContext ImagesContext(params (string Data, string MimeType)[] images) =>
         ApprovalContext with { Images = [.. images.Select(image => new ImageContent(image.Data, image.MimeType))] };
@@ -71,7 +72,7 @@ internal static partial class Program
         }),
         ("sync150.clef-images-as-data-urls", async () =>
         {
-            var clef = WorkersModel("@cf/cloudflare/clef");
+            var clef = WorkersModel("@cf/cloudflare/clef", maxImagesPerRequest: 4);
             var (result, http) = await SystemOneRun(CloudflareWorkersAISystemOneClassifier.Instance, clef, ImagesContext(("cG5n", "image/png"), ("d2VicA==", "image/webp")), WorkersApproval);
             Equal(ModelOperationStopReason.Stop, result.StopReason, result.ErrorMessage ?? "stop");
             Check(http.Requests[0].Url.EndsWith("/ai/run", StringComparison.Ordinal), "run endpoint " + http.Requests[0].Url);

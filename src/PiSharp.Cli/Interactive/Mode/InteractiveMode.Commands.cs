@@ -426,9 +426,10 @@ internal sealed partial class InteractiveMode
     {
         var editorCommand = settings.ExternalEditorCommand;
         var content = editor.GetExpandedText();
-        ui.Stop();
         try
         {
+            if (ui.Mode == PiSharp.Tui.Pi.TuiMode.Fullscreen) mainScreenRenderState = null;
+            ExternalEditor.StopForExternalEditor(ui);
             var result = await ExternalEditor.EditInExternalEditorAsync(editorCommand, content);
             if (result.Status == "complete") editor.SetText(result.Content ?? "");
             else ShowStatus(result.Message ?? "");

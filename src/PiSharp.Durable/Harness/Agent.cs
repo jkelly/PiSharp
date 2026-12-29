@@ -219,15 +219,22 @@ public static class Agents
 
     /// <summary>Handlers of the selected extensions' hooks for a task name, each with its extension's name, in extension order (upstream
     /// <c>agentHooks</c>).</summary>
-    public static IReadOnlyList<(string Extension, object Handlers)> AgentHooks(Agent agent, string taskName)
+    public static IReadOnlyList<(string Extension, object Handlers)> AgentHooks(Agent agent, string taskName) =>
+        AgentHooks((agent ?? throw new ArgumentNullException(nameof(agent))).Extensions, taskName);
+
+    /// <summary>Handlers of extensions' hooks for a task name, each with its extension's name, in extension order.</summary>
+    internal static IReadOnlyList<(string Extension, object Handlers)> AgentHooks(IEnumerable<Extension> extensions, string taskName)
     {
-        ArgumentNullException.ThrowIfNull(agent);
+        ArgumentNullException.ThrowIfNull(extensions);
         var handlers = new List<(string Extension, object Handlers)>();
-        foreach (var extension in agent.Extensions)
+        foreach (var extension in extensions)
             foreach (var hook in extension.Hooks ?? [])
                 if (hook.Task == taskName) handlers.Add((extension.Name, hook.Handlers));
         return handlers;
     }
+
+    internal static IReadOnlyList<Extension> Select(JsonValue? stored, IRegistrySnapshot snapshot, Settings settings) =>
+        SelectExtensions(stored, snapshot, settings);
 
     /// <summary>The extension whose code a section of <paramref name="agent"/> runs: the last selected one that provides or wraps it
     /// (upstream <c>sectionExtension</c>).</summary>

@@ -38,10 +38,12 @@ public sealed record RemoteInfo
     public required string Os { get; init; }
     public required string Arch { get; init; }
     public required string Home { get; init; }
+    public string? DataHome { get; init; }
     public required string Tmpdir { get; init; }
     public required string Separator { get; init; }
     public required string Cwd { get; init; }
     public required int Pid { get; init; }
+    public string? Exe { get; init; }
     public IReadOnlyDictionary<string, string> DriveCwds { get; init; } = new Dictionary<string, string>();
     public IReadOnlyList<string> Features { get; init; } = [];
 
@@ -52,8 +54,10 @@ public sealed record RemoteInfo
         {
             Protocol = json["protocol"]?.GetValue<int>() ?? throw new InvalidDataException("Missing pi-env protocol."),
             Version = Text("version"), Os = Text("os"), Arch = Text("arch"), Home = Text("home"),
+            DataHome = json["dataHome"]?.GetValue<string>(),
             Tmpdir = Text("tmpdir"), Separator = Text("separator"), Cwd = Text("cwd"),
             Pid = json["pid"]?.GetValue<int>() ?? throw new InvalidDataException("Missing pi-env pid."),
+            Exe = json["exe"]?.GetValue<string>(),
             DriveCwds = json["driveCwds"] is JsonObject drives
                 ? drives.ToDictionary(pair => pair.Key, pair => pair.Value?.GetValue<string>() ?? "", StringComparer.Ordinal)
                 : new Dictionary<string, string>(),

@@ -35,6 +35,8 @@ internal interface IFooterSession
     FooterContextUsage? GetContextUsage();
     /// <summary>session.modelRuntime.isUsingSubscription(provider).</summary>
     bool IsUsingSubscription(string provider);
+    /// <summary>getRadiusCreditPool(session, model): "plan", "payg", or null.</summary>
+    string? GetRadiusCreditPool(string provider, string modelId) => null;
     /// <summary>sessionManager.getEntryCount().</summary>
     int GetEntryCount();
     /// <summary>sessionManager.getSessionId().</summary>
@@ -240,14 +242,9 @@ internal sealed partial class FooterComponent : IComponent
         if ((usageTotals.CacheRead > 0 || usageTotals.CacheWrite > 0) && latestCacheHitRate is { } hitRate)
             statsParts.Add($"CH{Fixed(hitRate, 1)}%");
 
-        // Kimi Coding is subscription-backed despite using API-key authentication.
-        var provider = Str(stateModel?["provider"]) ?? "";
-        var usingSubscription = stateModel is not null && (provider == "kimi-coding" || session.IsUsingSubscription(provider));
-        if (usageTotals.Cost != 0 || usingSubscription)
-        {
-            var costStr = $"${Fixed(usageTotals.Cost, 3)}{(usingSubscription ? " (sub)" : "")}";
-            statsParts.Add(costStr);
-        }
+        var billingLabel = GetBillingLabel(session);
+        if (usageTotals.Cost != 0 || billingLabel is not null) statsParts.Add($"${Fixed(usageTotals.Cost, 3)}");
+        if (billingLabel is not null) statsParts.Add(billingLabel);
 
         // Colorize context percentage based on usage
         string contextPercentStr;
@@ -296,6 +293,7 @@ internal sealed partial class FooterComponent : IComponent
         }
 
         // Prepend the provider in parentheses if there are multiple providers and there's enough room
+        var provider = Str(stateModel?["provider"]) ?? "";
         var rightSide = rightSideWithoutProvider;
         if (footerData.GetAvailableProviderCount() > 1 && stateModel is not null)
         {
@@ -358,5 +356,22 @@ internal sealed partial class FooterComponent : IComponent
         }
 
         return lines;
+    }
+
+    internal static string? GetBillingLabel(IFooterSession session)
+    {
+        var stateModel = session.StateModel;
+        if (stateModel is null) return null;
+        var provider = Str(stateModel["provider"]) ?? "";
+        var modelId = Str(stateModel["id"]) ?? "";
+        switch (session.GetRadiusCreditPool(provider, modelId))
+        {
+            case "plan": return "(sub)";
+            case "payg": return "(payg)";
+        }
+        // Kimi Coding is subscription-backed despite using API-key authentication.
+        if (provider == "kimi-coding") return "(sub)";
+        if (session.IsUsingSubscription(provider)) return "(sub)";
+        return null;
     }
 }

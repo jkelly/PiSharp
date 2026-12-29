@@ -201,13 +201,18 @@ public sealed class AnthropicMessagesHttpSseTransport : IChatTransport
                         _request = prepared.CompleteClaimed(replacement, token);
                     }
                     else _request = (attempt == 0 ? transport._requestFactory(request,token) : fallback!(token)) ?? throw Protocol();
+                    if (attempt == 0)
+                    {
+                        Diagnostics.HasPreferredStrictTools = prepared is not null ? prepared.Fallback is not null : AnthropicStrictToolsFallback.FallbackOf(_request) is not null;
+                        Diagnostics.SessionId = _request.Options.TryGetValue(AnthropicStrictToolsFallback.SessionKey, out var sid) ? sid : request.SessionId;
+                    }
                     var send = transport.SendThreadRequestAsync(_request, Diagnostics, token, transport._hooks!.OnResponse is null ? null : ObserveResponseAsync);
                     actual = send;
                     try { var sent = await Await(send).ConfigureAwait(false); _request = sent.Request; _response = sent.Response; break; }
-                    catch (Exception error) when (attempt == 0 && !token.IsCancellationRequested && AnthropicStrictToolsFallback.IsStrictToolLimitRejection(error) &&
+                    catch (Exception error) when (attempt == 0 && !token.IsCancellationRequested && AnthropicStrictToolsFallback.RejectionReason(error) is { } reason &&
                         (prepared is not null ? prepared.Fallback is not null : AnthropicStrictToolsFallback.FallbackOf(_request) is not null))
                     {
-                        Diagnostics.Add(AnthropicStrictToolsFallback.Diagnostic(error, transport.Clock));
+                        Diagnostics.Add(AnthropicStrictToolsFallback.Diagnostic(error, transport.Clock, reason));
                         if (prepared is not null) prepared = prepared.Fallback!(token) ?? throw Protocol();
                         else fallback = AnthropicStrictToolsFallback.FallbackOf(_request);
                         var rejected = _request; _request = null; rejected.Dispose();
@@ -325,6 +330,8 @@ public sealed class AnthropicMessagesHttpSseTransport : IChatTransport
     {
         cancellationToken.ThrowIfCancellationRequested();
         var ownedRequest = _requestFactory(request, cancellationToken) ?? throw Protocol();
+        diagnostics.HasPreferredStrictTools = AnthropicStrictToolsFallback.FallbackOf(ownedRequest) is not null;
+        diagnostics.SessionId = ownedRequest.Options.TryGetValue(AnthropicStrictToolsFallback.SessionKey, out var sid) ? sid : request.SessionId;
         HttpSseTransport.OwnedResponse? owned = null;
         try
         {
@@ -346,10 +353,10 @@ public sealed class AnthropicMessagesHttpSseTransport : IChatTransport
         HttpRequestMessage first, AnthropicRequestDiagnostics diagnostics, CancellationToken cancellationToken)
     {
         try { return await SendThreadRequestAsync(first, diagnostics, cancellationToken).ConfigureAwait(false); }
-        catch (Exception error) when (!cancellationToken.IsCancellationRequested && AnthropicStrictToolsFallback.IsStrictToolLimitRejection(error) &&
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested && AnthropicStrictToolsFallback.RejectionReason(error) is { } reason &&
             AnthropicStrictToolsFallback.FallbackOf(first) is not null)
         {
-            diagnostics.Add(AnthropicStrictToolsFallback.Diagnostic(error, Clock));
+            diagnostics.Add(AnthropicStrictToolsFallback.Diagnostic(error, Clock, reason));
             var second = AnthropicStrictToolsFallback.FallbackOf(first)!(cancellationToken) ?? throw Protocol();
             try { var sent = await SendThreadRequestAsync(second, diagnostics, cancellationToken).ConfigureAwait(false); first.Dispose(); return sent; }
             catch { second.Dispose(); throw; }

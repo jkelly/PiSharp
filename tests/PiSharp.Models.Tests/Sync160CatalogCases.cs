@@ -46,7 +46,7 @@ internal static partial class Program
         "kimi-k3.1-pro", "qwen3.6-flash", "qwen3.6-plus", "qwen3.7-max", "qwen3.7-plus", "qwen3.8-flash", "qwen3.8-max"];
     private static readonly string[] QwenRetiredModels = ["qwen3.8-max-preview", "deepseek-v3.2", "deepseek-v4-flash"];
 
-    private static readonly string[] Gpt6MidConversationEffort = ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"];
+    private static readonly string[] Gpt6MidConversationEffort = ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"];
 
     private static IEnumerable<FrozenCatalogModel> Rows(ReleasedModelCatalog release) => release.Providers.SelectMany(provider => release.Get(provider)!.Models);
 
@@ -63,32 +63,32 @@ internal static partial class Program
     {
         yield return ("sync170.catalog.exact-current-package-resources", Sync(() =>
         {
-            Equal("1.9.0", CurrentModelCatalog.PackageVersion, "current package version");
-            Equal("1a6ac0bd5f435e21e35f1f9314ac24765664820d", CurrentModelCatalog.SourceCommit, "current source commit");
-            Equal("1a6ac0bd5f435e21e35f1f9314ac24765664820d", ReviewedModelCatalog.UpstreamCommit, "effective source provenance");
-            Equal("dc9c4beb852d9b97cc99a53c9950d6f7d353e30cb2bc55de8690180af66b0b5c", CurrentModelCatalog.PackageSha256, "package SHA256");
-            Equal("sha512-9KCbKoXv6a79bButLXfH0qShNkpVo1H4HSJYt2vd1jTvi8UZUb9TpCozy9kydn+JbAKW2e6QJ5LCF0veyPzdqQ==", CurrentModelCatalog.PackageIntegrity, "npm integrity");
-            const string manifestHash = "d7373bd1377cd54f083baf5e12243be27b24483b57451eb0225c1aa2b8664f08";
+            Equal("1.12.0", CurrentModelCatalog.PackageVersion, "current package version");
+            Equal("145f6b3a1f9239e82e587ad60a17290227ae1b55", CurrentModelCatalog.SourceCommit, "current source commit");
+            Equal("145f6b3a1f9239e82e587ad60a17290227ae1b55", ReviewedModelCatalog.UpstreamCommit, "effective source provenance");
+            Equal("dea811d675a96b72d70f757edd5ce9fdd57c314b7faa202ac570d26453289c03", CurrentModelCatalog.PackageSha256, "package SHA256");
+            Equal("sha512-JaQvaX24cTrreTFmMI9MvU2ISXCHlUe+S5NYRLhdjXkwpUEwUF8JWhNig3bqcZmQqWVj5Mvx+hMqkeWL28zSMw==", CurrentModelCatalog.PackageIntegrity, "npm integrity");
+            const string manifestHash = "2ac370ac3dfcdf1c7207e67865d3d2ab33627806230f81adefbbe6bdf07ed075";
             Equal(manifestHash, CurrentModelCatalog.ManifestSha256, "pinned manifest fingerprint");
-            using var resource = typeof(CurrentModelCatalog).Assembly.GetManifestResourceStream("PiSharp.AI.Catalogs.Releases.1.9.0..manifest.json");
+            using var resource = typeof(CurrentModelCatalog).Assembly.GetManifestResourceStream("PiSharp.AI.Catalogs.Releases.1.12.0..manifest.json");
             Check(resource is not null, "exact release manifest resource");
             using var buffer = new MemoryStream(); resource!.CopyTo(buffer);
             Equal(manifestHash, Convert.ToHexStringLower(SHA256.HashData(buffer.ToArray())), "manifest byte fingerprint");
             using var manifest = JsonDocument.Parse(buffer.ToArray());
             Equal(6, manifest.RootElement.GetProperty("schemaVersion").GetInt32(), "manifest schema version");
-            Equal("2026-12-09T20:50:41.618Z", manifest.RootElement.GetProperty("generatedAt").GetString(), "manifest generatedAt");
-            Equal(1_796_849_441_618L, CurrentModelCatalog.GeneratedAtUnixMilliseconds, "current snapshot age gate");
+            Equal("2026-12-25T18:31:49.425Z", manifest.RootElement.GetProperty("generatedAt").GetString(), "manifest generatedAt");
+            Equal(1_798_223_509_425L, CurrentModelCatalog.GeneratedAtUnixMilliseconds, "current snapshot age gate");
             var files = manifest.RootElement.GetProperty("files").EnumerateObject().ToArray();
             Equal(44, files.Length, "all released provider files");
             Names(files.Select(file => file.Name[..^5]).Order(StringComparer.Ordinal), CurrentModelCatalog.Providers, "provider enumeration derives from the current snapshot");
             foreach (var file in files)
                 Equal(file.Value.GetString(), CurrentModelCatalog.Get(file.Name[..^5])!.ProviderJsonSha256, file.Name + " byte fingerprint");
-            Check(ReferenceEquals(ReleasedModelCatalog.Current.Get("openai"), CurrentModelCatalog.Get("openai")), "the current facade serves the 1.9.0 release");
+            Check(ReferenceEquals(ReleasedModelCatalog.Current.Get("openai"), CurrentModelCatalog.Get("openai")), "the current facade serves the 1.12.0 release");
             var registry = ModelRegistry.Create(new() { MaintainedCatalogPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".absent") });
-            Equal(1714, registry.GetAllOfType(CatalogModelType.Chat).Count, "current chat rows (1.9.0 + reviewed additions)");
-            Equal(86, registry.GetAllOfType(CatalogModelType.Image).Count, "current image rows");
-            Equal(104, registry.GetAllOfType(CatalogModelType.Classifier).Count, "current classifier rows");
-            Equal(1893, Rows(ReleasedModelCatalog.Current).Count(), "current entries of every type");
+            Equal(1767, registry.GetAllOfType(CatalogModelType.Chat).Count, "current chat rows (1.12.0 + reviewed additions)");
+            Equal(92, registry.GetAllOfType(CatalogModelType.Image).Count, "current image rows");
+            Equal(122, registry.GetAllOfType(CatalogModelType.Classifier).Count, "current classifier rows");
+            Equal(1981, Rows(ReleasedModelCatalog.Current).Count(), "current entries of every type");
         }));
         // cache-retention.test.ts "does not enable cache warming from the documented TTL alone": 1.6.0 adds gpt-6.2-astra and
         // gpt-6.2-sol to the OpenAI models whose promptCache stays unset.
@@ -214,7 +214,7 @@ internal static partial class Program
                 driven.Add(provider.Id);
                 if (role != "system") wrong.Add($"{provider.Id}/{row.Id} sent {role}");
             }
-            Names(["baseten", "cerebras", "deepseek", "fireworks", "github-copilot", "huggingface", "kimi-coding", "moonshotai", "moonshotai-cn", "nvidia", "opencode", "opencode-go",
+            Names(["baseten", "cerebras", "deepseek", "fireworks", "huggingface", "kimi-coding", "moonshotai", "moonshotai-cn", "nvidia", "opencode", "opencode-go",
                 "openrouter", "qwen-token-plan", "qwen-token-plan-cn", "qwen-token-plan-individual", "qwen-token-plan-individual-cn", "together", "zai", "zai-coding-cn"],
                 driven.Order(StringComparer.Ordinal), "providers whose rows dropped the flag and have a key-authenticated live route");
             Check(wrong.Count == 0, "the system prompt left as developer where 1.5.2 sent system (needs the 1.6.0 openai-completions developer-role default): " + string.Join("; ", wrong));
@@ -311,7 +311,8 @@ internal static partial class Program
         yield return ("sync160.gpt-6.2.azure-1.05m-context-and-long-context-cost", async () =>
         {
             // supports-xhigh.test.ts "uses the Azure Foundry 1.05M context window for %s".
-            foreach (var id in Gpt6MidConversationEffort) Equal(1_050_000, Row160("azure", id)["contextWindow"]!.GetValue<int>(), "azure " + id + " context window");
+            foreach (var id in Gpt6MidConversationEffort.Where(id => id != "gpt-6.3-astra")) Equal(1_050_000, Row160("azure", id)["contextWindow"]!.GetValue<int>(), "azure " + id + " context window");
+            Equal(272_000, Row160("azure", "gpt-6.3-astra")["contextWindow"]!.GetValue<int>(), "azure gpt-6.3-astra context window");
             foreach (var id in new[] { "gpt-6.2-astra", "gpt-6.2-sol" })
             {
                 var azure = Row160("azure", id);
@@ -345,7 +346,7 @@ internal static partial class Program
             // catalog/providers/openai-codex.ts: OPENAI_MID_CONVO_EFFORT_MODEL_IDS now also marks the Codex rows (max-thinking.test.ts sends
             // max as a configuration_update item for exactly these models and as reasoning.effort for gpt-5.6-sol).
             var codex = CurrentModelCatalog.Get("openai-codex")!.Models.Where(model => model.Type == CatalogModelType.Chat).ToArray();
-            Equal(10, codex.Length, "Codex chat models");
+            Equal(11, codex.Length, "Codex chat models");
             Names(Gpt6MidConversationEffort.Order(StringComparer.Ordinal), codex.Where(model => model.Raw.Value.GetProperty("compat").TryGetProperty("supportsMidConvoEffort", out var flag) &&
                 flag.ValueKind == JsonValueKind.True).Select(model => model.Id).Order(StringComparer.Ordinal), "Codex models with mid-conversation effort");
             foreach (var id in Gpt6MidConversationEffort)
@@ -412,7 +413,7 @@ internal static partial class Program
             foreach (var provider in new[] { "qwen-token-plan", "qwen-token-plan-cn" })
             {
                 var ids = Ids(provider);
-                Equal(19, ids.Length, provider + " text models");
+                Equal(21, ids.Length, provider + " text models");
                 foreach (var expected in QwenTeamTextModels) Check(ids.Contains(expected), provider + " should include " + expected);
                 foreach (var excluded in QwenImageModels) Check(!ids.Contains(excluded), provider + " should not include " + excluded);
                 Check(ids.Contains("qwen4-max") && ids.Contains("deepseek-v4-flash-0731") && ids.Contains("deepseek-v4.1-flash"), provider + " successors of the retired models");
@@ -434,7 +435,7 @@ internal static partial class Program
                 foreach (var id in new[] { "deepseek-v4.1-flash", "deepseek-v4.1-flash-1017" })
                 {
                     var flash = Row160(provider, id);
-                    Check(Same("""{"off":null,"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"}""", flash["thinkingLevelMap"]), provider + " " + id + " levels");
+                    Check(Same("""{"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"}""", flash["thinkingLevelMap"]), provider + " " + id + " levels");
                     Check(Same("""{"supportsStrictMode":true,"thinkingFormat":"qwen","supportsStore":false,"supportsReasoningEffort":true}""", flash["compat"]), provider + " " + id + " compat");
                 }
                 Check(!ReleasedModelCatalog.Pi152.Get(provider)!.TryGetModel(CatalogModelType.Chat, "qwen4-max-preview", out _), provider + " 1.5.2 had no qwen4-max-preview");
@@ -452,7 +453,7 @@ internal static partial class Program
                 }
             foreach (var (provider, _, _, _, _) in QwenPlans)
                 foreach (var id in new[] { "qwen3.8-flash", "qwen3.8-max" })
-                    Check(Same("""{"off":null,"minimal":null,"low":"low","medium":"medium","high":null,"xhigh":"xhigh","max":null}""", Row160(provider, id)["thinkingLevelMap"]), provider + "/" + id + " levels");
+                    Check(Same("""{"minimal":null,"low":"low","medium":"medium","high":null,"xhigh":"xhigh","max":null}""", Row160(provider, id)["thinkingLevelMap"]), provider + "/" + id + " levels");
         }));
         yield return ("sync160.qwen.per-plan-key-preferred-then-shared", Sync(() =>
         {
@@ -548,19 +549,19 @@ internal static partial class Program
         yield return ("sync160.copilot.strict-flags-and-thinking-levels", Sync(() =>
         {
             var rows = CurrentModelCatalog.Get("github-copilot")!.Models.Where(model => model.Type == CatalogModelType.Chat).ToArray();
-            Equal(33, rows.Length, "Copilot chat models");
+            Equal(32, rows.Length, "Copilot chat models");
             static JsonObject Compat(FrozenCatalogModel model) => JsonNode.Parse(model.Raw.ToString())!["compat"]!.AsObject();
             // providers.test.ts: Copilot's Messages endpoint accepts strict tools on every Claude model.
             var claude = rows.Where(model => model.DeclaredApi == "anthropic-messages").ToArray();
-            Equal(10, claude.Length, "Copilot Claude models");
+            Equal(11, claude.Length, "Copilot Claude models");
             foreach (var model in claude) Check(Compat(model)["supportsStrictTools"]?.GetValue<bool>() == true, model.Id + " supportsStrictTools");
             // #12286: Copilot's /responses treats a tool without `strict` as strict, so every Responses row declares strict mode.
             var responses = rows.Where(model => model.DeclaredApi == "openai-responses").ToArray();
-            Equal(17, responses.Length, "Copilot Responses models");
+            Equal(16, responses.Length, "Copilot Responses models");
             foreach (var model in responses) Check(Compat(model)["supportsStrictMode"]?.GetValue<bool>() == true, model.Id + " supportsStrictMode");
             // #12110: the Gemini and Kimi rows take the thinking level as reasoning_effort and list their levels.
             var completions = rows.Where(model => model.DeclaredApi == "openai-completions").ToArray();
-            Names(["gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon", "kimi-k3"], completions.Select(model => model.Id).Order(StringComparer.Ordinal), "Copilot Chat Completions models");
+            Names(["gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon", "gemini-helium", "kimi-k3.1-pro"], completions.Select(model => model.Id).Order(StringComparer.Ordinal), "Copilot Chat Completions models");
             foreach (var model in completions)
             {
                 var compat = Compat(model);
@@ -568,14 +569,11 @@ internal static partial class Program
                 Check(compat["supportsReasoningEffort"]?.GetValue<bool>() == true, model.Id + " supportsReasoningEffort");
                 Check(!compat.ContainsKey("supportsDeveloperRole"), model.Id + " no explicit developer-role flag");
             }
-            foreach (var id in new[] { "gemini-4-argon", "gemini-4-carbon", "gemini-3.8-flash" })
-            {
-                Check(Same("""{"off":null,"minimal":null,"low":"low","medium":"medium","high":"high","xhigh":null,"max":null}""", Row160("github-copilot", id)["thinkingLevelMap"]), id + " levels");
-                Names(["low", "medium", "high"], PiSharp.AI.Protocols.ProviderShared.ProviderTranscriptAccess.SupportedThinkingLevels(
-                    CurrentModelCatalog.Get("github-copilot")!.Models.Single(model => model.Id == id).Raw), id + " supported levels");
-            }
-            Check(Same("""{"off":null,"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"}""", Row160("github-copilot", "kimi-k3")["thinkingLevelMap"]), "kimi-k3 levels");
-            Check(Same("""{"supportsStrictMode":true,"supportsStore":false,"supportsReasoningEffort":true,"supportsMidConvoSystemMessages":true}""", Row160("github-copilot", "kimi-k3")["compat"]), "kimi-k3 compat");
+            Check(Same("""{"off":null,"minimal":null,"low":"low","medium":"medium","high":"high","xhigh":null,"max":null}""", Row160("github-copilot", "gemini-4-carbon")["thinkingLevelMap"]), "gemini-4-carbon levels");
+            Names(["low", "medium", "high"], PiSharp.AI.Protocols.ProviderShared.ProviderTranscriptAccess.SupportedThinkingLevels(
+                CurrentModelCatalog.Get("github-copilot")!.Models.Single(model => model.Id == "gemini-4-carbon").Raw), "gemini-4-carbon supported levels");
+            Check(Same("""{"off":null,"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"}""", Row160("github-copilot", "kimi-k3.1-pro")["thinkingLevelMap"]), "kimi-k3.1-pro levels");
+            Check(Same("""{"supportsStrictMode":true,"supportsStore":false,"supportsReasoningEffort":true}""", Row160("github-copilot", "kimi-k3.1-pro")["compat"]), "kimi-k3.1-pro compat");
             // 1.5.2 shipped these rows with effort off and no levels.
             foreach (var id in new[] { "gemini-4-argon", "gemini-3.8-flash", "kimi-k3" })
             {

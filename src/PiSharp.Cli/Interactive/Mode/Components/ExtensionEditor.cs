@@ -126,9 +126,9 @@ internal sealed class ExtensionEditorComponent : Container, IFocusable, IInputHa
     private async Task HandleOpenExternalEditor()
     {
         var content = editor.GetText();
-        tui.Stop();
         try
         {
+            ExternalEditor.StopForExternalEditor(tui);
             var result = await ExternalEditor.EditInExternalEditorAsync(new ExternalEditorOptions(externalEditorCommand, content), processRunner, externalEditorOutput);
             externalEditorStatus.SetText(result.Status == "failed" ? theme.Fg("warning", result.Message ?? "") : "");
             if (result.Status == "complete") editor.SetText(result.Content ?? "");

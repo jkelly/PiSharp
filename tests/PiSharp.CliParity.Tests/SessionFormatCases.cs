@@ -125,7 +125,7 @@ internal static partial class Program
             var lines = actual[index].Split('\n', StringSplitOptions.RemoveEmptyEntries);
             foreach (var line in lines)
                 if (PiSharp.AI.StreamingJson.JsonReformat(line) != line) problems.Add("not JSON.stringify(entry): " + line);
-            var want = NormalizeSession(FollowReviewedThinkingCheckpoint(expected[index].Select(FollowPi120).Select(FollowPi150).Select(FollowPi190), name), "pi + authored C13 delta", problems);
+            var want = NormalizeSession(FollowPi191(FollowReviewedThinkingCheckpoint(expected[index].Select(FollowPi120).Select(FollowPi150).Select(FollowPi190), name)), "pi + authored C13 delta", problems);
             var have = NormalizeSession(lines.Select(line => Scrub(line, sandbox.Root)), "pisharp", problems);
             for (var line = 0; line < Math.Max(want.Count, have.Count); line++)
             {
@@ -274,7 +274,7 @@ internal static partial class Program
                 if (docsMatch.Success)
                 {
                     item["description"] =
-                        "Run JavaScript in a sandbox: the input is the raw body of an async function (not JSON, no code fence). Tools are `await tools.<name>(args)`: the tools you are offered, and the tools and namespaces in the `codemode` section. Calls resolve to JSON values, or text for tools without an output type, and reject on failure, unless a tool with an output type resolves with a value reporting it (check its fields). Only what you `return` or `text()` comes back, so filter, join and count inside the script.\n" +
+                        "Run JavaScript in a sandbox: the input is the raw body of an async function (not JSON, no code fence). Tools are `await tools.<name>(args)`: the tools you are offered, and the tools and namespaces in the `codemode` section. Calls resolve to JSON values, or text for tools without an output type, and reject on failure, unless a tool with an output type resolves with a value reporting it (check its fields). Only what you `return` or `text()` comes back, so filter, join and count inside the script. The sandbox is plain JavaScript without Node or browser APIs (no `process`, `require`, `fs`, `fetch` or timers): reach files, commands and the network through tools.\n" +
                         "Before first use, `return await api(...)` shows APIs: a namespace (signatures, or its tool names when it is large), tools by name (with their whole documentation), or `{ query: \"what you want to do\", namespace? }` to search. Ask for everything you need in one call; \"\u2026\" marks text cut short.\n" +
                         "Also: `console.log()`, `image(dataUrlOrImageBlock)`, `exit()`, `store(key, value)`/`load(key)` across calls, an optional first line `// @options: {\"max_output_tokens\": 10000, \"timeout_ms\": 60000}`.\n" +
                         "`models`: classifiers and image generation, described in the same file. When a script does not work as described: " + docsMatch.Groups[1].Value + ".";
@@ -283,6 +283,139 @@ internal static partial class Program
             }
         }
         return changed ? root.ToJsonString(new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) : line;
+    }
+
+    /// <summary>Authored Pi 1.9.1 delta over captured v1.2.0 scenarios: system prompt sections insert <c>model</c> before <c>cwd</c>
+    /// on full section writes and compaction snapshots, and emit <c>{ sections: { model } }</c> before the next user prompt after a
+    /// mid-session <c>model_change</c>.</summary>
+    private static IEnumerable<string> FollowPi191(IEnumerable<string> lines)
+    {
+        string? provider = null, modelId = null, lastRenderedModel = null, pendingModelDelta = null, prevId = null, rewireFrom = null, rewireTo = null;
+        var hasSystemPrompt = false;
+        var syntheticCounter = 0;
+        var jsonOptions = new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+        string RenderModelSection(string p, string m)
+        {
+            var name = m;
+            if (PiSharp.AI.Catalogs.CurrentModelCatalog.Get(p) is { } currentCatalog &&
+                currentCatalog.TryGetModel(PiSharp.AI.Catalogs.CatalogModelType.Chat, m, out var currentModel) &&
+                currentModel!.Raw.Value.TryGetProperty("name", out var currentRawName))
+                name = currentRawName.GetString()!;
+            else if (PiSharp.Cli.Models.BuiltinModelCatalog.ShardHashes.ContainsKey(p) &&
+                PiSharp.Cli.Models.BuiltinModelCatalog.Get(p) is { } builtinCatalog &&
+                builtinCatalog.TryGetModel(PiSharp.AI.Catalogs.CatalogModelType.Chat, m, out var builtinModel) &&
+                builtinModel!.Raw.Value.TryGetProperty("name", out var builtinRawName))
+                name = builtinRawName.GetString()!;
+            var details = name == m ? $"provider: {p}" : $"id: {m}, provider: {p}";
+            return $"<model>\nYou are powered by the model {name} ({details}).\n</model>";
+        }
+
+        static bool PatchSections(JsonObject container, string rendered)
+        {
+            if (container["sections"] is not JsonObject sections || !sections.ContainsKey("cwd") || sections.ContainsKey("model"))
+                return false;
+            var updated = new JsonObject();
+            foreach (var pair in sections)
+            {
+                if (pair.Key == "cwd") updated["model"] = rendered;
+                updated[pair.Key] = pair.Value?.DeepClone();
+            }
+            container["sections"] = updated;
+            return true;
+        }
+
+        var parsed = lines.Select(l => JsonNode.Parse(l)!.AsObject()).ToList();
+        for (var i = 0; i < parsed.Count; i++)
+        {
+            var root = parsed[i];
+            var entryType = root["type"]?.GetValue<string>();
+
+            if (entryType == "message" && root["message"]?["role"]?.GetValue<string>() == "user" && hasSystemPrompt && pendingModelDelta is null)
+            {
+                for (var j = i + 1; j < parsed.Count; j++)
+                {
+                    if (parsed[j]["type"]?.GetValue<string>() == "message" && parsed[j]["message"]?["role"]?.GetValue<string>() == "assistant")
+                    {
+                        var ap = parsed[j]["message"]?["provider"]?.GetValue<string>();
+                        var am = parsed[j]["message"]?["model"]?.GetValue<string>();
+                        if (ap is not null && am is not null)
+                        {
+                            var nextRendered = RenderModelSection(ap, am);
+                            if (nextRendered != lastRenderedModel)
+                            {
+                                pendingModelDelta = nextRendered;
+                                lastRenderedModel = nextRendered;
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+
+            if (pendingModelDelta is not null && entryType == "message" && root["message"]?["role"]?.GetValue<string>() == "user")
+            {
+                var synId = (++syntheticCounter).ToString("x8", System.Globalization.CultureInfo.InvariantCulture);
+                var ts = root["timestamp"]?.DeepClone() ?? JsonValue.Create("1970-01-01T00:00:00.000Z");
+                var msgTs = root["message"]!["timestamp"]?.DeepClone() ?? JsonValue.Create(0);
+                var syn = new JsonObject
+                {
+                    ["type"] = "message",
+                    ["id"] = synId,
+                    ["parentId"] = prevId,
+                    ["timestamp"] = ts,
+                    ["message"] = new JsonObject
+                    {
+                        ["role"] = "system",
+                        ["content"] = "",
+                        ["sections"] = new JsonObject { ["model"] = pendingModelDelta },
+                        ["timestamp"] = msgTs
+                    }
+                };
+                yield return syn.ToJsonString(jsonOptions);
+                rewireFrom = prevId;
+                rewireTo = synId;
+                prevId = synId;
+                pendingModelDelta = null;
+            }
+
+            if (rewireFrom is not null && root["parentId"]?.GetValue<string>() == rewireFrom)
+            {
+                root["parentId"] = rewireTo;
+                rewireFrom = null;
+                rewireTo = null;
+            }
+
+            if (entryType == "model_change")
+            {
+                provider = root["provider"]?.GetValue<string>();
+                modelId = root["modelId"]?.GetValue<string>();
+                if (hasSystemPrompt && provider is not null && modelId is not null)
+                {
+                    var nextRendered = RenderModelSection(provider, modelId);
+                    if (nextRendered != lastRenderedModel)
+                    {
+                        pendingModelDelta = nextRendered;
+                        lastRenderedModel = nextRendered;
+                    }
+                }
+            }
+            else if (provider is not null && modelId is not null)
+            {
+                var rendered = RenderModelSection(provider, modelId);
+                if (root["message"] is JsonObject msg && PatchSections(msg, rendered))
+                {
+                    hasSystemPrompt = true;
+                    lastRenderedModel = rendered;
+                    pendingModelDelta = null;
+                }
+                if (root["systemMessage"] is JsonObject sysMsg)
+                    PatchSections(sysMsg, rendered);
+            }
+
+            if (root["id"]?.GetValue<string>() is { } id) prevId = id;
+            yield return root.ToJsonString(jsonOptions);
+        }
     }
 
     private static List<string> NormalizeSession(IEnumerable<string> lines, string side, List<string> problems)

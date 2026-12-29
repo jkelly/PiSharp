@@ -130,34 +130,49 @@ public sealed partial class RemoteExecutionEnv
     private Task<Result<Unit, FileError>> Write(string path, ReadOnlyMemory<byte> content, bool append, DurableContext context) => FileOp(path, context, async resolved =>
     {
         const int chunkSize = 512 * 1024;
-        var keep = content.Length > chunkSize;
-        var reply = await Connection.RequestAsync("write", new() { ["path"] = resolved, ["append"] = append, ["keep"] = keep },
-            new() { Payload = content[..Math.Min(content.Length, chunkSize)] }).ConfigureAwait(false);
-        if (keep)
+        var first = content[..Math.Min(content.Length, chunkSize)];
+        if (content.Length <= chunkSize)
         {
-            var handle = Handle(reply, resolved);
-            var pending = new Queue<Task<RemoteReply>>();
-            try
+            await Connection.RequestAsync("write", new() { ["path"] = resolved, ["append"] = append },
+                new() { Payload = first }).ConfigureAwait(false);
+            return Unit.Value;
+        }
+        var stage = !append && (await Connection.InfoAsync(context.CancellationToken).ConfigureAwait(false)).Features.Contains("stagedWrite");
+        var reply = await Connection.RequestAsync("write",
+            stage ? new() { ["path"] = resolved, ["stage"] = true, ["size"] = content.Length }
+                  : new() { ["path"] = resolved, ["append"] = append, ["keep"] = true },
+            new() { Payload = first }).ConfigureAwait(false);
+        var handle = Handle(reply, resolved);
+        var pending = new Queue<Task<RemoteReply>>();
+        var committed = false;
+        try
+        {
+            for (var offset = chunkSize; offset < content.Length;)
             {
-                for (var offset = chunkSize; offset < content.Length;)
+                if (!append && context.IsCancellationRequested)
                 {
-                    if (!append && context.IsCancellationRequested)
-                    {
-                        while (pending.TryDequeue(out var prior)) await prior.ConfigureAwait(false);
-                        CheckCancellation(context, resolved);
-                    }
-                    var length = Math.Min(chunkSize, content.Length - offset);
-                    pending.Enqueue(handle.RequestAsync("writeChunk", new(), content.Slice(offset, length)));
-                    offset += length;
-                    if (pending.Count >= 8) await pending.Dequeue().ConfigureAwait(false);
+                    while (pending.TryDequeue(out var prior)) await prior.ConfigureAwait(false);
+                    CheckCancellation(context, resolved);
                 }
-                while (pending.TryDequeue(out var write)) await write.ConfigureAwait(false);
+                var length = Math.Min(chunkSize, content.Length - offset);
+                var payload = content.Slice(offset, length);
+                pending.Enqueue(stage
+                    ? handle.RequestAsync("stageChunk", new() { ["offset"] = offset }, payload)
+                    : handle.RequestAsync("writeChunk", new(), payload));
+                offset += length;
+                if (pending.Count >= 8) await pending.Dequeue().ConfigureAwait(false);
             }
-            finally
+            while (pending.TryDequeue(out var write)) await write.ConfigureAwait(false);
+            if (stage)
             {
-                while (pending.TryDequeue(out var write)) try { await write.ConfigureAwait(false); } catch (Exception) { }
-                await handle.CloseAsync().ConfigureAwait(false);
+                committed = true;
+                await handle.RequestAsync("commit", new()).ConfigureAwait(false);
             }
+        }
+        finally
+        {
+            while (pending.TryDequeue(out var write)) try { await write.ConfigureAwait(false); } catch (Exception) { }
+            if (!committed) await handle.CloseAsync().ConfigureAwait(false);
         }
         return Unit.Value;
     }, after: append);

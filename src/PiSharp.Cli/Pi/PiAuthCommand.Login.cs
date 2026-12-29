@@ -89,7 +89,7 @@ internal static partial class PiAuthCommand
                 try
                 {
                     if (PiSharp.Cli.Mcp.RadiusMcpServer.Plan(provider.Id, agentDir, host.Cwd) is { } plan)
-                        await PiCommand.Line(host.Stdout, $"{(plan.Apply() ? "Updated" : "Added")} MCP server \"{plan.Name}\" in {plan.ConfigPath} to use the {provider.Name} login.").ConfigureAwait(false);
+                        await PiCommand.Line(host.Stdout, $"{(plan.Apply() ? "Updated" : "Added")} MCP server \"{plan.Name}\" in {plan.ConfigPath} using the {provider.Name} login.").ConfigureAwait(false);
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
                 { await PiCommand.Line(host.Stderr, $"Could not update {Path.Combine(agentDir, "mcp.json")}: {SafeAuthText(error.Message)}").ConfigureAwait(false); }

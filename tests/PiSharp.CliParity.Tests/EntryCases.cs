@@ -334,6 +334,7 @@ internal static partial class Program
         };
         if (append is not null) parts.Add($"<addendum>\n{append}\n</addendum>");
         if (projectContext is not null) parts.Add($"<project_context>\n{projectContext}\n</project_context>");
+        parts.Add("<model>\nYou are powered by the model Claude Haiku 4.5 (latest) (id: claude-haiku-4-5, provider: anthropic).\n</model>");
         parts.Add($"<cwd>\n{sandbox.Cwd.Replace('\\', '/')}\n</cwd>");
         return string.Join("\n\n", parts);
     }

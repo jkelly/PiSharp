@@ -61,6 +61,9 @@ public sealed record AnthropicMessagesRequestOptions(
     public bool DisablePreferredStrictTools { get; init; }
     /// <summary>Null enables message threads only for Anthropic's direct API; gateways require explicit opt-in.</summary>
     public bool? SupportsMessageThreads { get; init; }
+    /// <summary>With an OAuth token (Claude Pro/Max), send tools under Claude Code's names (<c>bash</c> as <c>Bash</c>, <c>read</c> as
+    /// <c>Read</c>, ...), and map reply tool calls back to the request's tool names. Default: true.</summary>
+    public bool ClaudeCodeToolNames { get; init; } = true;
 }
 
 /// <summary>A projected request body and whether any strict "prefer" tool was sent strict (Pi 1.2.0 buildParams hasPreferredStrictTools).</summary>
@@ -400,7 +403,7 @@ public sealed class AnthropicMessagesRequestProjector
             if (options.ToolChoice is { } choice) Add(choice.ToString());
             _inputCharacters = characters;
         }
-        private string ToolName(string name) => options.OAuthProjection ? ClaudeCodeNames.FirstOrDefault(value => value.ToLowerInvariant() == name.ToLowerInvariant()) ?? name : name;
+        private string ToolName(string name) => options.OAuthProjection && options.ClaudeCodeToolNames ? ClaudeCodeNames.FirstOrDefault(value => value.ToLowerInvariant() == name.ToLowerInvariant()) ?? name : name;
         private static string NormalizeId(string id) => new(id.Take(64).Select(value => value is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '_' or '-' ? value : '_').ToArray());
         private string FoldedSystem()
         {

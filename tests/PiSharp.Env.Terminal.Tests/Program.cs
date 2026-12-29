@@ -34,7 +34,7 @@ internal static class Program
             await output.WaitForAsync("199\n");
             Check(output.Text == string.Concat(Enumerable.Range(0, 200).Select(index => index.ToString("D3") + "\n")), "writes retain arrival order");
             await terminal.ResizeAsync(120, 40); await output.WaitForAsync("40 120");
-            var foreground = await terminal.ForegroundAsync(); Check(foreground == new TerminalForeground(84, "editor"), "foreground response");
+            var foreground = await terminal.ForegroundAsync(); Check(foreground == new TerminalForeground(TerminalForegroundKind.Job, 84, "editor"), "foreground response");
             terminal.Write("exit"); Check(await terminal.Exited == 7, "interactive exit");
         });
         await Case("client-splits-large-writes", async () =>
@@ -80,7 +80,7 @@ internal static class Program
             {
                 await using var connection = Connect("--daemon");
                 var error = await Throws<RemoteError>(() => RemoteTerminal.OpenAsync(connection, Options("/bin/sh", new())));
-                Check(error.Code == "ENOTSUP", "Windows must not fake a terminal with pipes");
+                Check(error.Code == "not_supported", "Windows must not fake a terminal with pipes");
             });
         }
         else
@@ -153,14 +153,14 @@ internal static class Program
             await using var connection = Connect("--daemon"); var output = new Collector();
             await using var terminal = await RemoteTerminal.OpenAsync(connection, Options("/bin/sh", output) with { Argv = ["/bin/sh", "-i"] });
             terminal.Write("printf 'READY\\n'\n"); await output.WaitForAsync("READY\r\n");
-            Check(await terminal.ForegroundAsync() is null, "shell itself is not a foreground job");
+            Check((await terminal.ForegroundAsync()) == new TerminalForeground(TerminalForegroundKind.Program), "shell itself is not a foreground job");
             terminal.Write("sleep 100\n"); TerminalForeground? foreground = null;
             for (var attempt = 0; attempt < 100; attempt++)
             { foreground = await terminal.ForegroundAsync(); if (foreground?.Name == "sleep") break; await Task.Delay(20); }
-            Check(foreground is { Name: "sleep" } && foreground.Pid != terminal.Pid, "foreground group and process name");
+            Check(foreground is { Kind: TerminalForegroundKind.Job, Name: "sleep", Pid: not null } && foreground.Pid.Value != terminal.Pid, "foreground group and process name");
             terminal.Close(); Check((await Throws<RemoteError>(async () => await terminal.Exited.WaitAsync(TimeSpan.FromSeconds(10)))).Code == "aborted", "close kills terminal");
-            for (var attempt = 0; attempt < 100 && IsRunning(foreground!.Pid); attempt++) await Task.Delay(20);
-            Check(!IsRunning(foreground!.Pid), "close kills foreground job");
+            for (var attempt = 0; attempt < 100 && IsRunning(foreground!.Pid!.Value); attempt++) await Task.Delay(20);
+            Check(!IsRunning(foreground!.Pid!.Value), "close kills foreground job");
             Check((await Throws<RemoteError>(async () => await terminal.ForegroundAsync())).Code == "EBADF", "terminal removed after close");
         });
         foreach (var closeTerminal in new[] { false, true })
@@ -335,7 +335,7 @@ internal static class Program
                 await FrameCodec.WriteAsync(output, new(FrameType.Result, request.Id, new()));
             }
             else if (operation == "ptyForeground") await FrameCodec.WriteAsync(output, new(FrameType.Result, request.Id, new()
-            { ["foreground"] = new JsonObject { ["pid"] = 84, ["name"] = "editor" } }));
+            { ["kind"] = "job", ["pid"] = 84, ["name"] = "editor" }));
         }
         return 0;
     }

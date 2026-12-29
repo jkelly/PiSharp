@@ -465,6 +465,8 @@ public sealed class ScrollView : Container, ILayoutComponent
     private readonly int hideDelayMs;
     private readonly UiLoop? loop;
     private int scrollTop, contentHeight, viewportHeight;
+    private ChildLines? contentLines;
+    private ChildLinesAnchor? resizeAnchor;
     private bool followingEnd, followSuppressedAtEnd, transientVisible, scrollbarActive;
     private Action? requestRender;
     private IDisposable? hideTimer;
@@ -519,6 +521,7 @@ public sealed class ScrollView : Container, ILayoutComponent
         var nextFollowing = !nextSuppressed && FollowEnd && next == max;
         if (next == scrollTop && nextFollowing == followingEnd && nextSuppressed == followSuppressedAtEnd) return;
         var moved = next != scrollTop;
+        if (moved) resizeAnchor = null;
         scrollTop = next; followingEnd = nextFollowing; followSuppressedAtEnd = nextSuppressed;
         if (moved) MarkActivity();
         requestRender?.Invoke();
@@ -533,6 +536,7 @@ public sealed class ScrollView : Container, ILayoutComponent
         var next = Math.Max(0, Math.Min(max, start + lines));
         var moved = next - start;
         var wasFollowing = followingEnd;
+        if (moved != 0) resizeAnchor = null;
         scrollTop = next; followingEnd = FollowEnd && next == max; followSuppressedAtEnd = false;
         if (moved != 0) MarkActivity();
         if (moved != 0 || followingEnd != wasFollowing) requestRender?.Invoke();
@@ -544,7 +548,7 @@ public sealed class ScrollView : Container, ILayoutComponent
         var follow = FollowEnd && contentHeight <= viewportHeight;
         var changed = scrollTop != 0 || followingEnd != follow;
         scrollTop = 0; followingEnd = follow; followSuppressedAtEnd = false;
-        if (changed) { MarkActivity(); requestRender?.Invoke(); }
+        if (changed) { resizeAnchor = null; MarkActivity(); requestRender?.Invoke(); }
     }
 
     public void ScrollToEnd()
@@ -552,16 +556,47 @@ public sealed class ScrollView : Container, ILayoutComponent
         var next = Math.Max(0, contentHeight - viewportHeight);
         var changed = scrollTop != next || followingEnd != FollowEnd;
         scrollTop = next; followingEnd = FollowEnd; followSuppressedAtEnd = false;
-        if (changed) { MarkActivity(); requestRender?.Invoke(); }
+        if (changed) { resizeAnchor = null; MarkActivity(); requestRender?.Invoke(); }
     }
 
     public void UpdateLayout(int content, int viewport, Action render)
     {
         contentHeight = Math.Max(0, content); viewportHeight = Math.Max(0, viewport); requestRender = render;
+        var previousContent = contentLines;
+        var rendered = (child as Container)?.RenderedChildLines;
+        var currentContent = rendered is not null && rendered.Height == contentHeight ? rendered : null;
         var max = Math.Max(0, contentHeight - viewportHeight);
-        scrollTop = followingEnd ? max : Math.Max(0, Math.Min(scrollTop, max));
+        ChildLinesAnchor? anchor = null;
+        if (followingEnd)
+        {
+            scrollTop = max;
+        }
+        else
+        {
+            var top = scrollTop;
+            if (currentContent is not null && previousContent is not null && currentContent.Width != previousContent.Width)
+            {
+                anchor = resizeAnchor ?? previousContent.AnchorAt(top);
+                var row = anchor is not null ? currentContent.RowOf(anchor) : null;
+                if (row is null) anchor = null;
+                else top = row.Value;
+            }
+            scrollTop = Math.Max(0, Math.Min(top, max));
+            if (anchor is not null && scrollTop == max) followSuppressedAtEnd = true;
+        }
         if (scrollTop < max) followSuppressedAtEnd = false;
         if (FollowEnd && scrollTop == max && !followSuppressedAtEnd) followingEnd = true;
+        if (followingEnd)
+        {
+            contentLines = null;
+            resizeAnchor = null;
+        }
+        else
+        {
+            contentLines = currentContent;
+            if (anchor is not null) resizeAnchor = anchor;
+            else if (!ReferenceEquals(currentContent, previousContent)) resizeAnchor = null;
+        }
         if (contentHeight <= viewportHeight) HideTransient();
     }
 

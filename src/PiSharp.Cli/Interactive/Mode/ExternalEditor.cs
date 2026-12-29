@@ -23,6 +23,22 @@ internal delegate Task<int?> ExternalEditorProcessRunner(string editor, IReadOnl
 
 internal static class ExternalEditor
 {
+    /// <summary>Leaves the transcript in terminal scrollback while the external editor owns the terminal.</summary>
+    public static void StopForExternalEditor(PiSharp.Tui.Pi.ITui tui)
+    {
+        if (tui.Mode == PiSharp.Tui.Pi.TuiMode.Regular)
+        {
+            tui.Stop();
+            return;
+        }
+        tui.Stop(preserveScreen: true);
+        var transcript = new PiSharp.Tui.Pi.TuiMainScreen(tui.Terminal, tui.Loop, tui.ShowHardwareCursor);
+        if (tui is PiSharp.Tui.Pi.Container root)
+            foreach (var child in root.Children) transcript.AddChild(child);
+        transcript.RenderNow(force: true);
+        transcript.Stop();
+    }
+
     /// <summary>editInExternalEditor({ command, content }).</summary>
     public static Task<ExternalEditorResult> EditInExternalEditorAsync(string command, string content,
         ExternalEditorProcessRunner? processRunner = null, TextWriter? output = null) =>

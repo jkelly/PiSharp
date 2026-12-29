@@ -67,7 +67,7 @@ internal static partial class Program
         }
         var requests = provider.Snapshot();
         Names(["Tool mcp__scripts__run not found"], ToolResults(requests[1]), "codemode server's tool called directly");
-        Names(["Tool mcp__docs__search not found"], ToolResults(requests[2]), "deferred tool that was not loaded");
+        Names(["Tool mcp__docs__search is not available as a direct tool call: call it from a codemode script, as `await tools.mcp__docs__search(args)`"], ToolResults(requests[2]), "deferred tool that was not loaded");
         Check(fixture.Servers.All(server => server.Calls.IsEmpty), "no call reached any server");
     });
 

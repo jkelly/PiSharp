@@ -269,6 +269,7 @@ public partial class Session
                     observers = [.. commitListeners];
                     commitListeners.Clear();
                     internalListeners.Clear();
+                    noteListeners.Clear();
                 }
                 // After the last publication: the commits admitted before the seal have settled, held changes are stored. Commit observers
                 // are synchronous observers, all of them (CloseEnds).
@@ -387,6 +388,27 @@ public partial class Session
         return new Unsubscriber(() =>
         {
             lock (listenersGate) internalListeners.Remove(entry);
+        });
+    }
+
+    /// <summary>
+    /// Internal: follow what stored commits noted (<see cref="Transaction.Note"/>), for the Harness. A listener is called at the
+    /// commit's publication, once memory adopted it and before its telemetry events, host dispatch, and own observers, so a deferred
+    /// delivery it queues runs before every host observer of the commit and every wait the commit resolves.
+    /// </summary>
+    internal IDisposable FollowNotes(Action<IReadOnlyList<object>, DurableContext> listener)
+    {
+        ArgumentNullException.ThrowIfNull(listener);
+        AssertUsable();
+        Action<IReadOnlyList<object>, DurableContext> entry = (notes, context) => listener(notes, context);
+        lock (listenersGate)
+        {
+            AssertUsable();
+            noteListeners.Add(entry);
+        }
+        return new Unsubscriber(() =>
+        {
+            lock (listenersGate) noteListeners.Remove(entry);
         });
     }
 

@@ -75,6 +75,14 @@ async Task FileOperations()
     Check(hello.Json["version"]!.GetValue<string>() == builtVersion && !builtVersion.Contains('+'), "hello reports the built daemon product version without source metadata");
     Check(Num(hello.Json, "protocol") == 1, "product version does not change protocol 1");
     Check(hello.Json["features"]!.AsArray().Any(x => x!.GetValue<string>() == "listFiles"), "listFiles feature");
+    Check(hello.Json["features"]!.AsArray().Any(x => x!.GetValue<string>() == "stagedWrite"), "stagedWrite feature");
+    var stagedPath = Path.Combine(root, "nested", "staged.bin");
+    var stageOpen = await wire.Call("write", new() { ["path"] = stagedPath, ["stage"] = true, ["size"] = 10 });
+    var stageHandle = Num(stageOpen.Json, "handle");
+    await wire.Call("stageChunk", new() { ["handle"] = stageHandle, ["offset"] = 5 }, "56789"u8.ToArray());
+    await wire.Call("stageChunk", new() { ["handle"] = stageHandle, ["offset"] = 0 }, "01234"u8.ToArray());
+    await wire.Call("commit", new() { ["handle"] = stageHandle });
+    Check(File.ReadAllText(stagedPath, Encoding.UTF8) == "0123456789", "stagedWrite committed full content atomically");
     var path = Path.Combine(root, "nested", "file.txt");
     var first = await wire.Call("write", new() { ["path"] = path, ["keep"] = true }, "alpha\n"u8.ToArray());
     var writeHandle = Num(first.Json, "handle");

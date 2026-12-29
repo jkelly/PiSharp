@@ -306,7 +306,8 @@ internal static class TranscriptTests
             EntryLoader load = async (query, limit, callContext) => (await inner.Load(query, limit, callContext)) with { Next = More };
             var helper = new ConversationTranscript(load, new ConversationTranscriptOptions { PageSize = 100 });
             helper.Merge(WindowOf(all, 10, 19));
-            var view = helper.Merge(WindowOf(all, 40, 49));
+            var tailWindow = WindowOf(all, 40, 49);
+            var view = helper.Merge(new ConversationView(Conversation, tailWindow.Entries, new EntryId(tailWindow.Before!.Value.Value + 1), JsonObjectValue.Empty));
             view = await helper.FillGapAsync(GapOf(view)!, Context);
             // The first page held every missing entry; the next one is empty and closes the gap.
             view = await helper.FillGapAsync(GapOf(view)!, Context);

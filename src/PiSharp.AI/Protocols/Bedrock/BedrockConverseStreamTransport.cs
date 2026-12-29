@@ -258,7 +258,7 @@ public sealed partial class BedrockConverseStreamTransport : IChatTransport, ITh
                     // Bedrock checks the tool schemas before it starts the stream, so the one retry with strict "prefer" tools sent
                     // non-strict never repeats streamed output (bedrock_strict_tools_fallback, #11416).
                     catch (BedrockServiceException rejected) when (!token.IsCancellationRequested && !disablePreferredStrictTools && hasPreferredStrictTools &&
-                        rejected is { Modeled: true, Name: "ValidationException" } && ProviderTranscript.IsStrictToolLimitErrorMessage(rejected.Message))
+                        rejected is { Modeled: true, Name: "ValidationException" } && ProviderTranscript.StrictToolRejectionReason(rejected.Message) is { } reason)
                     {
                         disablePreferredStrictTools = true;
                         StrictToolLimits.MarkExceeded(request.SessionId);
@@ -266,7 +266,7 @@ public sealed partial class BedrockConverseStreamTransport : IChatTransport, ITh
                         {
                             ["type"] = "bedrock_strict_tools_fallback", ["timestamp"] = _environment.Time.GetUtcNow().ToUnixTimeMilliseconds(),
                             ["error"] = new JsonObject { ["message"] = rejected.Message },
-                            ["details"] = new JsonObject { ["reason"] = "strict_tool_limits_exceeded" },
+                            ["details"] = new JsonObject { ["reason"] = reason },
                         });
                     }
                 }

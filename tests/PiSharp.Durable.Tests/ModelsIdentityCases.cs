@@ -16,7 +16,7 @@ internal static partial class Program
                 Providers = ["openai"], Environment = _ => "fake-key", HttpHandler = handler,
                 Identity = new() { UserAgent = ClientUserAgent.Custom("default-agent/1"), Version = "default-version" },
             });
-            var model = models.GetModel("openai", "gpt-5")!;
+            var model = models.GetModel("openai", "gpt-5.1")!;
             await models.CompleteSimpleAsync(model, UserTurn("a"), null, default);
             await models.CompleteSimpleAsync(model, UserTurn("b"), new() { Identity = new() { Version = "request-version" } }, default);
             await models.CompleteSimpleAsync(model, UserTurn("c"), new() { Identity = new() { UserAgent = ClientUserAgent.Custom("request-agent/2") } }, default);

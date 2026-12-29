@@ -35,6 +35,7 @@ internal static partial class Program
         cases.AddRange(Sync152CatalogCases());
         cases.AddRange(Sync160CatalogCases());
         cases.AddRange(Sync190Cases());
+        cases.AddRange(Sync1120Cases());
         cases.AddRange(ResolverCases());
         cases.AddRange(ModelsJsonCases());
         cases.AddRange(ConfigValueCases());

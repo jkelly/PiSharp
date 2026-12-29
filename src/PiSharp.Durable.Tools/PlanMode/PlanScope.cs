@@ -27,7 +27,9 @@ internal static class PlanScope
             if (arguments is JsonObjectValue args && args.TryGetValue("path", out var value) && value is JsonStringValue path)
             {
                 if (PlanScopedEnv.RawProblem(path.Value) is { } problem) throw scoped.Denied(path.Value, problem);
-                var absolutePath = await PathUtils.ResolveToolPathAsync(scoped, path.Value, context).ConfigureAwait(false);
+                var absolutePath = inner.Name == "edit"
+                    ? (await PathUtils.ResolveReadToolPathAsync(scoped, path.Value, context).ConfigureAwait(false)).AbsolutePath
+                    : await PathUtils.ResolveWriteToolPathAsync(scoped, path.Value, context).ConfigureAwait(false);
                 if (await scoped.CheckAsync(absolutePath, context).ConfigureAwait(false) is { } denied) throw denied;
             }
             return await inner.Execute(arguments, new PlanScopedApi(api, scoped), context).ConfigureAwait(false);

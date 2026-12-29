@@ -64,6 +64,7 @@ internal record LiveRouteRuntime(Func<string, string?> ReadEnvironment, Func<Htt
                         var ids = PiSharp.AI.Authentication.OAuth.GitHubCopilotOAuth.AvailableModels(oauth);
                         stored[provider] = new(entry.Type, entry.Key, entry.Environment, ids is null ? null : [.. ids])
                         {
+                            Gateway = provider == "radius" && oauth?.ProviderData.TryGetValue("gateway", out var gateway) == true ? gateway : null,
                             GatewayConfig = provider == "radius" && oauth?.ProviderJson.TryGetValue("gatewayConfig", out var config) == true ? config : null
                         };
                     }

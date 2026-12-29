@@ -22,6 +22,7 @@ internal sealed partial class OfflineSessionProfile
         ShellConfiguration shell; string? shellError = null;
         var spill = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
         var environment = ShellDiscovery.ShellEnvironment(policy.Environment ?? ProcessEnvironment(), ShellDiscovery.BinDirectory(), OperatingSystem.IsWindows());
+        if (!environment.ContainsKey("POWERSHELL_TELEMETRY_OPTOUT")) environment = environment.SetItem("POWERSHELL_TELEMETRY_OPTOUT", "1");
         var unboundedOutput = new ProcessRunnerOptions(MaximumRawBytes: int.MaxValue);
         try { shell = ShellDiscovery.Resolve(settings.ShellPath); }
         catch (ShellDiscoveryException error)
@@ -62,6 +63,7 @@ internal sealed partial class OfflineSessionProfile
         }
         var spill = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
         var environment = ShellDiscovery.ShellEnvironment(policy.Environment ?? ProcessEnvironment(), ShellDiscovery.BinDirectory(), OperatingSystem.IsWindows());
+        if (!environment.ContainsKey("POWERSHELL_TELEMETRY_OPTOUT")) environment = environment.SetItem("POWERSHELL_TELEMETRY_OPTOUT", "1");
         var unboundedOutput = new ProcessRunnerOptions(MaximumRawBytes: int.MaxValue);
         var cleanup = existingCleanup ?? new OwnedProcessCleanup(OperatingSystem.IsWindows() ? new NativeProcessRunner(unboundedOutput)
             : new PiSharp.Tools.Processes.Unix.UnixProcessRunner(new PiSharp.Tools.Processes.Unix.PosixSpawnProcessAdmission(), unboundedOutput));

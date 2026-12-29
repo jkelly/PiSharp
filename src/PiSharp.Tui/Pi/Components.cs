@@ -76,15 +76,14 @@ public class Box : IComponent, IMouseHandler
     private int paddingX;
     private readonly int paddingY;
     private Func<string, string>? bg;
-    private (IReadOnlyList<string> ChildLines, int Width, string? BgSample, List<string> Lines)? cache;
+    private (IReadOnlyList<string> ChildLines, int Width, List<string> Lines)? cache;
     private ChildLines? childLines;
 
     public Box(int paddingX = 1, int paddingY = 1, Func<string, string>? bg = null) { this.paddingX = paddingX; this.paddingY = paddingY; this.bg = bg; }
     public void AddChild(IComponent component) { Children.Add(component); InvalidateCache(); }
     public void RemoveChild(IComponent component) { if (Children.Remove(component)) InvalidateCache(); }
     public void Clear() { Children = []; InvalidateCache(); }
-    // Don't invalidate here: the background sample taken in Render() detects the change.
-    public void SetBgFn(Func<string, string>? value) => bg = value;
+    public void SetBgFn(Func<string, string>? value) { bg = value; cache = null; }
     public void SetPaddingX(int value) { paddingX = value; InvalidateCache(); }
     private void InvalidateCache() { cache = null; childLines = null; }
     public virtual void Invalidate() { InvalidateCache(); foreach (var child in Children.ToArray()) child.Invalidate(); }
@@ -102,20 +101,18 @@ public class Box : IComponent, IMouseHandler
     {
         if (Children.Count == 0) return [];
         var contentWidth = Math.Max(1, width - paddingX * 2);
-        var leftPad = new string(' ', paddingX);
         // Keep the child lines unpadded: unchanged children keep their line list, so the cache check below is one identity
         // comparison. Padding here would create new strings every frame.
         childLines = ChildLines.Render(Children, contentWidth, childLines);
         var lines = childLines.Lines;
         if (lines.Count == 0) return [];
-        // Check if the background changed by sampling its output.
-        var bgSample = bg?.Invoke("test");
-        if (cache is { } c && ReferenceEquals(c.ChildLines, lines) && c.Width == width && c.BgSample == bgSample) return c.Lines;
+        if (cache is { } c && ReferenceEquals(c.ChildLines, lines) && c.Width == width) return c.Lines;
+        var leftPad = new string(' ', paddingX);
         var result = new List<string>(lines.Count + paddingY * 2);
         for (var i = 0; i < paddingY; i++) result.Add(ApplyBg("", width));
         foreach (var line in lines) result.Add(ApplyBg(leftPad + line, width));
         for (var i = 0; i < paddingY; i++) result.Add(ApplyBg("", width));
-        cache = (lines, width, bgSample, result);
+        cache = (lines, width, result);
         return result;
     }
 
@@ -130,9 +127,15 @@ public class Box : IComponent, IMouseHandler
 public sealed class Spacer(int lines = 1) : IComponent
 {
     private int lines = lines;
+    private IReadOnlyList<string> cached = [];
     public void SetLines(int value) => lines = value;
     public void Invalidate() { }
-    public IReadOnlyList<string> Render(int width) => Enumerable.Repeat("", Math.Max(0, lines)).ToList();
+    public IReadOnlyList<string> Render(int width)
+    {
+        var count = lines > 0 ? lines : 0;
+        if (cached.Count != count) cached = Enumerable.Repeat("", count).ToArray();
+        return cached;
+    }
 }
 
 public sealed record LoaderIndicatorOptions(IReadOnlyList<string>? Frames = null, int? IntervalMs = null);
@@ -423,7 +426,7 @@ public sealed class Input : IComponent, IFocusable, IInputHandler, IMouseHandler
     }
 }
 
-public sealed record SelectItem(string Value, string Label, string? Description = null);
+public sealed record SelectItem(string Value, string Label, string? Description = null, string? Trigger = null);
 public sealed record SelectListTheme(Func<string, string> SelectedPrefix, Func<string, string> SelectedText, Func<string, string> Description,
     Func<string, string> ScrollInfo, Func<string, string> NoMatch);
 public sealed record SelectListTruncatePrimaryContext(string Text, int MaxWidth, int ColumnWidth, SelectItem Item, bool IsSelected);

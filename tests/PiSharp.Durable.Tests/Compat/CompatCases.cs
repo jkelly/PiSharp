@@ -433,7 +433,7 @@ internal static partial class CompatTests
                         var mapped = usage;
                         if (usage.TryGetValue("input", out var input) && input is JsonNumberValue inputNum)
                         {
-                            var next = inputNum.Value switch { 895d => 687d, 966d => 758d, 1861d => 1445d, _ => inputNum.Value };
+                            var next = inputNum.Value switch { 895d => 728d, 966d => 800d, 1861d => 1528d, _ => inputNum.Value };
                             var delta = inputNum.Value - next;
                             if (delta != 0)
                             {
@@ -444,11 +444,13 @@ internal static partial class CompatTests
                         }
                         return mapped;
                     }
-                    // v3 persists the names available for late resolution. This script had no pending namespaces.
+                    // v3 persists the names available for late resolution (and omits legacy "structured" from start.tools).
                     static JsonObjectValue Codemode190Start(JsonObjectValue start) =>
                         JsonValue.Object(start.Select(p => p.Key switch
                         {
                             "version" => KeyValuePair.Create("version", (JsonValue)3),
+                            "tools" when p.Value is JsonArrayValue tools => KeyValuePair.Create("tools",
+                                (JsonValue)JsonValue.Array(tools.Select(t => t is JsonObjectValue tool ? JsonValue.Object(tool.Where(k => k.Key != "structured")) : t))),
                             "namespaces" => KeyValuePair.Create("pendingNamespaces", (JsonValue)JsonArrayValue.Empty),
                             "globals" when p.Value is JsonArrayValue globals => KeyValuePair.Create("globals",
                                 (JsonValue)JsonValue.Array([JsonValue.Object([KeyValuePair.Create("name", (JsonValue)"api"), KeyValuePair.Create("spread", (JsonValue)true)]), .. globals])),
@@ -498,15 +500,49 @@ internal static partial class CompatTests
                         JsonObjectValue obj => JsonValue.Object(obj.Select(pair => KeyValuePair.Create(pair.Key, StructuredResults(pair.Value)))),
                         _ => value
                     };
+                    static JsonObjectValue ReadImage1120Usage(JsonObjectValue u) =>
+                        u.TryGetValue("input", out var inp) && inp is JsonNumberValue { Value: 75 } && u.TryGetValue("cacheWrite", out var cw) && cw is JsonNumberValue { Value: 75 }
+                            ? u.SetItem("input", 77).SetItem("cacheWrite", 77).SetItem("totalTokens", 325)
+                        : u.TryGetValue("input", out var i2) && i2 is JsonNumberValue { Value: 243 } && u.TryGetValue("cacheWrite", out var cw2) && cw2 is JsonNumberValue { Value: 243 }
+                            ? u.SetItem("input", 245).SetItem("cacheWrite", 245).SetItem("totalTokens", 674)
+                        : u;
+                    static JsonValue ReadImage1120(JsonValue value) => value switch
+                    {
+                        JsonArrayValue { Count: 3 } op when op[0] is JsonStringValue { Value: "s" } &&
+                            op[1] is JsonArrayValue { Count: 5 } path && path[3] is JsonStringValue { Value: "faux/faux-1" } &&
+                            path[4] is JsonStringValue { Value: var field } && op[2] is JsonNumberValue { Value: var num } &&
+                            (field is "input" or "cacheWrite" && num == 243 || field == "totalTokens" && num == 670) =>
+                            JsonValue.Array([op[0], op[1], (JsonValue)(field == "totalTokens" ? 674 : 245)]),
+                        JsonArrayValue items => JsonValue.Array(items.Select(ReadImage1120)),
+                        JsonObjectValue obj when obj.ContainsKey("input") && obj.ContainsKey("cacheWrite") && obj.ContainsKey("totalTokens") =>
+                            ReadImage1120Usage(obj),
+                        JsonObjectValue obj => JsonValue.Object(obj.Select(p => KeyValuePair.Create(p.Key, ReadImage1120(p.Value)))),
+                        JsonStringValue str when str.Value.Contains("Read image file [image/", StringComparison.Ordinal) =>
+                            str.Value.Replace("Read image file [image/", "Read image file pixel.png [image/", StringComparison.Ordinal),
+                        _ => value,
+                    };
+                    static string ReadImage1120Text(string text) => text
+                        .Replace("Read image file [image/", "Read image file pixel.png [image/", StringComparison.Ordinal)
+                        .Replace("""{"input":75,"output":3,"cacheRead":168,"cacheWrite":75,"totalTokens":321""", """{"input":77,"output":3,"cacheRead":168,"cacheWrite":77,"totalTokens":325""", StringComparison.Ordinal)
+                        .Replace("""{"input":243,"output":16,"cacheRead":168,"cacheWrite":243,"totalTokens":670""", """{"input":245,"output":16,"cacheRead":168,"cacheWrite":245,"totalTokens":674""", StringComparison.Ordinal)
+                        .Replace("""["docs","pi.usage","models","faux/faux-1","input"],243]""", """["docs","pi.usage","models","faux/faux-1","input"],245]""", StringComparison.Ordinal)
+                        .Replace("""["docs","pi.usage","models","faux/faux-1","cacheWrite"],243]""", """["docs","pi.usage","models","faux/faux-1","cacheWrite"],245]""", StringComparison.Ordinal)
+                        .Replace("""["docs","pi.usage","models","faux/faux-1","totalTokens"],670]""", """["docs","pi.usage","models","faux/faux-1","totalTokens"],674]""", StringComparison.Ordinal);
                     JsonValue Authored(JsonValue capture) =>
                         ToolTasks150.Written(runFailure.Authored(ModelRequests150.Authored(ToolsSchema150.Authored(scenario.Name switch
                         {
                             "codemode" => Codemode190(capture),
+                            "read-image" => ReadImage1120(capture),
                             "nested-tools" or "structured-output" => StructuredResults(capture),
                             _ => capture
                         }))));
                     string AuthoredText(string text) =>
-                        live.Text(ToolTasks150.WrittenText(runFailure.AuthoredText(ModelRequests150.AuthoredText(ToolsSchema150.AuthoredText(scenario.Name == "codemode" ? Codemode190Text(text) : text)))));
+                        live.Text(ToolTasks150.WrittenText(runFailure.AuthoredText(ModelRequests150.AuthoredText(ToolsSchema150.AuthoredText(scenario.Name switch
+                        {
+                            "codemode" => Codemode190Text(text),
+                            "read-image" => ReadImage1120Text(text),
+                            _ => text
+                        })))));
                     var deferred = DeferredCommits150.For(Path.Combine(root, scenario.Name));
                     // Pi v1.6.0: every toolResult message of the events carries a durationMs (Durations160.cs).
                     var writtenEvents = expectedEvents is null ? null : (JsonObjectValue)Durations160.WrittenEvents(Authored(expectedEvents));

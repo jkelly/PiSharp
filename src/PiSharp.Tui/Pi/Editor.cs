@@ -44,7 +44,11 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
     }
     private sealed record Snapshot(State State, Dictionary<int, string> Pastes, int PasteCounter);
     private readonly record struct LayoutLine(string Text, bool HasCursor, int CursorPos);
-    private readonly record struct VisualLine(int LogicalLine, int StartCol, int Length);
+    private readonly record struct VisualLine(int LogicalLine, int StartCol, int Length, string Text);
+    private sealed record VisualLayout(int Width, string[] Lines, HashSet<int> PasteIds,
+        Dictionary<string, List<TextChunk>> Chunks, List<VisualLine> Rows, List<int> FirstRows);
+    private sealed record RemovedTrigger(string Trigger, int Line, int Col, string Before, string Inserted);
+    private sealed record AutocompleteToken(int Line, int Start, string Before, string Text, string Prefix);
 
     private State state = new();
     public bool Focused { get; set; }
@@ -52,6 +56,7 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
     private readonly EditorTheme theme;
     private int paddingX;
     private int lastWidth = 80, renderedVisibleLineCount = 1, renderedAutocompleteHeight;
+    private VisualLayout? visualLayout;
     private int scrollOffset;
     public Func<string, string>? BorderColor { get; set; }
     private IAutocompleteProvider? autocompleteProvider;
@@ -61,6 +66,8 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
     /// <summary>The open autocomplete menu receives fullscreen viewport keys, such as PageUp/PageDown.</summary>
     public bool CapturesViewportInput => autocompleteState is not null;
     private string autocompletePrefix = "";
+    private AutocompleteToken? autocompleteToken;
+    private RemovedTrigger? removedTrigger;
     private int autocompleteMaxVisible = 5;
     private CancellationTokenSource? autocompleteAbort;
     private IDisposable? autocompleteDebounce;
@@ -218,6 +225,7 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
         var refresh = refreshInput && (autocompleteProvider is null || autocompleteState is not null ||
             autocompleteAbort is not null || autocompleteDebounce is not null);
         CancelAutocomplete();
+        removedTrigger = null;
         autocompleteProvider = provider;
         var next = new List<string> { "@", "#" };
         foreach (var character in provider.TriggerCharacters)
@@ -243,8 +251,8 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
     }
 
     private bool IsEditorEmpty => state.Lines.Count == 1 && state.Lines[0].Length == 0;
-    private bool IsOnFirstVisualLine() => FindCurrentVisualLine(BuildVisualLineMap(lastWidth)) == 0;
-    private bool IsOnLastVisualLine() { var map = BuildVisualLineMap(lastWidth); return FindCurrentVisualLine(map) == map.Count - 1; }
+    private bool IsOnFirstVisualLine() => FindCurrentVisualLine(GetVisualLayout(lastWidth)) == 0;
+    private bool IsOnLastVisualLine() { var layout = GetVisualLayout(lastWidth); return FindCurrentVisualLine(layout) == layout.Rows.Count - 1; }
 
     private void NavigateHistory(int direction)
     {
@@ -270,6 +278,7 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
 
     private void SetTextInternal(string text, string placement = "end")
     {
+        removedTrigger = null;
         var lines = text.Split('\n').ToList();
         state.Lines = lines.Count == 0 ? [""] : lines;
         state.CursorLine = placement == "start" ? 0 : state.Lines.Count - 1;
@@ -278,7 +287,7 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
         OnChange?.Invoke(GetText());
     }
 
-    public virtual void Invalidate() { }
+    public virtual void Invalidate() { visualLayout = null; }
     protected virtual string RenderTopBorder(int width, int hidden) => (BorderColor ?? (s => s))(hidden > 0 ? CreateScrollBorder("↑", hidden, width) : TextUtils.Repeat("─", width));
     protected virtual string RenderBottomBorder(int width, int hidden) => (BorderColor ?? (s => s))(hidden > 0 ? CreateScrollBorder("↓", hidden, width) : TextUtils.Repeat("─", width));
 
@@ -289,14 +298,14 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
         var contentWidth = Math.Max(1, width - padX * 2);
         var layoutWidth = Math.Max(1, contentWidth - (padX > 0 ? 0 : 1));
         lastWidth = layoutWidth;
-        var layoutLines = LayoutText(layoutWidth);
+        var layout = GetVisualLayout(layoutWidth);
+        var rowCount = layout.Rows.Count;
         var maxVisible = Math.Max(5, (int)Math.Floor(Tui.Terminal.Rows * 0.3));
-        var cursorIndex = layoutLines.FindIndex(line => line.HasCursor);
-        if (cursorIndex == -1) cursorIndex = 0;
+        var cursorIndex = FindCurrentVisualLine(layout);
         if (cursorIndex < scrollOffset) scrollOffset = cursorIndex;
         else if (cursorIndex >= scrollOffset + maxVisible) scrollOffset = cursorIndex - maxVisible + 1;
-        scrollOffset = Math.Max(0, Math.Min(scrollOffset, Math.Max(0, layoutLines.Count - maxVisible)));
-        var visible = layoutLines.Skip(scrollOffset).Take(maxVisible).ToList();
+        scrollOffset = Math.Max(0, Math.Min(scrollOffset, Math.Max(0, rowCount - maxVisible)));
+        var visible = LayoutRows(layout, scrollOffset, scrollOffset + maxVisible, cursorIndex);
         renderedVisibleLineCount = visible.Count;
         var result = new List<string>();
         var leftPadding = new string(' ', padX); var rightPadding = leftPadding;
@@ -326,7 +335,7 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
             var padding = new string(' ', Math.Max(0, contentWidth - lineWidth));
             result.Add(leftPadding + display + padding + (cursorInPadding ? rightPadding[1..] : rightPadding));
         }
-        result.Add(RenderBottomBorder(width, layoutLines.Count - (scrollOffset + visible.Count)));
+        result.Add(RenderBottomBorder(width, rowCount - (scrollOffset + visible.Count)));
         renderedAutocompleteHeight = 0;
         if (autocompleteState is not null && autocompleteList is not null)
         {
@@ -348,7 +357,7 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
         }
         if (mouseEvent.Type != TuiMouseEventType.Click || mouseEvent.Button != TuiMouseButton.Left) return null;
         if (mouseEvent.Y <= 0 || mouseEvent.Y > renderedVisibleLineCount) return new TuiMouseEventResult(Handled: true, Focus: true);
-        var map = BuildVisualLineMap(lastWidth);
+        var map = GetVisualLayout(lastWidth).Rows;
         var index = scrollOffset + mouseEvent.Y - 1;
         if (index < 0 || index >= map.Count) return new TuiMouseEventResult(Handled: true, Focus: true);
         var visual = map[index];
@@ -412,7 +421,7 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
                 kb.Matches(data, "tui.select.pageDown")) { autocompleteList.HandleInput(data); return; }
             if (kb.Matches(data, "tui.input.tab"))
             {
-                if (ApplySelectedCompletion()) OnChange?.Invoke(GetText());
+                if (ApplySelectedCompletion() == "applied") OnChange?.Invoke(GetText());
                 return;
             }
             if (kb.Matches(data, "tui.select.confirm") && ConfirmAutocomplete() == AutocompleteConfirmation.Applied) return;
@@ -472,55 +481,40 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
 
     protected AutocompleteConfirmation ConfirmAutocomplete()
     {
-        var submitsCommand = autocompletePrefix.StartsWith('/') && IsInSlashCommandNameContext(state.Lines[state.CursorLine][..state.CursorCol]);
-        if (!ApplySelectedCompletion()) return AutocompleteConfirmation.None;
+        var submitsCommand = autocompletePrefix.StartsWith('/') && IsInSlashCommandNameContext(CompletionTextBeforeCursor());
+        var applied = ApplySelectedCompletion();
+        if (applied == "none") return AutocompleteConfirmation.None;
+        if (applied == "stale") return AutocompleteConfirmation.Applied;
         if (submitsCommand) return AutocompleteConfirmation.Submit;
         OnChange?.Invoke(GetText());
         return AutocompleteConfirmation.Applied;
     }
 
-    private bool ApplySelectedCompletion()
+    private string ApplySelectedCompletion()
     {
-        if (autocompleteState is null || autocompleteList?.GetSelectedItem() is not { } selected || autocompleteProvider is null) return false;
-        PushUndoSnapshot();
-        lastAction = null;
-        ApplyCompletionResult(autocompleteProvider.ApplyCompletion(state.Lines, state.CursorLine, state.CursorCol,
-            new(selected.Value, selected.Label, selected.Description), autocompletePrefix));
-        CancelAutocomplete();
-        return true;
-    }
-
-    private void ApplyCompletionResult(CompletionResult result)
-    {
-        state.Lines = result.Lines; state.CursorLine = result.CursorLine; SetCursorCol(result.CursorCol);
-    }
-
-    private List<LayoutLine> LayoutText(int contentWidth)
-    {
-        var result = new List<LayoutLine>();
-        if (state.Lines.Count == 0 || state.Lines.Count == 1 && state.Lines[0].Length == 0) { result.Add(new("", true, 0)); return result; }
-        for (var i = 0; i < state.Lines.Count; i++)
+        if (autocompleteState is null || autocompleteList?.GetSelectedItem() is not { } selected || autocompleteProvider is null) return "none";
+        var prefix = CurrentAutocompletePrefix();
+        if (prefix is not null)
         {
-            var line = state.Lines[i]; var current = i == state.CursorLine;
-            if (TextUtils.VisibleWidth(line) <= contentWidth) { result.Add(new(line, current, current ? state.CursorCol : 0)); continue; }
-            var chunks = WordWrapLine(line, contentWidth, Graphemes(line).ToList());
-            for (var c = 0; c < chunks.Count; c++)
-            {
-                var chunk = chunks[c]; var last = c == chunks.Count - 1;
-                var has = false; var adjusted = 0;
-                if (current)
-                {
-                    if (last) { has = state.CursorCol >= chunk.StartIndex; adjusted = state.CursorCol - chunk.StartIndex; }
-                    else
-                    {
-                        has = state.CursorCol >= chunk.StartIndex && state.CursorCol < chunk.EndIndex;
-                        if (has) adjusted = Math.Min(state.CursorCol - chunk.StartIndex, chunk.Text.Length);
-                    }
-                }
-                result.Add(new(chunk.Text, has, has ? adjusted : 0));
-            }
+            var item = new AutocompleteItem(selected.Value, selected.Label, selected.Description, selected.Trigger);
+            InsertCompletion(item, prefix);
         }
-        return result;
+        CancelAutocomplete();
+        return prefix is null ? "stale" : "applied";
+    }
+
+    private List<LayoutLine> LayoutRows(VisualLayout layout, int start, int end, int cursorRow)
+    {
+        var layoutLines = new List<LayoutLine>();
+        var limit = Math.Min(end, layout.Rows.Count);
+        for (var index = start; index < limit; index++)
+        {
+            var row = layout.Rows[index];
+            if (index != cursorRow) { layoutLines.Add(new(row.Text, false, 0)); continue; }
+            var cursorPos = Math.Max(0, Math.Min(state.CursorCol - row.StartCol, row.Text.Length));
+            layoutLines.Add(new(row.Text, true, cursorPos));
+        }
+        return layoutLines;
     }
 
     public string GetText() => string.Join('\n', state.Lines);
@@ -594,11 +588,11 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
         {
             var before = state.Lines[state.CursorLine][..state.CursorCol];
             if (ch == "/" && IsAtStartOfMessage()) TryTriggerAutocomplete();
-            else if (triggerCharacters.Contains(ch)) { if (MatchesTriggerPattern(before)) TryTriggerAutocomplete(); }
+            else if (triggerCharacters.Contains(ch)) { if (IsInTriggerContext()) TryTriggerAutocomplete(); }
             else if (ch.Any(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_') || TextUtils.IsCjkBreak(ch))
             {
                 if (IsInSlashCommandContext(before)) TryTriggerAutocomplete();
-                else if (MatchesTriggerPattern(before)) TryTriggerAutocomplete();
+                else if (IsInTriggerContext()) TryTriggerAutocomplete();
             }
         }
         else UpdateAutocomplete();
@@ -656,8 +650,9 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
     private void SubmitValue()
     {
         CancelAutocomplete();
+        removedTrigger = null;
         var result = TextUtils.JsTrim(ExpandPasteMarkers(string.Join('\n', state.Lines)));
-        state = new(); pastes = []; pasteCounter = 0; ExitHistoryBrowsing(); scrollOffset = 0; undoStack.Clear(); lastAction = null;
+        state = new(); visualLayout = null; pastes = []; pasteCounter = 0; ExitHistoryBrowsing(); scrollOffset = 0; undoStack.Clear(); lastAction = null;
         OnChange?.Invoke("");
         OnSubmit?.Invoke(result);
     }
@@ -703,19 +698,20 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
         if (autocompleteState is not null) { UpdateAutocomplete(); return; }
         var before = state.Lines[state.CursorLine][..state.CursorCol];
         if (IsInSlashCommandContext(before)) TryTriggerAutocomplete();
-        else if (MatchesTriggerPattern(before)) TryTriggerAutocomplete();
+        else if (IsInTriggerContext()) TryTriggerAutocomplete();
     }
 
     private void SetCursorCol(int col) { state.CursorCol = col; preferredVisualCol = null; snappedFromCursorCol = null; }
 
-    private void MoveToVisualLine(List<VisualLine> map, int currentIndex, int targetIndex)
+    private void MoveToVisualLine(VisualLayout layout, int currentIndex, int targetIndex)
     {
+        var map = layout.Rows;
         if (currentIndex < 0 || currentIndex >= map.Count || targetIndex < 0 || targetIndex >= map.Count) return;
         var current = map[currentIndex]; var target = map[targetIndex];
         int currentVisualCol;
         if (snappedFromCursorCol is { } snapped)
         {
-            var vl = FindVisualLineAt(map, current.LogicalLine, snapped);
+            var vl = FindVisualLineAt(layout, current.LogicalLine, snapped);
             currentVisualCol = snapped - map[vl].StartCol;
         }
         else currentVisualCol = state.CursorCol - current.StartCol;
@@ -739,7 +735,7 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
                 {
                     var segmentEnd = segment.Index + segment.Text.Length; var next = targetIndex + 1;
                     while (next < map.Count && map[next].LogicalLine == target.LogicalLine && map[next].StartCol < segmentEnd) next++;
-                    if (next < map.Count) { MoveToVisualLine(map, currentIndex, next); return; }
+                    if (next < map.Count) { MoveToVisualLine(layout, currentIndex, next); return; }
                 }
                 snappedFromCursorCol = state.CursorCol;
                 state.CursorCol = segment.Index;
@@ -874,42 +870,64 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
         RetriggerAutocomplete();
     }
 
-    private List<VisualLine> BuildVisualLineMap(int width)
+    private VisualLayout GetVisualLayout(int width)
     {
-        var map = new List<VisualLine>();
-        for (var i = 0; i < state.Lines.Count; i++)
+        var lines = state.Lines.Count > 0 ? state.Lines.ToArray() : [""];
+        var pasteIds = pastes.Keys.ToHashSet();
+        var previous = visualLayout;
+        var reusable = previous is not null && previous.Width == width && previous.PasteIds.SetEquals(pasteIds);
+        if (reusable && previous!.Lines.Length == lines.Length)
         {
-            var line = state.Lines[i];
-            if (line.Length == 0) map.Add(new(i, 0, 0));
-            else if (TextUtils.VisibleWidth(line) <= width) map.Add(new(i, 0, line.Length));
-            else foreach (var chunk in WordWrapLine(line, width, Graphemes(line).ToList())) map.Add(new(i, chunk.StartIndex, chunk.EndIndex - chunk.StartIndex));
+            var same = true;
+            for (var i = 0; i < lines.Length && same; i++) same = previous.Lines[i] == lines[i];
+            if (same) return previous;
         }
-        return map;
+
+        var chunks = new Dictionary<string, List<TextChunk>>(StringComparer.Ordinal);
+        var rows = new List<VisualLine>();
+        var firstRows = new List<int>(lines.Length);
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i] ?? "";
+            if (!chunks.TryGetValue(line, out var lineChunks))
+            {
+                if (!(reusable && previous!.Chunks.TryGetValue(line, out lineChunks)))
+                {
+                    lineChunks = TextUtils.VisibleWidth(line) <= width
+                        ? [new(line, 0, line.Length)]
+                        : WordWrapLine(line, width, Graphemes(line).ToList());
+                }
+                chunks[line] = lineChunks;
+            }
+            firstRows.Add(rows.Count);
+            foreach (var chunk in lineChunks)
+                rows.Add(new(i, chunk.StartIndex, chunk.EndIndex - chunk.StartIndex, chunk.Text));
+        }
+
+        visualLayout = new(width, lines, pasteIds, chunks, rows, firstRows);
+        return visualLayout;
     }
 
-    private static int FindVisualLineAt(List<VisualLine> map, int line, int col)
+    private static int FindVisualLineAt(VisualLayout layout, int line, int col)
     {
-        for (var i = 0; i < map.Count; i++)
-        {
-            var vl = map[i];
-            if (vl.LogicalLine != line) continue;
-            var offset = col - vl.StartCol;
-            var last = i == map.Count - 1 || map[i + 1].LogicalLine != vl.LogicalLine;
-            if (offset >= 0 && (offset < vl.Length || last && offset == vl.Length)) return i;
-        }
-        return map.Count - 1;
+        var map = layout.Rows;
+        if (line < 0 || line >= layout.FirstRows.Count) return map.Count - 1;
+        var row = layout.FirstRows[line];
+        while (row + 1 < map.Count && map[row + 1].LogicalLine == line && map[row + 1].StartCol <= col) row++;
+        return row;
     }
-    private int FindCurrentVisualLine(List<VisualLine> map) => FindVisualLineAt(map, state.CursorLine, state.CursorCol);
+    private int FindCurrentVisualLine(VisualLayout layout) => FindVisualLineAt(layout, state.CursorLine, state.CursorCol);
 
     private void MoveCursor(int deltaLine, int deltaCol)
     {
         lastAction = null;
-        var map = BuildVisualLineMap(lastWidth);
-        var currentIndex = FindCurrentVisualLine(map);
+        var layout = GetVisualLayout(lastWidth);
+        var map = layout.Rows;
+        var currentIndex = FindCurrentVisualLine(layout);
         if (deltaLine != 0)
         {
             var target = currentIndex + deltaLine;
-            if (target >= 0 && target < map.Count) MoveToVisualLine(map, currentIndex, target);
+            if (target >= 0 && target < map.Count) MoveToVisualLine(layout, currentIndex, target);
         }
         if (deltaCol != 0)
         {
@@ -933,9 +951,9 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
     {
         lastAction = null;
         var pageSize = Math.Max(5, (int)Math.Floor(Tui.Terminal.Rows * 0.3));
-        var map = BuildVisualLineMap(lastWidth);
-        var current = FindCurrentVisualLine(map);
-        MoveToVisualLine(map, current, Math.Max(0, Math.Min(map.Count - 1, current + direction * pageSize)));
+        var layout = GetVisualLayout(lastWidth);
+        var current = FindCurrentVisualLine(layout);
+        MoveToVisualLine(layout, current, Math.Max(0, Math.Min(layout.Rows.Count - 1, current + direction * pageSize)));
     }
 
     private void MoveWordBackwards()
@@ -1027,6 +1045,7 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
     {
         ExitHistoryBrowsing();
         if (!undoStack.TryPop(out var snapshot)) return;
+        removedTrigger = null;
         state.Lines = snapshot.State.Lines; state.CursorLine = snapshot.State.CursorLine; state.CursorCol = snapshot.State.CursorCol;
         pastes = snapshot.Pastes; pasteCounter = snapshot.PasteCounter;
         lastAction = null; preferredVisualCol = null;
@@ -1082,34 +1101,127 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
     private SelectList CreateAutocompleteList(string prefix, List<AutocompleteItem> items)
     {
         var layout = prefix.StartsWith('/') ? new SelectListLayoutOptions(12, 32) : null;
-        var list = new SelectList(items.Select(item => new SelectItem(item.Value, item.Label, item.Description)), autocompleteMaxVisible, theme.SelectList, layout);
+        var list = new SelectList(items.Select(item => new SelectItem(item.Value, item.Label, item.Description, item.Trigger)), autocompleteMaxVisible, theme.SelectList, layout);
         list.OnSelect = selected =>
         {
             if (autocompleteProvider is null) return;
-            PushUndoSnapshot(); lastAction = null;
-            ApplyCompletionResult(autocompleteProvider.ApplyCompletion(state.Lines, state.CursorLine, state.CursorCol, new(selected.Value, selected.Label, selected.Description), autocompletePrefix));
+            var currentPrefix = CurrentAutocompletePrefix();
+            if (currentPrefix is not null)
+                InsertCompletion(new(selected.Value, selected.Label, selected.Description, selected.Trigger), currentPrefix);
             CancelAutocomplete();
             OnChange?.Invoke(GetText());
         };
         return list;
     }
 
+    private bool IsInTriggerContext() => MatchesTriggerPattern(CompletionTextBeforeCursor());
+
+    private string CompletionTextBeforeCursor()
+    {
+        var (lines, col, _) = CompletionView();
+        var line = state.CursorLine < lines.Count ? lines[state.CursorLine] : "";
+        return line[..Math.Min(col, line.Length)];
+    }
+
+    private static bool IsRemovedTriggerToken(string token) =>
+        token.StartsWith('"') ? token.IndexOf('"', 1) == -1 : !token.Any(AutocompleteTokens.IsSeparator);
+
+    private (List<string> Lines, int CursorCol, RemovedTrigger? Trigger) CompletionView()
+    {
+        var lines = state.Lines;
+        var cursorLine = state.CursorLine;
+        var cursorCol = state.CursorCol;
+        var trigger = removedTrigger;
+        if (trigger is null) return (lines, cursorCol, null);
+        var line = cursorLine < lines.Count ? lines[cursorLine] : "";
+        if (trigger.Line != cursorLine || cursorCol < trigger.Col || trigger.Col > line.Length || !line.StartsWith(trigger.Before, StringComparison.Ordinal))
+        {
+            removedTrigger = null;
+            return (lines, cursorCol, null);
+        }
+        var token = line[trigger.Col..cursorCol];
+        if (!token.StartsWith(trigger.Inserted, StringComparison.Ordinal) || !IsRemovedTriggerToken(token))
+        {
+            removedTrigger = null;
+            return (lines, cursorCol, null);
+        }
+        var viewLines = new List<string>(lines);
+        viewLines[cursorLine] = trigger.Before + trigger.Trigger + line[trigger.Col..];
+        return (viewLines, cursorCol + trigger.Trigger.Length, trigger);
+    }
+
+    private void InsertCompletion(AutocompleteItem item, string prefix)
+    {
+        if (autocompleteProvider is null) return;
+        PushUndoSnapshot();
+        lastAction = null;
+        var view = CompletionView();
+        var cursorLine = state.CursorLine;
+        var result = autocompleteProvider.ApplyCompletion(view.Lines, cursorLine, view.CursorCol, item, prefix);
+        state.Lines = [.. result.Lines];
+        state.CursorLine = result.CursorLine;
+        SetCursorCol(result.CursorCol);
+        removedTrigger = null;
+
+        var start = view.CursorCol - prefix.Length;
+        var line = cursorLine < result.Lines.Count ? result.Lines[cursorLine] : "";
+        var cursorCol = result.CursorCol;
+        var beforeOriginal = cursorLine < view.Lines.Count ? view.Lines[cursorLine] : "";
+        if (result.CursorLine != cursorLine || start < 0 || start > beforeOriginal.Length ||
+            !line.StartsWith(beforeOriginal[..start], StringComparison.Ordinal))
+        {
+            return;
+        }
+        if (view.Trigger is { } shown && shown.Col < start)
+        {
+            line = line[..shown.Col] + line[(shown.Col + shown.Trigger.Length)..];
+            start -= shown.Trigger.Length;
+            cursorCol -= shown.Trigger.Length;
+        }
+        if (item.Trigger is { Length: > 0 } trigger &&
+            item.Value.StartsWith(trigger, StringComparison.Ordinal) &&
+            line.AsSpan(start).StartsWith(trigger, StringComparison.Ordinal) &&
+            cursorCol >= start + trigger.Length)
+        {
+            line = line[..start] + line[(start + trigger.Length)..];
+            cursorCol -= trigger.Length;
+            var insertedLen = Math.Min(cursorCol - start, item.Value.Length - trigger.Length);
+            removedTrigger = new(trigger, cursorLine, start, line[..start], insertedLen > 0 ? line.Substring(start, insertedLen) : "");
+        }
+        state.Lines[cursorLine] = line;
+        SetCursorCol(cursorCol);
+    }
+
+    private string? CurrentAutocompletePrefix()
+    {
+        var token = autocompleteToken;
+        if (token is null || token.Start < 0 || state.CursorLine != token.Line) return null;
+        var view = CompletionView();
+        var line = token.Line < view.Lines.Count ? view.Lines[token.Line] : "";
+        if (view.CursorCol < token.Start || token.Start > line.Length || !line.StartsWith(token.Before, StringComparison.Ordinal)) return null;
+        var text = line[token.Start..view.CursorCol];
+        return text == token.Text ? token.Prefix : text;
+    }
+
     private void TryTriggerAutocomplete(bool explicitTab = false) => RequestAutocomplete(false, explicitTab);
     private void HandleTabCompletion()
     {
         if (autocompleteProvider is null) return;
-        var before = state.Lines[state.CursorLine][..state.CursorCol];
-        if (IsInSlashCommandNameContext(before)) RequestAutocomplete(false, true);
+        if (IsInSlashCommandNameContext(CompletionTextBeforeCursor())) RequestAutocomplete(false, true);
         else RequestAutocomplete(true, true);
     }
 
     private void RequestAutocomplete(bool force, bool explicitTab)
     {
         if (autocompleteProvider is null) return;
-        if (force && !autocompleteProvider.ShouldTriggerFileCompletion(state.Lines, state.CursorLine, state.CursorCol)) return;
+        if (force)
+        {
+            var view = CompletionView();
+            if (!autocompleteProvider.ShouldTriggerFileCompletion(view.Lines, state.CursorLine, view.CursorCol)) return;
+        }
         CancelAutocompleteRequest();
         var token = ++autocompleteStartToken;
-        var debounce = explicitTab || force ? 0 : MatchesDebouncePattern(state.Lines[state.CursorLine][..state.CursorCol]) ? 20 : 0;
+        var debounce = explicitTab || force ? 0 : MatchesDebouncePattern(CompletionTextBeforeCursor()) ? 20 : 0;
         if (debounce > 0) { autocompleteDebounce = Tui.Loop.SetTimeout(() => { autocompleteDebounce = null; _ = StartAutocompleteRequest(token, force, explicitTab); }, debounce); return; }
         _ = StartAutocompleteRequest(token, force, explicitTab);
     }
@@ -1134,21 +1246,27 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
     private async Task RunAutocompleteRequest(int requestId, CancellationTokenSource controller, string text, int line, int col, bool force, bool explicitTab)
     {
         if (autocompleteProvider is null) return;
+        var view = CompletionView();
         AutocompleteSuggestions? suggestions;
-        try { suggestions = await autocompleteProvider.GetSuggestionsAsync(state.Lines.ToList(), state.CursorLine, state.CursorCol, force, controller.Token); }
+        try { suggestions = await autocompleteProvider.GetSuggestionsAsync(view.Lines, state.CursorLine, view.CursorCol, force, controller.Token); }
         catch { suggestions = null; }
         if (controller.IsCancellationRequested || requestId != autocompleteRequestId || GetText() != text || state.CursorLine != line || state.CursorCol != col) return;
         autocompleteAbort = null;
         if (suggestions is null || suggestions.Items.Count == 0) { CancelAutocomplete(); Tui.RequestRender(); return; }
         if (force && explicitTab && suggestions.Items.Count == 1)
         {
-            PushUndoSnapshot(); lastAction = null;
-            ApplyCompletionResult(autocompleteProvider.ApplyCompletion(state.Lines, state.CursorLine, state.CursorCol, suggestions.Items[0], suggestions.Prefix));
+            InsertCompletion(suggestions.Items[0], suggestions.Prefix);
             OnChange?.Invoke(GetText());
             Tui.RequestRender();
             return;
         }
         autocompletePrefix = suggestions.Prefix;
+        var activeView = CompletionView();
+        var activeLine = state.CursorLine < activeView.Lines.Count ? activeView.Lines[state.CursorLine] : "";
+        var start = activeView.CursorCol - suggestions.Prefix.Length;
+        autocompleteToken = new(state.CursorLine, start, start >= 0 && start <= activeLine.Length ? activeLine[..start] : "",
+            start >= 0 && activeView.CursorCol >= start && activeView.CursorCol <= activeLine.Length ? activeLine[start..activeView.CursorCol] : "",
+            suggestions.Prefix);
         autocompleteList = CreateAutocompleteList(suggestions.Prefix, suggestions.Items);
         var best = BestMatchIndex(suggestions.Items, suggestions.Prefix);
         if (best >= 0) autocompleteList.SetSelectedIndex(best);
@@ -1162,7 +1280,7 @@ public partial class Editor : IEditorComponent, IFocusable, IMouseHandler
         autocompleteDebounce?.Dispose(); autocompleteDebounce = null;
         autocompleteAbort?.Cancel(); autocompleteAbort = null;
     }
-    private void CancelAutocomplete() { CancelAutocompleteRequest(); autocompleteState = null; autocompleteList = null; autocompletePrefix = ""; }
+    private void CancelAutocomplete() { CancelAutocompleteRequest(); autocompleteState = null; autocompleteList = null; autocompletePrefix = ""; autocompleteToken = null; }
     public bool IsShowingAutocomplete() => autocompleteState is not null;
     private void UpdateAutocomplete()
     {

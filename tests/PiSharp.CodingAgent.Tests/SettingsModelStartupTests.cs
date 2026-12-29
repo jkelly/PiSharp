@@ -27,10 +27,10 @@ internal static class SettingsModelStartupTests
         PiSharp.Agent.AgentPendingInputMode.OneAtATime, PiSharp.Agent.AgentPendingInputMode.OneAtATime, []);
     private static Task Catalog()
     {
-        var settings = Capture("{\"defaultProvider\":\"openai\",\"defaultModel\":\"o3\"}");
-        Equal("o3", new SettingsModelSelection(null, null, null).Resolve(settings).Model.Id);
+        var settings = Capture("{\"defaultProvider\":\"openai\",\"defaultModel\":\"gpt-5.6-cyber\"}");
+        Equal("gpt-5.6-cyber", new SettingsModelSelection(null, null, null).Resolve(settings).Model.Id);
         Equal("gpt-4.1", new SettingsModelSelection(null, "gpt-4.1", null).Resolve(settings).Model.Id);
-        Equal("o3", new SettingsModelSelection("openai", null, "1024").Resolve(settings).Model.Id);
+        Equal("gpt-5.6-cyber", new SettingsModelSelection("openai", null, "1024").Resolve(settings).Model.Id);
         Equal("gpt-4.1", new SettingsModelSelection("openai", "gpt-4.1", null).Resolve(Capture("{\"defaultProvider\":7,\"defaultModel\":false}")).Model.Id);
         try { _ = new SettingsModelSelection(null, null, null).Resolve(Capture("{\"defaultProvider\":\"openai\",\"defaultModel\":\"missing-model\"}")); }
         catch (LiveSessionException error) when (error.Code == "UnknownLiveModel") { return Task.CompletedTask; }
@@ -55,19 +55,19 @@ internal static class SettingsModelStartupTests
     {
         using var fixture = new Fixture();
         File.WriteAllText(fixture.User, "{\"defaultProvider\":\"openai\",\"defaultModel\":\"gpt-4.1\",\"defaultThinkingLevel\":\"high\"}");
-        File.WriteAllText(fixture.Project, "{\"defaultModel\":\"o3\",\"modelThinkingLevels\":{\"openai/o3\":\"off\"}}");
+        File.WriteAllText(fixture.Project, "{\"defaultModel\":\"gpt-5.6-cyber\",\"modelThinkingLevels\":{\"openai/gpt-5.6-cyber\":\"off\"}}");
         await using var host = new Host(fixture, ["--user-settings", fixture.User, "--project-settings", fixture.Project]);
         var state = (await host.Response("state", "get_state")).Value.GetProperty("data");
-        Equal("o3", state.GetProperty("model").GetProperty("id").GetString());
+        Equal("gpt-5.6-cyber", state.GetProperty("model").GetProperty("id").GetString());
         Equal("low", state.GetProperty("thinkingLevel").GetString());
         var levels = (await host.Response("levels", "get_available_thinking_levels")).Value.GetProperty("data").GetProperty("levels");
-        Equal("low|medium|high", string.Join('|', levels.EnumerateArray().Select(level => level.GetString())));
+        Equal("low|medium|high|xhigh|max", string.Join('|', levels.EnumerateArray().Select(level => level.GetString())));
         Equal(0, await host.Finish()); Equal("", host.Error.ToString()); Equal(0, fixture.Handler.Sends);
     }
     private static async Task Overrides()
     {
         using var fixture = new Fixture();
-        File.WriteAllText(fixture.User, "{\"defaultProvider\":\"openai\",\"defaultModel\":\"o3\",\"defaultThinkingLevel\":\"low\"}");
+        File.WriteAllText(fixture.User, "{\"defaultProvider\":\"openai\",\"defaultModel\":\"gpt-5.6-cyber\",\"defaultThinkingLevel\":\"low\"}");
         // Pi 1.1.0 resolveCliModel: a bare "gpt-4.1" is ambiguous (azure, openai) when both are authenticated, so the provider is explicit.
         await using var host = new Host(fixture, ["--user-settings", fixture.User, "--provider", "openai", "--model", "gpt-4.1", "--thinking", "high"]);
         var state = (await host.Response("state", "get_state")).Value.GetProperty("data");
@@ -95,7 +95,7 @@ internal static class SettingsModelStartupTests
     private static async Task Resume()
     {
         using var fixture = new Fixture();
-        File.WriteAllText(fixture.User, "{\"defaultProvider\":\"openai\",\"defaultModel\":\"o3\",\"defaultThinkingLevel\":\"high\"}");
+        File.WriteAllText(fixture.User, "{\"defaultProvider\":\"openai\",\"defaultModel\":\"gpt-5.6-cyber\",\"defaultThinkingLevel\":\"high\"}");
         await using (var created = new Host(fixture, ["--user-settings", fixture.User], "new-lazy"))
         {
             Equal("high", (await created.Response("first", "get_state")).Value.GetProperty("data").GetProperty("thinkingLevel").GetString());
@@ -106,7 +106,7 @@ internal static class SettingsModelStartupTests
         // Resume tests require an independently durable input, not the retired host's volatile setup checkpoint.
         await fixture.SeedDurableSession();
         Equal(true, File.Exists(fixture.Session));
-        File.WriteAllText(fixture.User, "{\"defaultProvider\":\"openai\",\"defaultModel\":\"o3\",\"defaultThinkingLevel\":\"low\"}");
+        File.WriteAllText(fixture.User, "{\"defaultProvider\":\"openai\",\"defaultModel\":\"gpt-5.6-cyber\",\"defaultThinkingLevel\":\"low\"}");
         await using (var resumed = new Host(fixture, ["--user-settings", fixture.User], "open"))
         {
             Equal("high", (await resumed.Response("resumed", "get_state")).Value.GetProperty("data").GetProperty("thinkingLevel").GetString());
@@ -122,7 +122,7 @@ internal static class SettingsModelStartupTests
     private static async Task MissingSession()
     {
         using var fixture = new Fixture();
-        await using var host = new Host(fixture, ["--provider", "openai", "--model", "o3"], "open");
+        await using var host = new Host(fixture, ["--provider", "openai", "--model", "gpt-5.6-cyber"], "open");
         try { await host.Response("missing", "get_state"); }
         catch (InvalidOperationException error) when (error.Message.StartsWith("RPC host completed before missing/get_state", StringComparison.Ordinal))
         {
@@ -155,7 +155,7 @@ internal static class SettingsModelStartupTests
             await using var store = await SessionLogStore.CreateNewAsync(Session, header);
             await store.AppendAsync([
                 codec.Parse(JsonSerializer.Serialize(new { type = "model_change", id = "model", parentId = (string?)null,
-                    timestamp, provider = "openai", modelId = "o3" })),
+                    timestamp, provider = "openai", modelId = "gpt-5.6-cyber" })),
                 codec.Parse(JsonSerializer.Serialize(new { type = "thinking_level_change", id = "thinking", parentId = "model",
                     timestamp, thinkingLevel = "high" }))]);
         }

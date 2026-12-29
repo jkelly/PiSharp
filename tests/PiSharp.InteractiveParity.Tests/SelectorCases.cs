@@ -360,13 +360,13 @@ internal static class SelectorCases
                 "Shift+Tab cycles thinking levels in-session", "",
                 "> ", "",
                 "    off       No reasoning",
-                "→ ✓ low       Light reasoning (~2k tokens)",
-                "    high      Deep reasoning (~16k tokens) · default", "",
+                "→ ✓ low       Light reasoning",
+                "    high      Deep reasoning · default", "",
                 "  Enter to select · Ctrl+S to set as default · Escape/Ctrl+C to cancel",
                 Rule(80),
             ], selector.Render(80), "thinking selector");
             foreach (var ch in "deep") selector.HandleInput(ch.ToString());
-            Equal("→   high      Deep reasoning (~16k tokens) · default", Strip(selector.Render(80))[8].TrimEnd(), "filtered by description");
+            Equal("→   high      Deep reasoning · default", Strip(selector.Render(80))[8].TrimEnd(), "filtered by description");
             selector.HandleInput("\r");
             Equal("high", selected, "enter selects the filtered level");
         }));

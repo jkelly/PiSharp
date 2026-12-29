@@ -181,21 +181,21 @@ internal static class Sync160ToolsCases
         Check(!result.IsError, "read failed: " + result.ContentValue);
         var content = result.ContentValue.Value;
         Equal(2, content.GetArrayLength());
-        Equal("Read image file [image/png]", content[0].GetProperty("text").GetString());
+        Equal("Read image file text-model.png [image/png]", content[0].GetProperty("text").GetString());
         Equal("image", content[1].GetProperty("type").GetString()); Equal("image/png", content[1].GetProperty("mimeType").GetString());
         Equal("""{"imageUnsupportedByModel":"text-only"}""", result.Details.ToString());
-        Equal("Read image file [image/png]", result.StructuredContent!.Value.GetProperty("note").GetString());
+        Equal("Read image file text-model.png [image/png]", result.StructuredContent!.Value.GetProperty("note").GetString());
 
         // A host that reports only "no image input" still marks the result.
         result = await Read(new() { CurrentModelSupportsImages = () => false });
-        Equal("Read image file [image/png]", result.ContentValue.Value[0].GetProperty("text").GetString());
+        Equal("Read image file text-model.png [image/png]", result.ContentValue.Value[0].GetProperty("text").GetString());
         Equal(ReadWriteTools.UnnamedModel, result.Details.Value.GetProperty(ReadWriteTools.ImageUnsupportedByModelProperty).GetString());
 
         // A vision model, or no model: details stay absent.
         foreach (var supports in new bool?[] { true, null })
         {
             result = await Read(new() { CurrentModelSupportsImages = () => supports, CurrentModelId = () => "some-model" });
-            Equal("Read image file [image/png]", result.ContentValue.Value[0].GetProperty("text").GetString());
+            Equal("Read image file text-model.png [image/png]", result.ContentValue.Value[0].GetProperty("text").GetString());
             Check(!result.HasProperty("details"), "details must be absent for " + (supports?.ToString() ?? "no model"));
         }
 
@@ -204,7 +204,7 @@ internal static class Sync160ToolsCases
         await File.WriteAllBytesAsync(Path.Combine(temp.Root, "broken.bmp"), rle);
         result = await Read(new() { CurrentModelSupportsImages = () => false, CurrentModelId = () => "text-only" }, "broken.bmp");
         Equal(1, result.ContentValue.Value.GetArrayLength());
-        Equal("Read image file [image/bmp]\n[Image omitted: could not be converted to a supported inline image format.]",
+        Equal("Read image file broken.bmp [image/bmp]\n[Image omitted: could not be converted to a supported inline image format.]",
             result.ContentValue.Value[0].GetProperty("text").GetString());
         Check(!result.HasProperty("details"), "an omitted image carries no details");
     }

@@ -53,6 +53,9 @@ public sealed record CodemodeToolOptions
     public int? InlineBudget { get; init; }
     /// <summary>Give scripts <c>models.*</c>: the model catalog, classifiers, and image generation. Default true.</summary>
     public bool? Models { get; init; }
+    /// <summary>The token budget of a script's output when its options line sets no <c>max_output_tokens</c>; default
+    /// <see cref="CodemodeOutput.DefaultMaxOutputTokens"/>. Read when a script starts; a rerun keeps the budget its script started with.</summary>
+    public int? MaxOutputTokens { get; init; }
     /// <summary>Host functions scripts call as globals (upstream <c>@internal</c>).</summary>
     internal IReadOnlyList<CodemodeGlobal>? Globals { get; init; }
     /// <summary>Test seam: called with each run right after <see cref="CodemodeSandbox.Start"/> returns it, as upstream's tests wrap
@@ -151,7 +154,8 @@ public static class DurableCodemode
     }
 
     /// <summary>The <c>codemode</c> extension (upstream <c>createCodemodeExtension</c>): the code mode tool, the internal tools behind
-    /// <c>models.*</c>, and the <c>codemode</c> prompt section listing the tools scripts can call.</summary>
+    /// <c>models.*</c>, the <c>codemode</c> prompt section listing the tools scripts can call, and a hint on the model's direct calls of
+    /// those tools.</summary>
     public static Extension CreateExtension(CodemodeToolOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -160,6 +164,8 @@ public static class DurableCodemode
         {
             Name = "codemode",
             Tools = [CreateTool(options), .. options.Models == false ? [] : CodemodeModels.CreateModelTools()],
+            Tasks = [CodemodeDeadline.Task],
+            Hooks = [Define.Hook(HarnessTasks.ToolTask, new ToolHooks { AfterTool = ScriptOnlyHintAsync })],
             Sections =
             [
                 Define.Section("codemode", (input, _) =>
@@ -175,6 +181,29 @@ public static class DurableCodemode
             ],
         });
     }
+
+    private static async Task<ToolExecutionResult?> ScriptOnlyHintAsync(JsonObjectValue call, ToolExecutionResult result, IHookApi api,
+        DurableContext context)
+    {
+        if (call.ContainsKey("parent")) return null;
+        var name = ((JsonStringValue)call["name"]).Value;
+        if (name.StartsWith(CodemodeModels.InternalPrefix, StringComparison.Ordinal)) return null;
+        var diagnostics = result.Diagnostics ?? [];
+        var index = -1;
+        for (var i = diagnostics.Length - 1; i >= 0; i--)
+        {
+            if (diagnostics[i].Code == "tool_unavailable") { index = i; break; }
+        }
+        if (index == -1) return null;
+        Agent? agent = null;
+        try { agent = await api.AgentAsync(context).ConfigureAwait(false); }
+        catch (Exception) { }
+        if (agent is null || !agent.Tools.Any(tool => tool.Name == ToolName) ||
+            agent.Tools.Any(tool => tool.Name == name) || !agent.Callable.Any(tool => tool.Name == name))
+            return null;
+        var message = $"Tool {name} is not available as a direct tool call: call it from a {ToolName} script, as `await tools.{CodemodeIdentifier.ToIdentifier(name)}(args)`";
+        return result with { Diagnostics = diagnostics.SetItem(index, diagnostics[index] with { Message = message }) };
+    }
 }
 
 /// <summary>One execution of the code mode tool: a first run, or a rerun after a restart that replays the journal (upstream
@@ -186,10 +215,9 @@ internal sealed class DurableCodemodeCall
     private const int MaxTruncationExamples = 5;
     private const int MaxTruncationMessageChars = 2048;
 
-    /// <summary>One tool as the script sees it: <c>tools.&lt;jsName&gt;</c>. <c>Structured</c>: the tool declares a structured output schema,
-    /// so an error result with a value resolves with it. <c>Hidden</c>: an internal tool of this extension, which scripts reach only through a
-    /// global such as <c>models.classify()</c>.</summary>
-    private sealed record DeclaredTool(string Name, string JsName, string Description, bool Structured, bool Hidden);
+    /// <summary>One tool as the script sees it: <c>tools.&lt;jsName&gt;</c>. <c>Hidden</c>: an internal tool of this extension, which scripts
+    /// reach only through a global such as <c>models.classify()</c>.</summary>
+    private sealed record DeclaredTool(string Name, string JsName, string Description, bool Hidden);
 
     /// <summary>What a call starts with; a rerun starts the VM from exactly this (the JSON is upstream's <c>Start</c>).</summary>
     private sealed record StartData(JsonNumberValue Version, double StartedAt, uint Seed, string? Fingerprint, double? Deadline,
@@ -210,6 +238,14 @@ internal sealed class DurableCodemodeCall
         public string Status { get; set; } = "running";
         public double? DurationMs { get; set; }
         public string? Error { get; set; }
+        public JsonObjectValue? Subject { get; set; }
+    }
+
+    private enum EarlierKind { None, Same, Ended, Other }
+    private sealed record Earlier(EarlierKind Kind, double EndedAt = 0, string? Made = null)
+    {
+        public static Earlier None { get; } = new(EarlierKind.None);
+        public static Earlier Same { get; } = new(EarlierKind.Same);
     }
 
     private sealed record Finished(long Id, double At, CodemodeOutcome Outcome, JsonObjectValue? Global);
@@ -268,12 +304,27 @@ internal sealed class DurableCodemodeCall
     private int truncatedCalls;
     /// <summary>Completes once the VM's fingerprint is checked or recorded; nothing is delivered or admitted before.</summary>
     private readonly TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    /// <summary>Live tool calls whose result the script has not got yet, admitted under their keys: VM call ID to task.</summary>
+    private readonly Dictionary<long, TaskId> outstanding = [];
+    /// <summary>The VM's last report that it waits: having processed result <c>Seq</c>, it had issued <c>Issued</c> calls.</summary>
+    private (long Seq, long Issued)? idle;
+    /// <summary>The park, once the call decided to park (first decision wins).</summary>
+    private ToolPark? parked;
+    /// <summary>The nested calls' slot statuses, and a call when one may have parked; armed at the first script that could park.</summary>
+    private readonly NestedStatusWatch statuses;
+    /// <summary>Calls of <c>outstanding</c> not seen parked since admitted, in call order.</summary>
+    private readonly List<long> unverified = [];
+    /// <summary>Whether this attempt may park: a timed script only with a live deadline timer to wake it.</summary>
+    private bool parkable = true;
+    /// <summary>The deadline task an earlier park of this call created; a commit that decides the outcome disarms it.</summary>
+    private TaskId? deadline;
 
     public DurableCodemodeCall(CodemodeToolOptions options, IToolExecutionApi api, DurableContext context)
     {
         this.options = options;
         this.api = api;
         this.context = context;
+        statuses = new NestedStatusWatch(api, () => Post(CheckPark));
     }
 
     private double Now() => api.Now();
@@ -307,14 +358,24 @@ internal sealed class DurableCodemodeCall
     }
 
     public Task<ToolExecutionResult> ExecuteAsync(string source) =>
-        Task.Factory.StartNew(() => ExecuteCoreAsync(source), CancellationToken.None, TaskCreationOptions.DenyChildAttach, loop).Unwrap();
+        Task.Factory.StartNew(async () =>
+        {
+            try
+            {
+                return await ExecuteCoreAsync(source);
+            }
+            finally
+            {
+                await statuses.StopAsync();
+            }
+        }, CancellationToken.None, TaskCreationOptions.DenyChildAttach, loop).Unwrap();
 
     private async Task<ToolExecutionResult> ExecuteCoreAsync(string source)
     {
         var parsed = CodemodeSource.Parse(source);
         var agent = await api.AgentAsync(context);
         var tools = agent.Callable.Select(tool => new DeclaredTool(tool.Name, CodemodeIdentifier.ToIdentifier(tool.Name), CodemodeDescribe.SampleOf(tool),
-            tool.StructuredOutputSchema is not null, tool.Name.StartsWith(CodemodeModels.InternalPrefix, StringComparison.Ordinal))).ToImmutableArray();
+            tool.Name.StartsWith(CodemodeModels.InternalPrefix, StringComparison.Ordinal))).ToImmutableArray();
         IEnumerable<string> models = options.Models == false ? [] : [.. CodemodeModels.CatalogGlobals, .. CodemodeModels.ModelCallGlobals];
         ImmutableArray<(string Name, bool Spread)> globals =
         [
@@ -338,7 +399,8 @@ internal sealed class DurableCodemodeCall
         [
             KeyValuePair.Create("name", (JsonValue)global.Name), KeyValuePair.Create("spread", (JsonValue)global.Spread),
         ])))));
-        startJson.Add(KeyValuePair.Create("maxOutputTokens", (JsonValue)(double)(parsed.Options.MaxOutputTokens ?? CodemodeOutput.DefaultMaxOutputTokens)));
+        startJson.Add(KeyValuePair.Create("maxOutputTokens",
+            (JsonValue)(double)(parsed.Options.MaxOutputTokens ?? options.MaxOutputTokens ?? CodemodeOutput.DefaultMaxOutputTokens)));
 
         var found2 = await api.CommitAsync<(JsonValue? Done, JsonValue? Start, JsonValue? Journal, bool Rerun)>(async tx =>
         {
@@ -366,13 +428,15 @@ internal sealed class DurableCodemodeCall
         // A loop, not spread arguments: a journal can hold more entries than a call takes arguments.
         durableIssued = replayed.Aggregate(firstIssued ?? 0, (max, entry) => Math.Max(max, entry.IssuedAfter ?? 0));
 
+        if (start.Deadline is { } deadlineUntil) await FindDeadlineAsync(deadlineUntil);
+
         if (start.Version.Value != DurableCodemode.ModuleVersion)
         {
             return await Decide(ErrorResult(
                 $"The script cannot resume: it started under code mode version {start.Version.ToJson()}, this is {DurableCodemode.ModuleVersion}."));
         }
-        double? remaining = start.Deadline is { } deadline ? deadline - Now() : null;
-        if (remaining is <= 0) return await Decide(ErrorResult("Script timed out: its deadline passed while it was interrupted."));
+        double? remaining = start.Deadline is { } deadlineAt ? deadlineAt - Now() : null;
+        if (remaining is <= 0) return await TimedOutAsync();
 
         using var onAbort = context.CancellationToken.Register(() => Post(AbortFromContext));
         if (context.IsCancellationRequested) AbortFromContext();
@@ -400,6 +464,7 @@ internal sealed class DurableCodemodeCall
         if (failure is not null) ExceptionDispatchInfo.Throw(failure);
         if (ended is not null) return ended;
         context.ThrowIfCancellationRequested();
+        if (parked is not null) return await ParkAsync(parked);
         // Aborted, but not by this call: the host closed the sandbox, for example while shutting down before closing the Harness. That
         // decides nothing about the script: store nothing and end with this invocation, so a later attempt replays it.
         if (!outcome.Ok && outcome.Error?.Kind == CodemodeErrorKind.Aborted && !controllerAborted)
@@ -435,7 +500,6 @@ internal sealed class DurableCodemodeCall
         KeyValuePair.Create("name", (JsonValue)tool.Name),
         KeyValuePair.Create("jsName", (JsonValue)tool.JsName),
         KeyValuePair.Create("description", (JsonValue)tool.Description),
-        .. tool.Structured ? new[] { KeyValuePair.Create("structured", (JsonValue)true) } : [],
         .. tool.Hidden ? new[] { KeyValuePair.Create("hidden", (JsonValue)true) } : [],
     ]);
 
@@ -450,7 +514,6 @@ internal sealed class DurableCodemodeCall
         OptionalNumber(value, "deadline"),
         [.. ((JsonArrayValue)value["tools"]).Cast<JsonObjectValue>().Select(tool => new DeclaredTool(((JsonStringValue)tool["name"]).Value,
             ((JsonStringValue)tool["jsName"]).Value, ((JsonStringValue)tool["description"]).Value,
-            tool.TryGetValue("structured", out var structured) && structured is JsonBooleanValue { Value: true },
             tool.TryGetValue("hidden", out var hidden) && hidden is JsonBooleanValue { Value: true }))],
         value.TryGetValue("pendingNamespaces", out var pending) ? [.. ((JsonArrayValue)pending).Cast<JsonStringValue>().Select(ns => ns.Value)] : [],
         [.. ((JsonArrayValue)value["globals"]).Cast<JsonObjectValue>().Select(global => (((JsonStringValue)global["name"]).Value,
@@ -508,12 +571,40 @@ internal sealed class DurableCodemodeCall
 
     // ─── deciding ───────────────────────────────────────────────────────────
 
+    private async Task<ToolExecutionResult> TimedOutAsync()
+    {
+        var ids = new List<long>();
+        for (long id = 1; id <= durableIssued; id++)
+        {
+            var snap = await api.SnapshotAsync(HarnessTasks.NestedCallDoc, api.TaskId, $"c{id}", context);
+            if (snap is not null && snap.TryGetValue("taskId", out var tid) && tid is JsonNumberValue) ids.Add(id);
+        }
+        await api.CommitAsync(async tx =>
+        {
+            foreach (var id in ids)
+            {
+                var member = await tx.DocAsync(HarnessTasks.NestedCallDoc, api.TaskId, $"c{id}", JsonObjectValue.Empty);
+                var taskRecord = await tx.GetTaskAsync(TaskId.FromNumber((long)((JsonNumberValue)member.Get("taskId")!).Value));
+                var input = (JsonObjectValue)taskRecord!.Input;
+                var made = (JsonObjectValue)input["call"];
+                var call = new CodemodeHostCall(id, CodemodeCallTarget.Tool, ((JsonStringValue)made["name"]).Value,
+                    made.TryGetValue("arguments", out var arguments) ? arguments.ToData() : null);
+                StartedRow(call);
+                if (member.Get("result") is { } storedResult and not JsonNullValue)
+                    Record(call, NestedToolExecutionResult.FromJson(storedResult));
+            }
+        }, context);
+        return await Complete(new CodemodeResult(false, null, [], [], CodemodeStoreWrites.Empty,
+            new CodemodeError(CodemodeErrorKind.Timeout, "its deadline passed while it was not running.")));
+    }
+
     /// <summary>Store an outcome the call decided, and end the VM if it runs; returns the outcome.</summary>
     private async Task<ToolExecutionResult> Decide(ToolExecutionResult decided)
     {
         var result = decided with { Details = DetailsJson(null) };
         await api.CommitAsync(async tx =>
         {
+            if (deadline is { } timer) await CodemodeDeadline.DisarmAsync(tx, timer);
             var runDoc = await tx.DocAsync(DurableCodemode.RunDoc, api.TaskId);
             if (runDoc.Get("result") is null or JsonNullValue) runDoc.Set("result", ResultJson(result));
         }, context);
@@ -544,14 +635,94 @@ internal sealed class DurableCodemodeCall
         Abort(message);
     }
 
-    /// <summary>Whether nothing more may happen: the run has its outcome, or the call decided or failed.</summary>
-    private bool Stopped => ended is not null || failure is not null || run?.Finished == true;
+    /// <summary>Whether nothing more may happen: the run has its outcome (a park stops it too), or the call decided or failed.</summary>
+    private bool Stopped => ended is not null || failure is not null || parked is not null || run?.Finished == true;
 
     private void Fail(Exception error)
     {
         if (failure is not null) return;
         failure = error;
         Abort(DurableErrors.MessageOf(error));
+    }
+
+    private async Task FindDeadlineAsync(double until)
+    {
+        var snap = await api.SnapshotAsync(HarnessTasks.NestedCallDoc, api.TaskId, CodemodeDeadline.Key, context);
+        deadline = snap is not null && snap.TryGetValue("taskId", out var tid) && tid is JsonNumberValue id ? TaskId.FromNumber((long)id.Value) : null;
+        if (api.Registry.GetTask(CodemodeDeadline.Task.Definition.Name) is null)
+        {
+            parkable = false;
+            return;
+        }
+        if (deadline is not { } timer) return;
+        var status = (await api.GetTaskAsync(timer, context))?.State.Status;
+        if (status == DurableTaskStatus.Terminal && Now() < until) parkable = false;
+    }
+
+    private void CheckPark()
+    {
+        if (!MayPark()) return;
+        if (!statuses.Armed)
+        {
+            _ = statuses.ArmAsync(context).ContinueWith(task => Post(() =>
+            {
+                if (task.IsFaulted)
+                {
+                    if (!Stopped) Fail(task.Exception!.InnerException!);
+                }
+                else CheckPark();
+            }), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            return;
+        }
+        if (!AllParked()) return;
+        parked = ToolPark.Waiting([.. outstanding.Values], JoinPolicy.Any);
+        Abort("The script parked");
+    }
+
+    private bool MayPark() =>
+        parkable &&
+        !Stopped &&
+        !context.IsCancellationRequested &&
+        released &&
+        !replaying &&
+        idle is { } currentIdle && currentIdle.Seq == journalLength &&
+        !committing &&
+        queue.Count == 0 &&
+        acks.Count == 0 &&
+        outstanding.Count > 0 &&
+        outstanding.Count == issued - journalLength;
+
+    private bool AllParked()
+    {
+        for (var i = 0; i < unverified.Count;)
+        {
+            var id = unverified[i];
+            if (!NestedStatusWatch.ParkedStatus(statuses.Status(outstanding[id]))) return false;
+            unverified.RemoveAt(i);
+        }
+        foreach (var (id, task) in outstanding)
+        {
+            if (!NestedStatusWatch.ParkedStatus(statuses.Status(task)))
+            {
+                if (!unverified.Contains(id)) unverified.Add(id);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private async Task<ToolPark> ParkAsync(ToolPark wait)
+    {
+        if (start.Deadline is not { } until) return wait;
+        if (deadline is not { } timer)
+        {
+            timer = await api.CreateTaskAsync(CodemodeDeadline.Task,
+                JsonValue.Object([new("until", until)]),
+                new TaskOptions(TaskOwnership.Task(api.TaskId)),
+                CodemodeDeadline.Key, context);
+            deadline = timer;
+        }
+        return ToolPark.Waiting([.. wait.On, timer], wait.Policy ?? JoinPolicy.Any, wait.Checkpoint);
     }
 
     /// <summary>Upstream's <c>controller.abort(reason)</c>: the first abort wins.</summary>
@@ -589,6 +760,7 @@ internal sealed class DurableCodemodeCall
         var writes = result.Ok ? result.StoreWrites : null;
         return await api.CommitAsync(async tx =>
         {
+            if (deadline is { } timer) await CodemodeDeadline.DisarmAsync(tx, timer);
             var runDoc = await tx.DocAsync(DurableCodemode.RunDoc, api.TaskId);
             if (runDoc.Get("result") is { } stored and not JsonNullValue) return ResultFromJson(stored);
             runDoc.Set("result", ResultJson(tool));
@@ -795,6 +967,7 @@ internal sealed class DurableCodemodeCall
         }
         if (!acks.ContainsKey(seq)) ackOrder.Add(seq);
         acks[seq] = count;
+        idle = (seq, count);
         if (!replaying)
         {
             // A rerun without a journal: every call an earlier attempt could have admitted is made by now.
@@ -833,30 +1006,42 @@ internal sealed class DurableCodemodeCall
             if (Stopped || released) return;
             var calls = held;
             held = [];
+            var launched = new List<CodemodeHostCall>();
+            var endedCalls = new List<(CodemodeHostCall Call, double At)>();
             if (rerun)
             {
-                foreach (var call in calls)
+                List<Earlier> found;
+                try
                 {
-                    string? other;
-                    try
+                    found = await EarlierAsync(calls);
+                }
+                catch (Exception error)
+                {
+                    Fail(error);
+                    return;
+                }
+                if (Stopped) return;
+                for (var index = 0; index < calls.Count; index++)
+                {
+                    var call = calls[index];
+                    var made = found[index];
+                    if (made.Kind == EarlierKind.Other)
                     {
-                        other = await Earlier(call);
-                    }
-                    catch (Exception error)
-                    {
-                        Fail(error);
+                        Diverge($"call {call.Id} is {Describe(call)}, but was {made.Made}");
                         return;
                     }
-                    if (Stopped) return;
-                    if (other is not null)
-                    {
-                        Diverge($"call {call.Id} is {Describe(call)}, but was {other}");
-                        return;
-                    }
+                    if (made.Kind == EarlierKind.Ended) endedCalls.Add((call, made.EndedAt));
+                    else launched.Add(call);
                 }
             }
+            else launched.AddRange(calls);
+            if (endedCalls.Count > 0)
+            {
+                endedCalls.Sort((a, b) => a.At.CompareTo(b.At) is var cmp && cmp != 0 ? cmp : a.Call.Id.CompareTo(b.Call.Id));
+                if (!await DeliverEndedAsync([.. endedCalls.Select(entry => entry.Call)])) return;
+            }
             released = true;
-            waiting.AddRange(calls);
+            waiting.AddRange(launched);
             waiting.AddRange(held);
             held = [];
             LaunchCovered();
@@ -865,6 +1050,29 @@ internal sealed class DurableCodemodeCall
         {
             Fail(error);
         }
+    }
+
+    private async Task<bool> DeliverEndedAsync(List<CodemodeHostCall> calls)
+    {
+        var outcomes = new List<CodemodeOutcome>(calls.Count);
+        foreach (var call in calls)
+        {
+            try
+            {
+                outcomes.Add(await CallTool(call));
+            }
+            catch (Exception error)
+            {
+                FailedCall(call, error);
+                return false;
+            }
+            if (Stopped) return false;
+        }
+        var at = Now();
+        for (var index = 0; index < calls.Count; index++)
+            queue.Add(new Finished(calls[index].Id, at, outcomes[index], null));
+        _ = Pump();
+        return true;
     }
 
     /// <summary>Launch the waiting calls whose issued count is committed.</summary>
@@ -880,18 +1088,41 @@ internal sealed class DurableCodemodeCall
         });
     }
 
-    /// <summary>The call an earlier attempt made under this call's key, when it is another one: another target, tool, or arguments.</summary>
-    private async Task<string?> Earlier(CodemodeHostCall call)
+    private async Task<List<Earlier>> EarlierAsync(List<CodemodeHostCall> calls)
     {
-        var state = await api.SnapshotAsync(HarnessTasks.NestedCallDoc, api.TaskId, $"c{call.Id}", context);
-        if (state is null || !state.TryGetValue("taskId", out var taskId) || taskId is not JsonNumberValue id) return null;
-        var input = (await api.GetTaskAsync(new TaskId((long)id.Value), context))?.Input as JsonObjectValue;
-        if (input is null || !input.TryGetValue("kind", out var kind) || kind is not JsonStringValue { Value: "nested" }) return null;
-        var made = (JsonObjectValue)input["call"];
-        var madeName = ((JsonStringValue)made["name"]).Value;
-        var madeArguments = made.TryGetValue("arguments", out var arguments) ? arguments : null;
-        if (call.Target == CodemodeCallTarget.Tool && madeName == call.Name && SameJson(madeArguments, ToValue(call.Args) ?? JsonObjectValue.Empty)) return null;
-        return $"tools.{madeName}({madeArguments?.ToJson()})";
+        var keyed = new List<TaskId?>(calls.Count);
+        foreach (var call in calls)
+        {
+            var snap = await api.SnapshotAsync(HarnessTasks.NestedCallDoc, api.TaskId, $"c{call.Id}", context);
+            keyed.Add(snap is not null && snap.TryGetValue("taskId", out var tid) && tid is JsonNumberValue id ? TaskId.FromNumber((long)id.Value) : null);
+        }
+        var records = await api.CommitAsync(async tx =>
+        {
+            var list = new TaskRecord?[keyed.Count];
+            for (var index = 0; index < keyed.Count; index++)
+                list[index] = keyed[index] is { } id ? await tx.GetTaskAsync(id) : null;
+            return list;
+        }, context);
+        var result = new List<Earlier>(calls.Count);
+        for (var index = 0; index < calls.Count; index++)
+        {
+            var call = calls[index];
+            var record = records[index];
+            var input = record?.Input as JsonObjectValue;
+            if (record is null || input is null || !input.TryGetValue("kind", out var kind) || kind is not JsonStringValue { Value: "nested" })
+            {
+                result.Add(Earlier.None);
+                continue;
+            }
+            var made = (JsonObjectValue)input["call"];
+            var madeName = ((JsonStringValue)made["name"]).Value;
+            var madeArguments = made.TryGetValue("arguments", out var arguments) ? arguments : null;
+            if (call.Target == CodemodeCallTarget.Tool && madeName == call.Name && SameJson(madeArguments, ToValue(call.Args) ?? JsonObjectValue.Empty))
+                result.Add(record.State.Status == DurableTaskStatus.Terminal ? new Earlier(EarlierKind.Ended, record.EndedAt ?? 0) : Earlier.Same);
+            else
+                result.Add(new Earlier(EarlierKind.Other, Made: $"tools.{madeName}({madeArguments?.ToJson()})"));
+        }
+        return result;
     }
 
     /// <summary>Run one live call and journal its result.</summary>
@@ -921,17 +1152,22 @@ internal sealed class DurableCodemodeCall
         }
         catch (Exception error)
         {
-            // Stopped meanwhile: the outcome is decided, or a waiting model call gave up.
-            if (Stopped) return;
-            if (context.IsCancellationRequested) Fail(error);
-            // A key an earlier attempt admitted with another tool or other arguments: this attempt took another path.
-            else Diverge($"call {call.Id} is {Describe(call)}: {DurableErrors.MessageOf(error)}");
+            FailedCall(call, error);
             return;
         }
-        // A result after the outcome is decided has nowhere to go, and the call's API has ended.
+        // A result after the outcome is decided, or after a park, has nowhere to go; the next attempt reads it by key.
         if (Stopped) return;
         queue.Add(new Finished(call.Id, Now(), outcome, global));
         _ = Pump();
+    }
+
+    private void FailedCall(CodemodeHostCall call, Exception error)
+    {
+        // Stopped meanwhile: the outcome is decided, the call parked, or a waiting model call gave up.
+        if (Stopped) return;
+        if (context.IsCancellationRequested) Fail(error);
+        // A key an earlier attempt admitted with another tool or other arguments: this attempt took another path.
+        else Diverge($"call {call.Id} is {Describe(call)}: {DurableErrors.MessageOf(error)}");
     }
 
     private async Task<CodemodeOutcome> CallTool(CodemodeHostCall call)
@@ -953,12 +1189,36 @@ internal sealed class DurableCodemodeCall
         try
         {
             var ns = start.Tools.Any(tool => tool.Name == call.Name) ? null : CodemodeDiscovery.PendingNamespaceOf(call.Name, start.PendingNamespaces);
-            result = await ToolExecutionApi.ExecuteToolAsync(api, call.Name, args, context, new NestedCallOptions { Key = $"c{call.Id}", Namespace = ns });
+            var nested = await ToolExecutionApi.StartToolAsync(api, call.Name, args, context, new NestedCallOptions { Key = $"c{call.Id}", Namespace = ns });
+            var live = !replayIndex.ContainsKey(call.Id);
+            if (live)
+            {
+                outstanding[call.Id] = nested.TaskId;
+                if (!unverified.Contains(call.Id)) unverified.Add(call.Id);
+                CheckPark();
+            }
+            try
+            {
+                result = await nested.ResultAsync(context);
+            }
+            finally
+            {
+                if (live)
+                {
+                    outstanding.Remove(call.Id);
+                    unverified.Remove(call.Id);
+                }
+            }
         }
         finally
         {
             if (model) ReleaseModelSlot();
         }
+        return Record(call, result);
+    }
+
+    private CodemodeOutcome Record(CodemodeHostCall call, NestedToolExecutionResult result)
+    {
         if (call.Name == CodemodeModels.GenerateImagesTool) generatedImages += CountImages(result.StructuredOutput);
         var structured = result.Structured;
         if (!structured && !result.Diagnostics.IsDefaultOrEmpty && !Stopped) NoteTruncation(call, result.Diagnostics);
@@ -1003,12 +1263,14 @@ internal sealed class DurableCodemodeCall
         rows[call.Id] = new Row(call.Id, name, JsString.Cut(args, ArgsPreviewChars));
     }
 
-    /// <summary>The call ended: an error result is an error row, also when the script got its value (bash's nonzero exit).</summary>
+    /// <summary>The call ended: its row gets its status, duration, error, and subject. An error result is an error row, also when the script
+    /// got its value (bash's nonzero exit).</summary>
     private void FinishRow(long id, CodemodeOutcome outcome, NestedToolExecutionResult result)
     {
         if (!rows.TryGetValue(id, out var row)) return;
         row.Status = result.IsError ? "error" : "ok";
         if (result.DurationMs is { } duration) row.DurationMs = duration;
+        if (result.Subject is not null) row.Subject = result.Subject;
         var errors = result.Diagnostics.Where(diagnostic => diagnostic.Severity == ToolDiagnosticSeverity.Error).Select(diagnostic => diagnostic.Message);
         var error = !outcome.Ok ? outcome.Message! : string.Join("\n", errors);
         if (result.IsError && error.Length != 0) row.Error = JsString.Cut(error, ErrorPreviewChars);
@@ -1044,6 +1306,7 @@ internal sealed class DurableCodemodeCall
             KeyValuePair.Create("status", (JsonValue)(row.Status == "running" ? "cancelled" : row.Status)),
             .. row.DurationMs is { } duration ? new[] { KeyValuePair.Create("durationMs", (JsonValue)duration) } : [],
             .. row.Error is { } error ? new[] { KeyValuePair.Create("error", (JsonValue)error) } : [],
+            .. row.Subject is { } subject ? new[] { KeyValuePair.Create("subject", (JsonValue)subject) } : [],
         ])))),
         .. fullOutputPath is not null ? new[] { KeyValuePair.Create("fullOutputPath", (JsonValue)fullOutputPath) } : [],
     ]);
@@ -1161,6 +1424,7 @@ internal sealed class DurableCodemodeCall
         LaunchCovered();
         committing = false;
         _ = Pump();
+        CheckPark();
     }
 
     /// <summary>A script's call of <c>models.classify()</c> or <c>models.generateImages()</c> as the call of its internal tool.</summary>

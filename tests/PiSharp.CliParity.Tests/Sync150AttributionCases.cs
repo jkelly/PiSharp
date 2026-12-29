@@ -58,7 +58,8 @@ internal static partial class Program
         sandbox.Respond = (_, _) => new HttpResponseMessage(HttpStatusCode.BadRequest)
         { Content = new StringContent("{\"error\":{\"type\":\"invalid_request_error\",\"message\":\"refused\"}}", Encoding.UTF8, "application/json") };
         // The fake endpoint records a header as .NET enumerates it (product tokens joined with ", ").
-        var userAgent = Recorded(ClientIdentities.FormatUserAgent(null));
+        var thirdPartyUserAgent = Recorded(ClientIdentities.FormatUserAgent(new() { Client = "" }));
+        var firstPartyUserAgent = Recorded(ClientIdentities.FormatUserAgent(new() { Client = "pi-coding-agent" }));
         var problems = new List<string>(); var reached = new HashSet<string>(StringComparer.Ordinal); var refused = new List<string>();
         foreach (var (provider, model) in targets)
         {
@@ -75,7 +76,12 @@ internal static partial class Program
                 foreach (var (name, value) in request.Headers)
                     if (value.Contains("pi.dev", StringComparison.OrdinalIgnoreCase)) problems.Add($"{where}: {name} names pi.dev: {value}");
                 // GitHub Copilot's requests identify as its editor integration (Copilot's dynamic headers), as in Pi.
-                var expected = provider == "github-copilot" ? null : userAgent;
+                var expected = provider switch
+                {
+                    "github-copilot" => null,
+                    "radius" => firstPartyUserAgent,
+                    _ => thirdPartyUserAgent
+                };
                 if (expected is not null && request.Headers.GetValueOrDefault("User-Agent") != expected)
                     problems.Add($"{where}: User-Agent {request.Headers.GetValueOrDefault("User-Agent") ?? "(none)"}");
             }
@@ -100,11 +106,13 @@ internal static partial class Program
     private static async Task UserAgentCallSites()
     {
         var userAgent = ClientIdentities.FormatUserAgent(null);
+        var codingAgent = ClientIdentities.FormatUserAgent(new() { Client = "pi-coding-agent" });
+        var toolsAgent = ClientIdentities.FormatUserAgent(new() { Client = "" });
         Check(userAgent.StartsWith("pi/" + ClientIdentities.PiVersion + " (", StringComparison.Ordinal), userAgent);
         var catalog = new UserAgentRecorder();
         using (await RemoteCatalogOverlay.RequestCatalogAsync("openrouter", "https://catalog.test", () => new HttpClient(catalog), null, CancellationToken.None)) { }
-        Check(catalog.UserAgents.Count > 0 && catalog.UserAgents.All(agent => agent == userAgent), "catalog: " + string.Join(", ", catalog.UserAgents));
-        Equal(userAgent, PiToolsManager.ToolsUserAgent, "tools manager");
+        Check(catalog.UserAgents.Count > 0 && catalog.UserAgents.All(agent => agent == codingAgent), "catalog: " + string.Join(", ", catalog.UserAgents));
+        Equal(toolsAgent, PiToolsManager.ToolsUserAgent, "tools manager");
         Equal(userAgent, BugReport.PiUserAgent(ClientIdentities.PiVersion), "bug report");
     }
 }

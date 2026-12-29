@@ -40,8 +40,11 @@ public static class TerminalOperations
             else
             {
                 var group = terminal.Child.Foreground();
-                return new(new JsonObject { ["foreground"] = group <= 0 || group == terminal.Child.ProcessId ? null :
-                    new JsonObject { ["pid"] = group, ["name"] = UnixNativeProcess.ProcessName(group) } });
+                if (group <= 0 || group == terminal.Child.ProcessId)
+                    return new(new JsonObject { ["kind"] = "program" });
+                var json = new JsonObject { ["kind"] = "job", ["pid"] = group };
+                if (UnixNativeProcess.ProcessName(group) is { } fgName) json["name"] = fgName;
+                return new(json);
             }
             return EnvDaemonReply.Empty;
         }

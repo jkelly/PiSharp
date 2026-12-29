@@ -193,7 +193,7 @@ internal static class SkiaCodecTests
             {
                 await File.WriteAllBytesAsync(Path.Combine(root, name), bytes);
                 var result = await Read(tools, name);
-                Equal($"Read image file [{mime}]", result.ContentValue.Value[0].GetProperty("text").GetString());
+                Equal($"Read image file {name} [{mime}]", result.ContentValue.Value[0].GetProperty("text").GetString());
                 Equal(Convert.ToBase64String(bytes), result.ContentValue.Value[1].GetProperty("data").GetString());
             }
             // A 4.5MB-class JPEG: under 2000x2000 and just under 4.5MB of base64 passes through whole; an oversized one is
@@ -206,7 +206,7 @@ internal static class SkiaCodecTests
             var huge = Jpeg(Blend(Noise(3000, 2400, 5), 300), 92);
             await File.WriteAllBytesAsync(Path.Combine(root, "huge.jpg"), huge);
             var resized = await Read(tools, "huge.jpg");
-            Equal("Read image file [image/jpeg]\n[Image: original 3000x2400, displayed at 2000x1600. Multiply coordinates by 1.50 to map to original image.]",
+            Equal("Read image file huge.jpg [image/jpeg]\n[Image: original 3000x2400, displayed at 2000x1600. Multiply coordinates by 1.50 to map to original image.]",
                 resized.ContentValue.Value[0].GetProperty("text").GetString());
             Check(resized.ContentValue.Value[1].GetProperty("data").GetString()!.Length < ImageResizeOptions.DefaultMaxBytes, "Resized image exceeds the budget.");
         }

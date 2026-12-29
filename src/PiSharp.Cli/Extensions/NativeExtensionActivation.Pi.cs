@@ -122,7 +122,8 @@ internal sealed partial class NativeExtensionActivation
                     {
                         Exposure = tool.Exposure, Namespace = tool.Namespace, DefaultActive = tool.DefaultActive, IsExtension = true, Annotations = tool.Annotations,
                         PromptGuidelines = tool.PromptGuidelines, PromptSnippet = tool.PromptSnippet, OutputSchema = tool.OutputSchema, ReachesTools = tool.ReachesTools,
-                        PrepareLoadout = binding.GetLoadoutPreparation(tool.Name)
+                        PrepareLoadout = binding.GetLoadoutPreparation(tool.Name),
+                        DirectCallError = tool.DirectCallError
                     };
                 }).ToImmutableArray();
                 var replacement = expected.WithToolCatalog(retained.AddRange(added), expected.PreparedToolHooks);

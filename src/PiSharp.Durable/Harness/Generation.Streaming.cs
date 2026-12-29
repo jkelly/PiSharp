@@ -295,7 +295,7 @@ internal static partial class GenerationPhases
                 return (TaskState?)NextTaskState.Sleeping(checkpoint, until);
             }
             var text = Str(message, "errorMessage") ?? $"Model response ended with stop reason {stopReason ?? "undefined"}";
-            await EndFailedRunAsync(tx, runtime, live, failure, RunEnd.Unanswered(RunFailureReason.ModelError, text)).ConfigureAwait(false);
+            await EndFailedRunAsync(tx, runtime, live, failure, RunSettlement.Unanswered(RunFailureReason.ModelError, text)).ConfigureAwait(false);
             return (TaskState?)NextTaskState.Failed(text, Reason("model_error"));
         }, context).ConfigureAwait(false);
     }
@@ -383,7 +383,7 @@ internal static partial class GenerationPhases
             live.Delete("generation");
             return result;
         }
-        Live.EndRun(tx, live, runtime.TaskId, RunEnd.Done(answer));
+        await Live.EndRunAsync(tx, live, conversationId, runtime.TaskId, RunSettlement.Done(answer)).ConfigureAwait(false);
         if (!users.IsEmpty) await HarnessTasks.StartRunAsync(tx, conversationId, live, users, first).ConfigureAwait(false);
         return result;
     }
@@ -435,14 +435,14 @@ internal static partial class GenerationPhases
         var run = live.GetObject("run");
         foreach (var id in ((JsonArrayValue)run.GetArray("inputs").ToValue()).Select(id => new SubmissionId(Id(id))))
             tx.SettleSubmission(id, SubmissionSettlement.Done(answer));
-        run.Set("inputs", JsonArrayValue.Empty);
-        run.Set("afterRun", JsonObjectValue.Empty);
-        live.Delete("generation");
-        live.Delete("tools");
-        live.Delete("nestedTools");
         // A run started before first was recorded has its answer as its first entry.
         var first = ((JsonObjectValue)live.Get("run")!).TryGetValue("first", out var start) && start is JsonNumberValue ? new EntryId(Id(start)) : answer;
         var summary = new RunSummary(reason, first, answer, last);
+        run.Set("inputs", JsonArrayValue.Empty);
+        run.Set("afterRun", JsonValue.Object([KeyValuePair.Create("summary", (JsonValue)summary.ToJson())]));
+        live.Delete("generation");
+        live.Delete("tools");
+        live.Delete("nestedTools");
         return NextTaskState.Running(JsonValue.Object([
             KeyValuePair.Create("phase", (JsonValue)"finish"),
             KeyValuePair.Create("run", (JsonValue)summary.ToJson()),
@@ -518,17 +518,19 @@ internal static partial class GenerationPhases
     /// Commit B of a run that answered (upstream <c>endAnsweredRun</c>, spec §8.3): its after-run tasks are terminal, or there were none.
     /// Places what the final boundary selects, ends the run, and starts the next one for selected user items.
     /// </summary>
-    private static Task EndAnsweredRunAsync(ITaskRuntime runtime, EntryId answer, DurableContext context)
+    private static Task EndAnsweredRunAsync(ITaskRuntime runtime, Answered fallback, DurableContext context)
     {
         var conversationId = runtime.ConversationId;
         return runtime.CommitAsync(async (tx, _) =>
         {
             var boundary = await Inbox.PrepareBoundaryAsync(tx, conversationId, runtime.Settings).ConfigureAwait(false);
             var live = await tx.DocAsync(Live.LiveDoc, conversationId).ConfigureAwait(false);
+            var answered = Live.AnswerOf(live.Get("run"), fallback)!;
             var (users, first, _) = await Inbox.ApplyBoundaryAsync(tx, boundary, true, runtime.Now()).ConfigureAwait(false);
-            Live.EndRun(tx, live, runtime.TaskId, RunEnd.Done(answer));
+            await Live.EndRunAsync(tx, live, conversationId, runtime.TaskId,
+                RunSettlement.Done(answered.Reason, answered.Answer, answered.Last)).ConfigureAwait(false);
             if (!users.IsEmpty) await HarnessTasks.StartRunAsync(tx, conversationId, live, users, first).ConfigureAwait(false);
-            return (TaskState?)NextTaskState.Completed(EntryResult(answer));
+            return (TaskState?)NextTaskState.Completed(EntryResult(answered.Answer));
         }, context);
     }
 
@@ -537,14 +539,16 @@ internal static partial class GenerationPhases
     /// <c>endAnsweredCutOff</c>, spec §5.4): the run answered, so it ends <c>completed</c>, without a failure and without the tasks it would
     /// still have waited for, marked so the scheduler reports it <c>task_interrupted</c>. Queued items stay queued, as after a failed run.
     /// </summary>
-    private static Task EndAnsweredCutOffAsync(ITaskRuntime runtime, RunningTask task, EntryId answer, DurableContext context)
+    private static Task EndAnsweredCutOffAsync(ITaskRuntime runtime, RunningTask task, Answered fallback, DurableContext context)
     {
         var text = $"The generation was interrupted {Live.CutOffCount(task)} in its {task.Phase} phase";
         return runtime.CommitAsync(async (tx, _) =>
         {
             var live = await tx.DocAsync(Live.LiveDoc, runtime.ConversationId).ConfigureAwait(false);
-            Live.EndRun(tx, live, runtime.TaskId, RunEnd.Done(answer));
-            return (TaskState?)DurableTaskScheduler.EndedByCrashes(NextTaskState.Completed(EntryResult(answer)), text);
+            var answered = Live.AnswerOf(live.Get("run"), fallback)!;
+            await Live.EndRunAsync(tx, live, runtime.ConversationId, runtime.TaskId,
+                RunSettlement.Done(answered.Reason, answered.Answer, answered.Last, RunCut.RestartLimit)).ConfigureAwait(false);
+            return (TaskState?)DurableTaskScheduler.EndedByCrashes(NextTaskState.Completed(EntryResult(answered.Answer)), text);
         }, context);
     }
 
@@ -715,7 +719,8 @@ internal static partial class GenerationPhases
             if (terminate)
             {
                 var (users, first, _) = await Inbox.ApplyBoundaryAsync(tx, boundary, true, now).ConfigureAwait(false);
-                Live.EndRun(tx, state, runtime.TaskId, RunEnd.Done(assistant));
+                await Live.EndRunAsync(tx, state, conversationId, runtime.TaskId,
+                    RunSettlement.Done(RunSummaryReason.Terminate, assistant, last)).ConfigureAwait(false);
                 if (!users.IsEmpty) await HarnessTasks.StartRunAsync(tx, conversationId, state, users, first).ConfigureAwait(false);
             }
             else if (maxTurns is { } limit && turns >= limit)
@@ -724,16 +729,22 @@ internal static partial class GenerationPhases
                 // round's results. The table was read for the boundary already, before any write.
                 var policy = runtime.Settings.AfterFailedRun;
                 await EndFailedRunAsync(tx, runtime, state, new Failure(policy, policy == AfterFailedRun.Continue ? boundary : null),
-                    RunEnd.Unanswered(RunFailureReason.TurnLimit,
+                    RunSettlement.Unanswered(RunFailureReason.TurnLimit,
                         turns == 1 ? "1 turn" : $"{turns.ToString(System.Globalization.CultureInfo.InvariantCulture)} turns")).ConfigureAwait(false);
             }
             else
             {
+                var resetQueued = boundary.Inbox.GetArray("items");
+                var hasReset = Enumerable.Range(0, resetQueued.Count).Any(index => resetQueued.Get(index) is JsonObjectValue item &&
+                    item.TryGetValue("mode", out var mode) && mode is JsonStringValue { Value: "write" } &&
+                    ((JsonObjectValue)item["entry"]).TryGetValue("head", out var head) && head is JsonStringValue { Value: "self" });
+                var tail = hasReset ? await RunEnds.ConversationTailAsync(tx, conversationId).ConfigureAwait(false) : null;
                 var (users, first, reset) = await Inbox.ApplyBoundaryAsync(tx, boundary, false, now).ConfigureAwait(false);
                 if (reset)
                 {
                     // The queued reset cut the run's context before an answer.
-                    Live.EndRun(tx, state, runtime.TaskId, RunEnd.Unanswered(RunFailureReason.Reset));
+                    await Live.EndRunAsync(tx, state, conversationId, runtime.TaskId,
+                        RunSettlement.Unanswered(RunFailureReason.Reset, last: tail)).ConfigureAwait(false);
                     if (!users.IsEmpty) await HarnessTasks.StartRunAsync(tx, conversationId, state, users, first, keepFailure: true).ConfigureAwait(false);
                 }
                 else

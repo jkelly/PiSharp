@@ -61,8 +61,8 @@ internal sealed record DurableTaskSchedulerOptions
     public ITelemetryContext? Telemetry { get; init; }
     /// <summary>Harness cleanup staged in the commit that makes an outcome the scheduler wrote itself terminal.</summary>
     public required SettleOutcome SettleOutcome { get; init; }
-    /// <summary>Withdraws a conversation's queued inputs, for conversation abort and abort cascades.</summary>
-    public required Func<Transaction, ConversationId, Task> WithdrawInputs { get; init; }
+    /// <summary>Withdraws a conversation's queued inputs, for conversation abort and abort cascades; returns them in ID order.</summary>
+    public required Func<Transaction, ConversationId, Task<ImmutableArray<WithdrawnInput>>> WithdrawInputs { get; init; }
     /// <summary>Invocation-bound handle of an existing conversation, for task runtimes and tools.</summary>
     public required Func<ConversationId, InvocationBinding, DurableContext, Task<IConversationHandle?>> Conversation { get; init; }
     /// <summary>Context for scheduler commits and invocations; carries no caller cancellation.</summary>

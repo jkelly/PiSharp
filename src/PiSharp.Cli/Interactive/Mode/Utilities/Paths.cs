@@ -9,8 +9,7 @@ using PiSharp.Cli.Pi;
 namespace PiSharp.Cli.Interactive.Mode.Utilities;
 
 /// <summary>Source <c>PathInputOptions</c>.</summary>
-internal sealed record PathInputOptions(bool Trim = false, bool ExpandTilde = true, string? HomeDir = null, bool StripAtPrefix = false,
-    bool NormalizeUnicodeSpaces = false);
+internal sealed record PathInputOptions(bool Trim = false, bool ExpandTilde = true, string? HomeDir = null);
 
 internal static partial class Paths
 {
@@ -38,8 +37,6 @@ internal static partial class Paths
     {
         options ??= new();
         var normalized = options.Trim ? PiSharp.Tui.Pi.TextUtils.JsTrim(input) : input;
-        if (options.NormalizeUnicodeSpaces) normalized = UnicodeSpaces().Replace(normalized, " ");
-        if (options.StripAtPrefix && normalized.StartsWith('@')) normalized = normalized[1..];
         if (Windows) normalized = NormalizeWindowsShellPath(normalized);
         if (options.ExpandTilde)
         {
@@ -75,6 +72,17 @@ internal static partial class Paths
     {
         var absolutePath = ResolvePath(filePath, cwd);
         return (GetCwdRelativePath(absolutePath, cwd) ?? absolutePath).Replace(Path.DirectorySeparatorChar, '/');
+    }
+
+    /// <summary>Source resolveLinkUrl: URL a terminal can open for a Markdown link href, resolving file paths against cwd;
+    /// null when it points nowhere.</summary>
+    public static string? ResolveLinkUrl(string href, string cwd)
+    {
+        if (Regex.IsMatch(href, @"^(?:https?|mailto|file):", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return href;
+        var filePath = Regex.Replace(href, @"(?::\d+(?::\d+)?|#L\d+(?:-L?\d+)?)$", "", RegexOptions.CultureInvariant);
+        if (filePath.Length == 0) return null;
+        var absolutePath = ResolvePath(filePath, cwd);
+        return Path.Exists(absolutePath) ? new Uri(absolutePath).AbsoluteUri : null;
     }
 
     /// <summary>Node <c>path.isAbsolute</c>: on Windows a leading separator or a drive followed by a separator.</summary>

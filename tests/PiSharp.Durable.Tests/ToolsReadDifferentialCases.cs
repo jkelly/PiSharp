@@ -69,7 +69,7 @@ internal static partial class Program
             {
                 Output = JsonValue.Array(Block(bytes, mimeType)),
                 StructuredOutput = Block(bytes, mimeType),
-                Diagnostics = [new ToolDiagnostic(ToolDiagnosticSeverity.Info, $"Read image file [{mimeType}].", "image")],
+                Diagnostics = [new ToolDiagnostic(ToolDiagnosticSeverity.Info, $"Read image file {path} [{mimeType}].", "image")],
             };
         var textContent = TextDecoderDecode(bytes);
         var allLines = textContent.Split('\n').ToList();

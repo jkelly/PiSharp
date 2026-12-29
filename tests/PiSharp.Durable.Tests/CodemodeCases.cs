@@ -873,7 +873,7 @@ internal static partial class CodemodeTests
                     Interlocked.Add(ref now, 60_000);
                 });
             Equal(true, restarted.Result.IsError, "isError");
-            Contains(restarted.Result.Text, "Script timed out: its deadline passed while it was interrupted.", "result");
+            Contains(restarted.Result.Text, "Script timed out: its deadline passed while it was not running.", "result");
             Equal(0, chat.Echo.Count, "echo runs");
             Equal(1, chat.VmStarts, "VM starts");
             await restarted.Harness.CloseAsync(Context);

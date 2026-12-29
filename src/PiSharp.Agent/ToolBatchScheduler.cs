@@ -22,6 +22,8 @@ public sealed class ToolBatchScheduler
     /// <summary>Opt-in monotonic clock for tool execution durations (durationMs); null records none. Prepared
     /// invocations carry it to finalized executors, which time the tool's own execution.</summary>
     public TimeProvider? TimeProvider { get; init; }
+    /// <summary>Source AgentLoopConfig.missingToolError: error text for a call naming a tool not in the active batch.</summary>
+    public Func<string, string?>? MissingToolError { get; init; }
 
     public ToolBatchScheduler(IEnumerable<ToolDefinition> tools, IToolHooks? hooks = null,
         ToolExecutionMode executionMode = ToolExecutionMode.Parallel, ToolProgressDeliveryOptions? progressOptions = null,
@@ -336,7 +338,7 @@ public sealed class ToolBatchScheduler
         // without one (#9986).
         if (cancellationToken.IsCancellationRequested) return Immediate(ToolFailureKind.Canceled, "Operation aborted");
         if (!tools.TryGetValue(invocation.Call.Name, out var tool))
-            return Immediate(ToolFailureKind.UnknownTool, $"Tool {invocation.Call.Name} not found");
+            return Immediate(ToolFailureKind.UnknownTool, MissingToolError?.Invoke(invocation.Call.Name) ?? $"Tool {invocation.Call.Name} not found");
         try
         {
             var decision = hooks is null ? ToolPreflightDecision.Allow :

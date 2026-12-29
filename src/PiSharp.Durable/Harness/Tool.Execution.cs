@@ -39,10 +39,19 @@ internal static partial class ToolPhases
         }
     }
 
+    private sealed record Intended(ToolRegistration Tool, JsonObjectValue Args);
+
+    private static Intended? IntendedAt(ToolInput input, ToolRegistration? tool, JsonObjectValue checkpoint) =>
+        PhaseOf(checkpoint) == "call" ? null : IntendedOf(input, tool, checkpoint["arguments"]);
+
+    private static Intended? IntendedOf(ToolInput input, ToolRegistration? tool, JsonValue args) =>
+        input.Nested && tool?.Subject is not null && args is JsonObjectValue obj ? new(tool, obj) : null;
+
     /// <summary>Executes with the resolved implementation, then settles its result or parks the call (upstream <c>run</c>).</summary>
     private static async Task RunAsync(ITaskRuntime runtime, ToolInput input, JsonObjectValue call, ToolRegistration tool, JsonValue args,
         Resumed resumed, DurableContext context)
     {
+        var intended = IntendedOf(input, tool, args);
         var attempt = await StartAttemptAsync(runtime, input, call, tool, resumed, context).ConfigureAwait(false);
         ToolExecutionResult returned;
         var ending = Ending.Completed;
@@ -101,7 +110,7 @@ internal static partial class ToolPhases
                 ending = Ending.Failed($"Tool {Name(call)} returned an invalid park");
             }
             var settled = await FinalResultAsync(runtime, input, call, tool, returned, attempt.Reported, context).ConfigureAwait(false);
-            await SettleAsync(runtime, input, call, ending, settled, context, measured, tool.StructuredOutputSchema is not null).ConfigureAwait(false);
+            await SettleAsync(runtime, input, call, ending, settled, intended, context, measured, tool.StructuredOutputSchema is not null).ConfigureAwait(false);
         }
         catch (Exception error)
         {
@@ -133,7 +142,8 @@ internal static partial class ToolPhases
         // A caller that can rerun reattaches to its nested calls and child tasks after a restart; any other caller never resumes, so they
         // are abandoned (TaskOptions.AbandonOnRestart). After a wake a position may mean another call, so default keys are refused.
         var nested = new NestedCalls(runtime, reported, CallIdOf(call), resumes: tool.Replay == ToolReplay.Safe, keyed: resumed.Wake is not null);
-        return new Attempt(new ToolExecutionApi(runtime, nested.CallId, reported, progress, nested, resumed), reported, progress, nested);
+        return new Attempt(new ToolExecutionApi(runtime, nested.CallId, input.Nested ? ToolCaller.Tools : ToolCaller.Model, reported, progress, nested, resumed),
+            reported, progress, nested);
     }
 
     /// <summary>
@@ -435,8 +445,12 @@ internal static partial class ToolPhases
     /// receipt. Nested calls this call left running are aborted first, so they report into their slots before the slots below the call leave
     /// <c>pi.live</c>. <c>Control</c> applies only when the task completes.
     /// </summary>
+    private const int MaxNestedSubjectChars = 1024;
+
+    private readonly record struct Listed(JsonObjectValue? Subject, ToolDiagnostic? Dropped);
+
     private static async Task SettleAsync(ITaskRuntime runtime, ToolInput input, JsonObjectValue call, Ending ending,
-        ToolExecutionResult result, DurableContext context, double? measured = null, bool structured = false)
+        ToolExecutionResult result, Intended? intended, DurableContext context, double? measured = null, bool structured = false)
     {
         // A crash in between leaves the call in `execute`: a safe rerun reattaches to the calls, an interruption ends here. Every live nested
         // call the task owns, also those an earlier attempt made and this one never called again.
@@ -447,6 +461,9 @@ internal static partial class ToolPhases
         var madeNested = await runtime.MemoAsync(MadeNestedCalls, context).ConfigureAwait(false) is JsonBooleanValue { Value: true };
         // Mark them all before waiting for any: one may run until a sibling is cancelled.
         await Task.WhenAll(nestedIds.Select(id => runtime.AbortOwnedAsync(id, context))).ConfigureAwait(false);
+        var listed = intended is null ? default : ListedSubject(intended, OutcomeOf(ending, result));
+        if (intended is not null && listed.Dropped is { } dropped)
+            await ReportToolErrorAsync(runtime, intended.Tool, new InvalidOperationException(dropped.Message), context).ConfigureAwait(false);
         var name = Name(call);
         await runtime.CommitAsync(async (tx, current) =>
         {
@@ -459,7 +476,7 @@ internal static partial class ToolPhases
             JsonObjectValue settled;
             if (input.Nested)
             {
-                var nested = NestedResult(runtime.TaskId, result, durationMs, structured);
+                var nested = NestedResult(runtime.TaskId, result, durationMs, structured, listed);
                 if (nested.Usage is { } usage) await UsageLedger.RecordUsageAsync(tx, conversationId, "tools", name, usage).ConfigureAwait(false);
                 // The caller is never terminal before its owned nested calls, so its document is open; another task in it is a bug, not a race.
                 var state = await tx.DocAsync(HarnessTasks.NestedCallDoc, input.Parent, input.Key, JsonValue.Null).ConfigureAwait(false);
@@ -499,18 +516,45 @@ internal static partial class ToolPhases
         }, context).ConfigureAwait(false);
     }
 
+    private static Listed ListedSubject(Intended intended, ToolOutcome? outcome)
+    {
+        JsonObjectValue subject;
+        try
+        {
+            subject = intended.Tool.Subject!(intended.Args, outcome) ??
+                throw new InvalidOperationException($"Tool {intended.Tool.Name}'s subject() returned null");
+        }
+        catch (Exception error)
+        {
+            return new(null, SubjectDropped($"Tool {intended.Tool.Name}'s subject() failed: {DurableErrors.MessageOf(error)}"));
+        }
+        var length = subject.ToJson().Length;
+        if (length <= MaxNestedSubjectChars) return new(subject, null);
+        return new(null, SubjectDropped(
+            $"Tool {intended.Tool.Name}'s subject has {length} characters of JSON, more than {MaxNestedSubjectChars}: not kept"));
+    }
+
+    private static ToolOutcome? OutcomeOf(Ending ending, ToolExecutionResult result) =>
+        ending.Status != TaskOutcomeStatus.Completed || result.IsError == true ? null
+            : new ToolOutcome(result.StructuredOutput, result.Details);
+
+    private static ToolDiagnostic SubjectDropped(string message) =>
+        new(ToolDiagnosticSeverity.Warn, message, "subject_dropped");
+
     /// <summary>A nested call's result, as stored and returned: without <c>output</c>, which only the model reads, and without
     /// <c>control</c>, which only model-issued calls apply (upstream <c>nestedResult</c>).</summary>
-    private static NestedToolExecutionResult NestedResult(TaskId taskId, ToolExecutionResult result, double? durationMs, bool structured) => new()
+    private static NestedToolExecutionResult NestedResult(TaskId taskId, ToolExecutionResult result, double? durationMs, bool structured,
+        Listed listed) => new()
     {
         TaskId = taskId,
         StructuredOutput = result.StructuredOutput,
         Structured = structured,
         IsError = result.IsError ?? false,
         Details = result.Details,
-        Diagnostics = result.Diagnostics ?? [],
+        Diagnostics = listed.Dropped is { } dropped ? [.. result.Diagnostics ?? [], dropped] : result.Diagnostics ?? [],
         Usage = result.Usage,
         DurationMs = durationMs,
+        Subject = listed.Subject,
     };
 
     /// <summary>

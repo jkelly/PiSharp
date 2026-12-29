@@ -16,11 +16,12 @@ public sealed partial class PersistentAgentSession
     /// </summary>
     public ImmutableArray<TranscriptEntry> WithPendingSystemRecord(ImmutableArray<TranscriptEntry> messages, CancellationToken cancellationToken = default)
     {
-        SessionRuntimeRegistry? registry; PendingActivation? pending; bool unrecorded; ImmutableArray<string> current;
+        SessionRuntimeRegistry? registry; PendingActivation? pending; bool unrecorded; ImmutableArray<string> current; ModelDescriptor model;
         lock (_gate)
         {
             registry = _registry; pending = _pendingActivation; unrecorded = _unrecordedLoadout;
             current = _configuration.Tools.Select(tool => tool.Name).ToImmutableArray();
+            model = _configuration.Model;
         }
         if (registry is null || messages.IsDefault) return messages;
         var names = pending?.Names ?? current;
@@ -29,7 +30,7 @@ public sealed partial class PersistentAgentSession
         TranscriptEntry? record;
         var prior = _activationPreparation.Value;
         _activationPreparation.Value = true;
-        try { (record, _) = registry.PreparePromptSectionMessage(names, messages, tools, 0, cancellationToken, pending?.Presentation); }
+        try { (record, _) = registry.PreparePromptSectionMessage(names, messages, tools, 0, cancellationToken, pending?.Presentation, model); }
         finally { _activationPreparation.Value = prior; }
         return record is null ? messages : messages.Add(record);
     }

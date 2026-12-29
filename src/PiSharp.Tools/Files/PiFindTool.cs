@@ -43,17 +43,17 @@ public sealed class PiFindTool : IToolArgumentSchemaAdapter
         return new(pattern.GetString()!, path ?? "", limit);
     }
 
-    public ValueTask<PreparedToolAction> PrepareAsync(ToolInvocation invocation, CancellationToken token)
+    public async ValueTask<PreparedToolAction> PrepareAsync(ToolInvocation invocation, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var input = Parse(invocation.Call.Arguments);
         // Source find.ts passes the path to spawn(fd, args), which rejects an argument with a NUL byte.
         if (input.Path.Contains('\0'))
             throw new ToolSourceErrorException(NodeArgumentErrors.SpawnArguments(Arguments(input, _paths.ResolveWithNul(input.Path)))!);
-        var target = _paths.Resolve(input.Path.Length == 0 ? "." : input.Path);
-        return ValueTask.FromResult(new PreparedToolAction(Name, Name, PreparedToolActionKind.Path, target,
+        var (_, target) = await _paths.ResolveReadCandidateAsync(input.Path.Length == 0 ? "." : input.Path, token).ConfigureAwait(false);
+        return new PreparedToolAction(Name, Name, PreparedToolActionKind.Path, target,
             JsonData.Parse(JsonSerializer.Serialize(new { pattern = input.Pattern, path = target, limit = input.Limit })), [],
-            _paths.WorkingDirectory, ImmutableDictionary<string, string>.Empty));
+            _paths.WorkingDirectory, ImmutableDictionary<string, string>.Empty);
     }
 
     public ValueTask<bool> ValidateAsync(PreparedToolAction action, CancellationToken token)

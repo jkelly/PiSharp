@@ -27,8 +27,6 @@ public abstract class SystemOneClassifier : IClassifierApi
 
     private static readonly Dictionary<string, string> AssetFormats = new(StringComparer.Ordinal) { ["image/png"] = "png", ["image/jpeg"] = "jpeg" };
     private static readonly HashSet<string> DataUrlTypes = new(StringComparer.Ordinal) { "image/png", "image/jpeg", "image/webp" };
-    /// <summary>Clef accepts at most this many images per request.</summary>
-    private const int MaxDataUrlImages = 4;
 
     public async Task<ClassifierResult> ClassifyAsync(ClassifierModel model, ClassifierContext context, ClassifierOptions? options = null,
         CancellationToken cancellationToken = default)
@@ -83,10 +81,15 @@ public abstract class SystemOneClassifier : IClassifierApi
     /// <c>image_url</c> parts before the state) or System One <c>assets</c> whose names go before the state.</summary>
     private void AddImages(ClassifierModel model, string input, ImmutableArray<ImageContent> images, JsonObject request)
     {
+        // Checked before sending: an image count the service rejects would still upload every image.
+        if (model.Metadata?.Value is { ValueKind: JsonValueKind.Object } meta &&
+            meta.TryGetProperty("inputLimits", out var inputLimits) && inputLimits.ValueKind == JsonValueKind.Object &&
+            inputLimits.TryGetProperty("images", out var imageLimits) && imageLimits.ValueKind == JsonValueKind.Object &&
+            imageLimits.TryGetProperty("maxPerRequest", out var maxElem) && maxElem.ValueKind == JsonValueKind.Number &&
+            maxElem.TryGetInt32(out var maxImages) && images.Length > maxImages)
+            throw new InvalidOperationException($"{Label} accepts at most {maxImages} images for {model.Id}, got {images.Length}");
         if (input == "images")
         {
-            if (images.Length > MaxDataUrlImages)
-                throw new InvalidOperationException($"{Label} accepts at most {MaxDataUrlImages} images for {model.Id}, got {images.Length}");
             request["images"] = new JsonArray([.. images.Select(image => (JsonNode)(DataUrlTypes.Contains(image.MimeType)
                 ? $"data:{image.MimeType};base64,{image.Data}"
                 : throw new InvalidOperationException($"{Label} accepts PNG, JPEG, and WebP images for {model.Id}, got {image.MimeType}")))]);

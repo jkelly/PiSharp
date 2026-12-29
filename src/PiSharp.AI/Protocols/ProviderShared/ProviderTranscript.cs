@@ -383,10 +383,15 @@ internal static class ProviderTranscript
     private static readonly string[] StrictToolLimitErrorMessages =
         ["The compiled grammar is too large", "Too many strict tools (", "Schemas contains too many parameters with union types ("];
 
-    /// <summary>constrained-sampling.ts isStrictToolLimitErrorMessage (Pi f9a26365568127461c47a07a37dcb42c140a3ac5): the provider error
-    /// message says the request's strict tools exceed the provider's limits.</summary>
-    internal static bool IsStrictToolLimitErrorMessage(string message) =>
-        StrictToolLimitErrorMessages.Any(limit => message.Contains(limit, StringComparison.Ordinal));
+    private const string StrictToolSchemaErrorMessage = "is not supported, because it is not a JSON Schema keyword";
+
+    /// <summary>strict-tool-rejections.ts strictToolRejectionReason (Pi 1.12.0): why Claude refused the request's strict tools, or null.</summary>
+    internal static string? StrictToolRejectionReason(string message) =>
+        StrictToolLimitErrorMessages.Any(limit => message.Contains(limit, StringComparison.Ordinal)) ? "strict_tool_limits_exceeded"
+        : message.Contains(StrictToolSchemaErrorMessage, StringComparison.Ordinal) ? "strict_tool_schema_unsupported" : null;
+
+    /// <summary>constrained-sampling.ts isStrictToolLimitErrorMessage / strictToolRejectionReason: whether the error message rejects strict tools.</summary>
+    internal static bool IsStrictToolLimitErrorMessage(string message) => StrictToolRejectionReason(message) is not null;
 
     /// <summary>getJsonSchemaToolParameters: the strict form when strict, else the declared parameters.</summary>
     internal static JsonNode? ToolParameters(JsonObject tool, bool? strict) => strict == true ? MakeStrict(tool["parameters"]) : tool["parameters"]?.DeepClone();

@@ -386,8 +386,11 @@ public sealed record NestedToolExecutionResult
     /// parks, crash downtime and reruns included (Pi v1.6.0); results that never executed have one too. A record written before lifecycle
     /// times keeps the old measure: the execution time of the last attempt, or null when it never executed.</summary>
     public double? DurationMs { get; init; }
+    /// <summary>What the call acted on, as its tool's <see cref="ToolRegistration.Subject"/> says from the call's final arguments, for
+    /// a caller that lists its calls (code mode's <c>details.calls</c>). Absent when none or when dropped (<c>subject_dropped</c>).</summary>
+    public JsonObjectValue? Subject { get; init; }
 
-    /// <summary><c>{taskId, structuredOutput?, isError, details?, diagnostics, usage?, durationMs?}</c>, upstream's key order.</summary>
+    /// <summary><c>{taskId, structuredOutput?, isError, details?, diagnostics, usage?, durationMs?, subject?}</c>, upstream's key order.</summary>
     public JsonObjectValue ToJson() => new RecordJson.Writer()
         .Add("taskId", TaskId.ToJson())
         .Add("structuredOutput", StructuredOutput)
@@ -397,6 +400,7 @@ public sealed record NestedToolExecutionResult
         .Add("diagnostics", JsonValue.Array(Diagnostics.Select(ToolResults.DiagnosticJson)))
         .Add("usage", Usage)
         .Number("durationMs", DurationMs)
+        .Add("subject", Subject)
         .Build();
 
     /// <summary>Reads <see cref="ToJson"/>'s shape.</summary>
@@ -414,6 +418,7 @@ public sealed record NestedToolExecutionResult
             Diagnostics = [.. RecordJson.Array(RecordJson.Required(value, "diagnostics", what), "diagnostics", what).Select(ToolResults.ParseDiagnostic)],
             Usage = RecordJson.Optional(value, "usage") is { } usage ? RecordJson.Object(usage, what) : null,
             DurationMs = RecordJson.OptionalNumber(value, "durationMs", what),
+            Subject = RecordJson.Optional(value, "subject") is { } subject ? RecordJson.Object(subject, what) : null,
         };
     }
 }
@@ -475,6 +480,8 @@ public interface IToolExecutionApi : IDocumentObserver, IDocumentReader
     ConversationId ConversationId { get; }
     /// <summary>The model's tool call ID.</summary>
     string CallId { get; }
+    /// <summary>Who made this call: the model, or another tool through <see cref="ExecuteToolAsync"/>.</summary>
+    ToolCaller Caller { get; }
     /// <summary>Why this run started after a park; null on a fresh call, and in <see cref="ToolRegistration.Cancel"/> (upstream
     /// <c>wake</c>).</summary>
     WakeReason? Wake { get; }
@@ -574,12 +581,17 @@ public delegate Task<ToolExecutionResult> ToolExecute(JsonValue arguments, ITool
 /// <summary>Cleans up the external work of a call that parked (upstream <c>cancel</c>).</summary>
 public delegate Task ToolCancel(JsonValue arguments, IToolExecutionApi api, DurableContext context);
 
+/// <summary>What a nested call that completed without error came to, as its tool's <see cref="ToolRegistration.Subject"/> reads it.</summary>
+public sealed record ToolOutcome(JsonValue? StructuredOutput = null, JsonValue? Details = null);
+
 /// <summary>
 /// An executable tool registered in a registry (upstream <c>ToolRegistration</c>). Only the pi-ai <c>Tool</c> fields (name, description,
 /// parameters) enter the transcript. A host may derive its own record type with extra fields; <c>with</c> keeps the derived type.
 /// </summary>
 public record ToolRegistration
 {
+    /// <summary>The tool's own code-mode namespace, over its extension's: an extension whose tools fall into several namespaces
+    /// (one per MCP server) declares each with its tools.</summary>
     public ToolNamespace? Namespace { get; init; }
     /// <summary><c>{"type":"object","properties":{}}</c>, the schema of a tool without parameters.</summary>
     public static JsonObjectValue EmptyParameters { get; } = (JsonObjectValue)JsonValue.Parse("""{"type":"object","properties":{}}""");
@@ -614,6 +626,12 @@ public record ToolRegistration
     /// Null: they receive the result's bounded output, success or error, as <see cref="NestedToolExecutionResult.StructuredOutput"/>
     /// describes.</summary>
     public JsonObjectValue? StructuredOutputSchema { get; init; }
+    /// <summary>
+    /// What a call of this tool acts on, for a caller that lists its nested calls (code mode's <c>details.calls</c>), kept whole where the
+    /// arguments are cut for display: a small JSON object (at most 1,024 chars compact JSON) from the call's recorded final arguments and,
+    /// for a call that completed without error, its <see cref="ToolOutcome"/>. Never called for model-issued calls.
+    /// </summary>
+    public Func<JsonObjectValue, ToolOutcome?, JsonObjectValue>? Subject { get; init; }
     /// <summary>Who may call the tool: the model, other tools through <see cref="IToolExecutionApi.ExecuteToolAsync"/>, or both (null, the
     /// default).</summary>
     public ImmutableArray<ToolCaller>? Callers { get; init; }
@@ -1187,6 +1205,13 @@ public sealed record ConversationCreateOptions(ConversationOwnership Ownership)
     public ConversationInit? Init { get; init; }
 }
 
+/// <summary>A queued input withdrawn by a conversation abort: its inbox item as stored and its conversation.</summary>
+public sealed record WithdrawnInput(ConversationId ConversationId, SubmissionId Id, string Mode, JsonValue Content,
+    InputEntry? Entry = null, InputOnAbort? OnAbort = null);
+
+/// <summary>What <c>Conversation.AbortAsync()</c> did besides marking tasks (upstream <c>ConversationAbortResult</c>).</summary>
+public sealed record ConversationAbortResult(ImmutableArray<WithdrawnInput> Withdrawn);
+
 /// <summary>Options of conversation abort (upstream <c>ConversationAbortOptions</c>).</summary>
 public sealed record ConversationAbortOptions
 {
@@ -1340,7 +1365,7 @@ public interface IConversationHandle
     /// <c>api.CommitAsync()</c>), or any commit of the Harness; rejects once the invocation is aborted or ended.</summary>
     Task<SubmissionId> AdmitAsync(ITx tx, SubmissionDraft submission);
     /// <summary><c>Conversation.AbortAsync()</c>: withdraw queued inputs, abort the ordinary ownership scope, and wait until it is idle.</summary>
-    Task AbortAsync(DurableContext context, ConversationAbortOptions? options = null);
+    Task<ConversationAbortResult> AbortAsync(DurableContext context, ConversationAbortOptions? options = null);
     /// <summary>Resolves when the conversation's ordinary ownership scope has no live non-background task.</summary>
     Task WaitForIdleAsync(DurableContext context);
 }
@@ -1432,9 +1457,10 @@ public interface IConversation
     Task<IConversation> ForkAsync(EntryId at, ConversationCreateOptions options, DurableContext context);
     /// <summary>
     /// Withdraws queued inputs (queued writes stay), marks every live non-background task of the ordinary ownership scope, signals them,
-    /// and resolves once the scope is idle. Background subtrees survive unless <see cref="ConversationAbortOptions.Background"/> is set.
+    /// and resolves once the scope is idle, with the inputs it withdrew. Background subtrees survive unless
+    /// <see cref="ConversationAbortOptions.Background"/> is set.
     /// </summary>
-    Task AbortAsync(DurableContext context, ConversationAbortOptions? options = null);
+    Task<ConversationAbortResult> AbortAsync(DurableContext context, ConversationAbortOptions? options = null);
     /// <summary>
     /// Resolves when the ordinary ownership scope has no live non-background task: this conversation and the conversations owned,
     /// transitively, by its non-background tasks.
@@ -1555,6 +1581,8 @@ public interface IHookApi : IDocumentReader
     ConversationId ConversationId { get; }
     /// <summary>The current <c>HarnessOptions.Models</c>, read at each access (a task runtime's too).</summary>
     IDurableModels Models { get; }
+    /// <summary>The conversation's agent as the asking task's phase resolved it, as <c>ITaskRuntime.AgentAsync()</c>.</summary>
+    Task<Agent> AgentAsync(DurableContext context);
     /// <summary>Reads a memo of the asking task.</summary>
     Task<JsonValue?> MemoAsync(string name, DurableContext context);
     /// <summary>Stores a memo unless one exists; returns the winner.</summary>
@@ -1620,6 +1648,66 @@ public sealed class GenerationHooks
     /// uninstalled task, a throwing <c>Initial</c>, an unknown first phase) is skipped and reported against the hook's extension.
     /// </summary>
     public Func<RunSummary, IHookApi, DurableContext, Task<IReadOnlyList<HookTask>?>>? AfterRun { get; init; }
+    /// <summary>
+    /// Observe-only: every run's end, however it ended, once, after the commit that ended it (spec §8.8). Called by no task, after that
+    /// commit's publication, before any later commit is published; never awaited, its result ignored, a throw or fault reported. A process that
+    /// stops before the call makes no call, and no later process makes it.
+    /// </summary>
+    public Func<RunEnd, IRunEndApi, DurableContext, Task>? OnRunEnd { get; init; }
+}
+
+/// <summary>How the after-answer tasks of a run that answered were cut short (<see cref="AnsweredRunEnd.Cut"/>).</summary>
+public enum RunCut { Aborted, Faulted, Orphaned, RestartLimit }
+
+/// <summary>
+/// How a run ended, for <see cref="GenerationHooks.OnRunEnd"/> (upstream <c>RunEnd</c>): with an answer (<see cref="AnsweredRunEnd"/>), or
+/// without one (<see cref="UnansweredRunEnd"/>). Read the run's history with
+/// <c>api.EntriesAsync(new EntryQueryBounds { MinEntryId = First, MaxEntryId = Last }, ...)</c>.
+/// </summary>
+public abstract record RunEnd
+{
+    private protected RunEnd() { }
+    /// <summary><c>"answered"</c> or <c>"unanswered"</c>.</summary>
+    public abstract string Kind { get; }
+    /// <summary>The generation whose commit ended the run; unique per run end.</summary>
+    public required TaskId TaskId { get; init; }
+}
+
+/// <summary>A run that answered (its inputs settled <c>done</c>).</summary>
+public sealed record AnsweredRunEnd : RunEnd
+{
+    public override string Kind => "answered";
+    public required RunSummaryReason Reason { get; init; }
+    public required EntryId First { get; init; }
+    public required EntryId Answer { get; init; }
+    public required EntryId Last { get; init; }
+    /// <summary>Set when the tasks the run waited for after it answered (<c>onYield</c> or <c>afterRun</c>) did not finish.</summary>
+    public RunCut? Cut { get; init; }
+}
+
+/// <summary>A run that ended without an answer (settled <c>unanswered</c>, as <c>pi.live.runFailure</c> records it).</summary>
+public sealed record UnansweredRunEnd : RunEnd
+{
+    public override string Kind => "unanswered";
+    public required RunFailureReason Reason { get; init; }
+    public string? Detail { get; init; }
+    public EntryId? First { get; init; }
+    public EntryId? Last { get; init; }
+}
+
+/// <summary>
+/// What an <see cref="GenerationHooks.OnRunEnd"/> hook may use: committed reads of the run's conversation (upstream <c>RunEndApi</c>). No
+/// task runs the hook, so it has no task ID, memos, or signals.
+/// </summary>
+public interface IRunEndApi : IDocumentReader
+{
+    ConversationId ConversationId { get; }
+    IDurableModels Models { get; }
+    double Now();
+    Task<EntryRecord?> EntryAsync(EntryId id, DurableContext context);
+    Task<EntryRecord?> EntryAsync(Entry token, EntryId id, DurableContext context);
+    Task<TypedEntry<TData>?> EntryAsync<TData>(Entry<TData> token, EntryId id, DurableContext context) where TData : JsonValue;
+    Task<Page<EntryRecord>> EntriesAsync(EntryQueryBounds query, int limit, JsonObjectValue? cursor, DurableContext context);
 }
 
 /// <summary>How a run ended, for <see cref="GenerationHooks.AfterRun"/> (upstream <c>RunSummary</c>). Read the run's history with

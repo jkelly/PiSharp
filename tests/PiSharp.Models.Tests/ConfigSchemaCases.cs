@@ -30,8 +30,8 @@ internal static partial class Program
     {
         var blobs = new Dictionary<string, string>
         {
-            [PiConfigurationSchemas.ModelsFileName] = "3246eb5b1072865463eb62d28bafeb5ef06a65c7", // v1.7.0
-            [PiConfigurationSchemas.SettingsFileName] = "21a75c930ca0f8deb7677035016662ba73ac94b5", // v1.9.0
+            [PiConfigurationSchemas.ModelsFileName] = "af4e5b0a5bc14564ece310147aa936dc974a81f7", // v1.12.0
+            [PiConfigurationSchemas.SettingsFileName] = "ef15f3797462da2826f672a9994b64c027d8a0c0", // v1.12.0
             [PiConfigurationSchemas.KeybindingsFileName] = "aa3b3e9be501475ce465855ee676abe32b8b9c2e",
             [PiConfigurationSchemas.ThemeFileName] = "95350a58db931d116d982d3212dbfd2c5c946760",
             [PiConfigurationSchemas.McpFileName] = "1c5f8ed5542c929758a8a64ce625da7395237cbc", // v1.8.0
@@ -44,8 +44,8 @@ internal static partial class Program
         }
         // The frozen v1.5.0 fixture keeps its original byte claim; the embedded file is no longer a derivative of it.
         Equal("c51a82c358ef1d92d4b2a2481be1e9d37258057e", GitBlob(UpstreamModelsSchemaBytes()), "frozen v1.5.0 models schema fixture");
-        Equal("efc75d98adbcf641219b90dc63940b9e793b6432d13a043302eeb85d5a875032",
-            Convert.ToHexStringLower(SHA256.HashData(PiConfigurationSchemas.ReadBytes(PiConfigurationSchemas.ModelsFileName))), "current models schema SHA256 (v1.7.0 bytes)");
+        Equal("25c21562368d662014264c0af9846fa5c729c68990de70f0cf94d3c0328eeabf",
+            Convert.ToHexStringLower(SHA256.HashData(PiConfigurationSchemas.ReadBytes(PiConfigurationSchemas.ModelsFileName))), "current models schema SHA256 (v1.12.0 bytes)");
         // The built-in themes point at the published theme schema.
         foreach (var theme in new[] { "dark.json", "light.json" })
             Equal("https://pi.dev/schemas/theme.schema.json", JsonNode.Parse(Encoding.UTF8.GetString(SessionHtmlExport.ReadAssetBytes(theme)))!["$schema"]!.GetValue<string>(), theme);

@@ -20,7 +20,7 @@ internal sealed class ConnectionSession(long id, Process process, string token, 
     private Task? disposal;
     private string diagnostics = "";
     private int live = 1;
-    private bool ready;
+    private int ready;
     private long lastSeen = Environment.TickCount64;
     private Task reader = Task.CompletedTask, writer = Task.CompletedTask, stderr = Task.CompletedTask;
     private Task timer = Task.CompletedTask, exited = Task.CompletedTask, cleanup = Task.CompletedTask;
@@ -41,7 +41,7 @@ internal sealed class ConnectionSession(long id, Process process, string token, 
         finally { started.TrySetResult(); }
     }
 
-    public void MarkReady() { lock (diagnosticsGate) { ready = true; diagnostics = ""; } }
+    public void MarkReady() { lock (diagnosticsGate) { Volatile.Write(ref ready, 1); diagnostics = ""; } }
 
     public Task<RemoteReply> RequestAsync(uint requestId, string op, JsonObject json,
         RemoteRequestOptions? requestOptions, CancellationToken cancellationToken)
@@ -176,7 +176,7 @@ internal sealed class ConnectionSession(long id, Process process, string token, 
                 var text = new string(chars, 0, count);
                 lock (diagnosticsGate)
                 {
-                    if (!ready)
+                    if (Volatile.Read(ref ready) == 0)
                     {
                         diagnostics += text;
                         if (diagnostics.Length > 2000) diagnostics = diagnostics[^2000..];
@@ -195,7 +195,7 @@ internal sealed class ConnectionSession(long id, Process process, string token, 
             using var interval = new PeriodicTimer(options.PingInterval);
             while (await interval.WaitForNextTickAsync(stop.Token).ConfigureAwait(false))
             {
-                if (Environment.TickCount64 - Interlocked.Read(ref lastSeen) > options.SilenceLimit.TotalMilliseconds)
+                if (Volatile.Read(ref ready) != 0 && Environment.TickCount64 - Interlocked.Read(ref lastSeen) > options.SilenceLimit.TotalMilliseconds)
                 { Fail(RemoteError.Lost("pi-env connection timed out")); return; }
                 Send(new(FrameType.Ping, 0, new()));
             }
@@ -232,7 +232,7 @@ internal sealed class ConnectionSession(long id, Process process, string token, 
         try
         {
             // EOF is the daemon's orderly shutdown signal. Escalate for a broken transport/daemon.
-            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromMilliseconds(250)).ConfigureAwait(false);
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromMilliseconds(OperatingSystem.IsWindows() ? 2000 : 250)).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {

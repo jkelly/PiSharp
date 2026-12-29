@@ -28,11 +28,16 @@ public sealed class KillRing
     public int Length => ring.Count;
 }
 
-/// <summary>Undo stack of immutable snapshots.</summary>
+/// <summary>Undo stack of immutable snapshots, bounded to <see cref="Limit"/> entries.</summary>
 public sealed class UndoStack<T>
 {
+    public const int Limit = 1000;
     private readonly List<T> stack = [];
-    public void Push(T state) => stack.Add(state);
+    public void Push(T state)
+    {
+        if (stack.Count >= Limit) stack.RemoveAt(0);
+        stack.Add(state);
+    }
     public bool TryPop(out T state)
     {
         if (stack.Count == 0) { state = default!; return false; }
@@ -167,6 +172,8 @@ public static partial class Fuzzy
     [GeneratedRegex(@"^(?<letters>[a-z]+)(?<digits>[0-9]+)$")] private static partial Regex AlphaNumeric();
     [GeneratedRegex(@"^(?<digits>[0-9]+)(?<letters>[a-z]+)$")] private static partial Regex NumericAlpha();
 
+    [GeneratedRegex(@"^(?:[a-z]{2,}|[0-9]{2,})")] private static partial Regex AnchorRun();
+
     public static FuzzyMatch Match(string query, string text)
     {
         var queryLower = query.ToLowerInvariant(); var textLower = text.ToLowerInvariant();
@@ -183,39 +190,46 @@ public static partial class Fuzzy
             }
             return score;
         }
+        static bool AlignFrom(string normalized, string haystack, int start, int[] positions)
+        {
+            var next = start;
+            for (var q = 0; q < normalized.Length; q++)
+            {
+                var i = haystack.IndexOf(normalized[q], next);
+                if (i == -1) return false;
+                positions[q] = i;
+                next = i + 1;
+            }
+            return true;
+        }
         FuzzyMatch MatchQuery(string normalized)
         {
             if (normalized.Length == 0) return new(true, 0);
             if (normalized.Length > textLower.Length) return new(false, 0);
-            // Greedy alignment: each query character at its first occurrence after the previous one.
-            var positions = new int[normalized.Length]; var lastMatch = -1;
-            for (var queryIndex = 0; queryIndex < normalized.Length; queryIndex++)
-            {
-                var i = textLower.IndexOf(normalized[queryIndex], lastMatch + 1);
-                if (i == -1) return new(false, 0);
-                positions[queryIndex] = lastMatch = i;
-            }
+            var positions = new int[normalized.Length];
+            if (!AlignFrom(normalized, textLower, 0, positions)) return new(false, 0);
             var score = ScorePositions(positions);
-            // The greedy alignment can scatter the query over an earlier, unrelated part of the text, e.g. "opus" in
-            // "openrouter openrouter/anthropic/claude-opus" takes o, p, u from "openrouter". Also score every contiguous occurrence
-            // and keep the best alignment.
-            for (var start = textLower.IndexOf(normalized, StringComparison.Ordinal); start != -1;
-                 start = textLower.IndexOf(normalized, start + 1, StringComparison.Ordinal))
+            var anchorMatch = AnchorRun().Match(normalized);
+            var anchor = anchorMatch.Success ? anchorMatch.Value : normalized;
+            for (var start = textLower.IndexOf(anchor, positions[0] + 1, StringComparison.Ordinal); start != -1;
+                 start = textLower.IndexOf(anchor, start + 1, StringComparison.Ordinal))
             {
-                for (var k = 0; k < positions.Length; k++) positions[k] = start + k;
+                if (!AlignFrom(normalized, textLower, start, positions)) break;
                 score = Math.Min(score, ScorePositions(positions));
             }
             if (normalized == textLower) score -= 100;
             return new(true, score);
         }
         var primary = MatchQuery(queryLower);
-        if (primary.Matches) return primary;
         var alpha = AlphaNumeric().Match(queryLower); var numeric = NumericAlpha().Match(queryLower);
         var swapped = alpha.Success ? alpha.Groups["digits"].Value + alpha.Groups["letters"].Value :
             numeric.Success ? numeric.Groups["letters"].Value + numeric.Groups["digits"].Value : "";
         if (swapped.Length == 0) return primary;
         var swappedMatch = MatchQuery(swapped);
-        return swappedMatch.Matches ? new(true, swappedMatch.Score + 5) : primary;
+        if (!swappedMatch.Matches) return primary;
+        var swappedScore = swappedMatch.Score + 5;
+        if (primary.Matches && primary.Score <= swappedScore) return primary;
+        return new(true, swappedScore);
     }
 
     /// <summary>Filters and sorts by match quality; whitespace- and slash-separated tokens must all match.

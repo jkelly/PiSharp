@@ -56,14 +56,23 @@ public sealed record ClientIdentity
     public bool AttributionOff { get; init; }
     /// <summary>Version in the detailed <c>User-Agent</c>. Null: <see cref="ClientIdentities.PiVersion"/>.</summary>
     public string? Version { get; init; }
+    /// <summary>
+    /// Trailing product token of <see cref="ClientUserAgent.Detailed"/> and <see cref="ClientUserAgent.Short"/> <c>User-Agent</c> values
+    /// in first-party requests (<c>pi.dev</c> and its subdomains, such as Radius) and of <see cref="ClientIdentities.FormatUserAgent"/>:
+    /// one token without spaces, optionally with a version (<c>my-app</c>, <c>my-app/1.2</c>). Second- and third-party requests never carry it.
+    /// An empty string appends none. Default: <c>"pi-ai"</c>.
+    /// </summary>
+    public string? Client { get; init; }
 }
 
 /// <summary>identity.ts helpers: merging, the <c>User-Agent</c> value and the headers an identity adds to a request.</summary>
 public static class ClientIdentities
 {
     /// <summary>version.ts <c>PI_AI_VERSION</c>: decision 0015 has PiSharp identify as the Pi release it tracks.</summary>
-    public const string PiVersion = "1.9.0";
+    public const string PiVersion = "1.12.0";
 
+    private const string DefaultClient = "pi-ai";
+    private const string FirstPartyHost = "pi.dev";
     private const string NvidiaNimHost = "integrate.api.nvidia.com";
     private const string OpenCodeHost = "opencode.ai";
 
@@ -79,6 +88,7 @@ public static class ClientIdentities
             if (source.AttributionOff) merged = merged with { Attribution = null, AttributionOff = true };
             else if (source.Attribution is not null) merged = merged with { Attribution = source.Attribution, AttributionOff = false };
             if (source.Version is not null) merged = merged with { Version = source.Version };
+            if (source.Client is not null) merged = merged with { Client = source.Client };
         }
         return merged;
     }
@@ -90,12 +100,16 @@ public static class ClientIdentities
     /// <c>formatUserAgent</c>. The runtime field names .NET (<c>dotnet/&lt;Environment.Version&gt;</c>) where the source names
     /// <c>node/vX</c> or <c>bun/X</c>; platform and arch use Node's <c>process.platform</c> and <c>process.arch</c> names.
     /// </summary>
-    public static string FormatUserAgent(ClientIdentity? identity)
+    public static string FormatUserAgent(ClientIdentity? identity) =>
+        FormatUserAgentWithClient(identity, identity?.Client ?? DefaultClient);
+
+    private static string FormatUserAgentWithClient(ClientIdentity? identity, string client)
     {
         var mode = identity?.UserAgent ?? ClientUserAgent.Detailed;
         if (mode.Mode == "custom") return mode.Value!;
-        if (mode.Mode == "short") return "pi";
-        return $"pi/{GetClientVersion(identity)} ({Platform}; dotnet/{Environment.Version}; {Arch})";
+        var suffix = client.Length == 0 ? "" : " " + client;
+        if (mode.Mode == "short") return "pi" + suffix;
+        return $"pi/{GetClientVersion(identity)} ({Platform}; dotnet/{Environment.Version}; {Arch}){suffix}";
     }
 
     /// <summary>
@@ -124,8 +138,18 @@ public static class ClientIdentities
     /// <c>getIdentityHeaders</c>: the default headers an identity adds to a request, <c>User-Agent</c> and attribution. APIs apply
     /// them below model, provider and request headers, so configured headers override them and null request headers remove them.
     /// </summary>
-    public static IReadOnlyList<KeyValuePair<string, string>> GetIdentityHeaders(string provider, string baseUrl, ClientIdentity? identity) =>
-        [new("User-Agent", FormatUserAgent(identity)), .. GetAttributionHeaders(provider, baseUrl, identity)];
+    public static IReadOnlyList<KeyValuePair<string, string>> GetIdentityHeaders(string provider, string baseUrl, ClientIdentity? identity)
+    {
+        // Only pi's own services learn which app built on pi-ai sent a request; second and third parties get pi's version
+        // and platform alone.
+        var client = IsFirstParty(baseUrl) ? (identity?.Client ?? DefaultClient) : "";
+        return [new("User-Agent", FormatUserAgentWithClient(identity, client)), .. GetAttributionHeaders(provider, baseUrl, identity)];
+    }
+
+    private static bool IsFirstParty(string baseUrl) =>
+        Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) &&
+        (string.Equals(uri.Host, FirstPartyHost, StringComparison.OrdinalIgnoreCase) ||
+         uri.Host.EndsWith("." + FirstPartyHost, StringComparison.OrdinalIgnoreCase));
 
     private static bool MatchesHost(string baseUrl, string host) =>
         Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) && string.Equals(uri.Host, host, StringComparison.OrdinalIgnoreCase);

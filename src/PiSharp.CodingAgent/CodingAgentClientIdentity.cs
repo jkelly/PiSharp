@@ -11,7 +11,13 @@ namespace PiSharp.CodingAgent;
 /// </summary>
 internal static class CodingAgentClientIdentity
 {
-    private static readonly ClientIdentity Identity = new() { UserAgent = ClientUserAgent.Detailed, Version = ClientIdentities.PiVersion, AttributionOff = true };
+    private static readonly ClientIdentity Identity = new()
+    {
+        UserAgent = ClientUserAgent.Detailed,
+        Version = ClientIdentities.PiVersion,
+        Client = "pi-coding-agent",
+        AttributionOff = true,
+    };
 
     /// <summary>The identity of every coding agent request; sdk.ts sets it on each request, over the agent's default.</summary>
     public static ClientIdentity Get() => Identity;

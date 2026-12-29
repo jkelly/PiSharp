@@ -44,7 +44,7 @@ internal static partial class Program
                 await File.WriteAllBytesAsync(Path.Combine(directory, "a.bmp"), bmp);
                 var result = await read.Execute(JsonValue.Object([new("path", "a.bmp")]), new ReadApi(new LocalExecutionEnv(directory)), DurableContext.Background);
                 Equal("image/png", ((JsonStringValue)((JsonObjectValue)result.Output![0])["mimeType"]).Value, "converted");
-                Equal("Read image file [image/png]. Converted from image/bmp to image/png.", result.Diagnostics!.Value[0].Message, "diagnostic");
+                Equal("Read image file a.bmp [image/png]. Converted from image/bmp to image/png.", result.Diagnostics!.Value[0].Message, "diagnostic");
             }
             finally { Directory.Delete(directory, recursive: true); }
         }),

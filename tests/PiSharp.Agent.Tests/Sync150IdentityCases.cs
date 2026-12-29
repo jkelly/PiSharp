@@ -26,7 +26,7 @@ internal static class Sync150IdentityCases
 
     private static async Task IdentityReachesEveryRequest()
     {
-        Equal(new ClientIdentity { AttributionOff = true }, AgentConfiguration.DefaultIdentity);
+        Equal(new ClientIdentity { AttributionOff = true, Client = "pi-agent-core" }, AgentConfiguration.DefaultIdentity);
         Check(AgentConfiguration.DefaultIdentity.Attribution is null && AgentConfiguration.DefaultIdentity.AttributionOff, "The default identity must turn attribution off.");
 
         // Without an identity the agent leaves requests as they are: the detailed User-Agent of the tracked Pi version and no attribution.
@@ -46,9 +46,9 @@ internal static class Sync150IdentityCases
         agent.Configure(configuration with { Identity = new() { Attribution = new("ext", "https://ext.test"), Version = "2" } });
         await agent.PromptAsync(Input("later"));
         Equal(3, transport.Requests.Count);
-        Equal(new ClientIdentity { UserAgent = ClientUserAgent.Custom("ext/1.0"), AttributionOff = true }, transport.Requests[0].Identity);
+        Equal(new ClientIdentity { UserAgent = ClientUserAgent.Custom("ext/1.0"), AttributionOff = true, Client = "pi-agent-core" }, transport.Requests[0].Identity);
         Equal(transport.Requests[0].Identity, transport.Requests[1].Identity);
-        Equal(new ClientIdentity { Attribution = new("ext", "https://ext.test"), Version = "2" }, transport.Requests[2].Identity);
+        Equal(new ClientIdentity { Attribution = new("ext", "https://ext.test"), Version = "2", Client = "pi-agent-core" }, transport.Requests[2].Identity);
         Equal("ext/1.0", ClientIdentities.FormatUserAgent(transport.Requests[0].Identity));
         Check(ClientIdentities.FormatUserAgent(transport.Requests[2].Identity).StartsWith("pi/2 (", StringComparison.Ordinal), "versioned user agent");
         Equal(0, ClientIdentities.GetAttributionHeaders("openrouter", "https://openrouter.ai/api/v1", transport.Requests[0].Identity).Count);
@@ -64,8 +64,8 @@ internal static class Sync150IdentityCases
         { Identity = new() { UserAgent = ClientUserAgent.Short, Attribution = new("agent", "https://agent.test"), Version = "3" } };
         var request = new ChatRequest(Model, [Input("hi")], 123) { Identity = new() { AttributionOff = true, Version = "4" } };
         await runner.RunAsync(request, new Sink());
-        Equal(new ClientIdentity { UserAgent = ClientUserAgent.Short, AttributionOff = true, Version = "4" }, transport.Requests.Single().Identity);
-        Equal("pi", ClientIdentities.FormatUserAgent(transport.Requests.Single().Identity));
+        Equal(new ClientIdentity { UserAgent = ClientUserAgent.Short, AttributionOff = true, Version = "4", Client = "pi-agent-core" }, transport.Requests.Single().Identity);
+        Equal("pi pi-agent-core", ClientIdentities.FormatUserAgent(transport.Requests.Single().Identity));
         Equal(0, ClientIdentities.GetAttributionHeaders("openrouter", "", transport.Requests.Single().Identity).Count);
     }
 
@@ -86,7 +86,7 @@ internal static class Sync150IdentityCases
         {
             Equal(0, ClientIdentities.GetAttributionHeaders(provider, baseUrl, AgentConfiguration.DefaultIdentity).Count);
             var headers = ClientIdentities.GetIdentityHeaders(provider, baseUrl, ClientIdentities.Merge(pi, sent));
-            Check(headers.Count == 1 && headers[0].Key == "User-Agent" && headers[0].Value == ClientIdentities.FormatUserAgent(null),
+            Check(headers.Count == 1 && headers[0].Key == "User-Agent" && headers[0].Value == ClientIdentities.FormatUserAgent(new ClientIdentity { Client = "" }),
                 provider + " " + baseUrl + ": " + string.Join(", ", headers));
         }
     }

@@ -16,7 +16,7 @@ using PiSharp.AI.Catalogs;
 namespace PiSharp.Cli.Models;
 
 /// <summary>Source ModelsStoreEntry: persisted models of every type plus the remote validators.</summary>
-internal sealed record ModelsStoreEntry(JsonArray Models, double? LastModified = null, double? CheckedAt = null, string? ETag = null)
+internal sealed record ModelsStoreEntry(JsonArray Models, double? LastModified = null, double? CheckedAt = null, string? ETag = null, string? Source = null)
 {
     internal JsonObject ToJson()
     {
@@ -24,10 +24,11 @@ internal sealed record ModelsStoreEntry(JsonArray Models, double? LastModified =
         if (LastModified is { } lastModified) json["lastModified"] = lastModified;
         if (CheckedAt is { } checkedAt) json["checkedAt"] = checkedAt;
         if (ETag is not null) json["etag"] = ETag;
+        if (Source is not null) json["source"] = Source;
         return json;
     }
     internal static ModelsStoreEntry? FromJson(JsonNode? node) => node is JsonObject json && json["models"] is JsonArray models
-        ? new((JsonArray)models.DeepClone(), JsonTree.Number(json, "lastModified"), JsonTree.Number(json, "checkedAt"), JsonTree.String(json, "etag"))
+        ? new((JsonArray)models.DeepClone(), JsonTree.Number(json, "lastModified"), JsonTree.Number(json, "checkedAt"), JsonTree.String(json, "etag"), JsonTree.String(json, "source"))
         : null;
 }
 
@@ -292,9 +293,14 @@ internal sealed class RemoteCatalogOverlay : ICatalogOverlay
         }
     }
 
-    /// <summary>Source getPiUserAgent(VERSION): Pi 1.5.0's pi-user-agent.ts is pi-ai's detailed formatUserAgent
+    /// <summary>Source getPiUserAgent(VERSION): Pi 1.12.0's pi-user-agent.ts sends detailed formatUserAgent ending in client token <c>pi-coding-agent</c>
     /// (<see cref="PiSharp.AI.ClientIdentities.FormatUserAgent"/>, the Pi version PiSharp tracks and the runtime field naming .NET).</summary>
-    internal static string UserAgent { get; } = PiSharp.AI.ClientIdentities.FormatUserAgent(null);
+    internal static string UserAgent { get; } = PiSharp.AI.ClientIdentities.FormatUserAgent(new()
+    {
+        UserAgent = PiSharp.AI.ClientUserAgent.Detailed,
+        Version = PiSharp.AI.ClientIdentities.PiVersion,
+        Client = "pi-coding-agent",
+    });
 }
 
 /// <summary>

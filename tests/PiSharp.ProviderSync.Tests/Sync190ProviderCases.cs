@@ -47,9 +47,9 @@ internal static partial class Program
         Check(bad400.Message.Contains("gemini-4-test is not available on the Google AI Ultra plan.", StringComparison.Ordinal), bad400.Message);
 
         // 401 and 403 scope insufficient -> Run /login to sign in again.
-        Equal("401 unauth Run /login to sign in again.", GoogleInteractionsErrorClassifier.Classify(401, null, """{"error":{"message":"unauth"}}""", "m").Message);
+        Equal("401 unauth Please sign in again.", GoogleInteractionsErrorClassifier.Classify(401, null, """{"error":{"message":"unauth"}}""", "m").Message);
         var scope403 = GoogleInteractionsErrorClassifier.Classify(403, null, """{"error":{"message":"denied","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"ACCESS_TOKEN_SCOPE_INSUFFICIENT"}]}}""", "m");
-        Check(scope403.Message.EndsWith("Run /login to sign in again.", StringComparison.Ordinal), scope403.Message);
+        Check(scope403.Message.EndsWith("Please sign in again.", StringComparison.Ordinal), scope403.Message);
 
         // 403 SERVICE_DISABLED -> plan unavailable
         var disabled = GoogleInteractionsErrorClassifier.Classify(403, null, """{"error":{"message":"disabled","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"SERVICE_DISABLED"}]}}""", "m");

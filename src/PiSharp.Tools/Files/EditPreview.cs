@@ -80,11 +80,12 @@ public sealed class EditPreview
         public async ValueTask<PreparedToolAction> PrepareAsync(ToolInvocation invocation, CancellationToken token)
         {
             token.ThrowIfCancellationRequested(); var input = Parse(invocation.Call.Arguments, false);
+            var (shown, lexical) = await _paths.ResolveReadCandidateAsync(input.Path, token).ConfigureAwait(false);
             string target;
-            try { target = _paths.Absolute(await operations.CanonicalizeAsync(_paths.Resolve(input.Path), token).ConfigureAwait(false)); }
+            try { target = _paths.Absolute(await operations.CanonicalizeAsync(lexical, token).ConfigureAwait(false)); }
             catch { token.ThrowIfCancellationRequested(); throw; }
             token.ThrowIfCancellationRequested();
-            var arguments = JsonData.Parse(JsonSerializer.Serialize(new { path = target, displayPath = input.Path,
+            var arguments = JsonData.Parse(JsonSerializer.Serialize(new { path = target, displayPath = shown,
                 edits = input.Edits.Select(edit => new { oldText = edit.OldText, newText = edit.NewText }) }));
             return new(Name, Operation, PreparedToolActionKind.Path, target, arguments, [], _paths.WorkingDirectory, ImmutableDictionary<string, string>.Empty);
         }

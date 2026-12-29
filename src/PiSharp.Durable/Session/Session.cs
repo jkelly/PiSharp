@@ -184,6 +184,7 @@ public partial class Session : ISession
     private readonly List<ObserverGuard<CommitPublication>> commitListeners = [];
     // The Session's own listeners, such as its scheduler's: they keep memory in step with storage, so a throw fails it.
     private readonly List<Action<ObservedCommit, DurableContext>> internalListeners = [];
+    private readonly List<Action<IReadOnlyList<object>, DurableContext>> noteListeners = [];
     private readonly List<Action> closeListeners = [];
     private readonly SessionLine line = new();
     private readonly Host host;

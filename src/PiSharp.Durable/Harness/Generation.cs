@@ -211,6 +211,21 @@ public static partial class HarnessTasks
 /// <summary>The generation task's phases and helpers (upstream <c>generation.ts</c>).</summary>
 internal static partial class GenerationPhases
 {
+    /// <summary>How a run answered, as its end reports it (<c>RunSummary</c> without its first entry).</summary>
+    internal sealed record Answered(RunSummaryReason Reason, EntryId Answer, EntryId Last)
+    {
+        public static Answered FromRunSummary(RunSummary summary) => new(summary.Reason, summary.Answer, summary.Last);
+    }
+
+    internal static Answered PlainAnswer(EntryId answer) => new(RunSummaryReason.Answer, answer, answer);
+
+    internal static Answered? CheckpointAnswer(JsonObjectValue checkpoint) => Str(checkpoint, "phase") switch
+    {
+        "finish" => checkpoint.TryGetValue("run", out var run) ? Answered.FromRunSummary(RunSummary.FromJson(run)) : null,
+        "drain" or "yield" => checkpoint.TryGetValue("answer", out var ans) ? PlainAnswer(new EntryId(Id(ans))) : null,
+        _ => null,
+    };
+
     private const double DefaultPollAfterMs = 5000;
 
     /// <summary>What classification needs from the request that produced a message (upstream <c>Request</c>).</summary>
@@ -514,7 +529,7 @@ internal static partial class GenerationPhases
         var run = RunSummary.FromJson(((JsonObjectValue)task.Checkpoint)["run"]);
         if (Live.CutOffTooOften(task, runtime))
         {
-            await EndAnsweredCutOffAsync(runtime, task, run.Answer, context).ConfigureAwait(false);
+            await EndAnsweredCutOffAsync(runtime, task, Answered.FromRunSummary(run), context).ConfigureAwait(false);
             return;
         }
         var prepared = new List<PreparedTask>();
@@ -525,7 +540,7 @@ internal static partial class GenerationPhases
             }).ConfigureAwait(false);
         if (prepared.Count == 0)
         {
-            await EndAnsweredRunAsync(runtime, run.Answer, context).ConfigureAwait(false);
+            await EndAnsweredRunAsync(runtime, Answered.FromRunSummary(run), context).ConfigureAwait(false);
             return;
         }
         await runtime.CommitAsync(async (tx, _) =>
@@ -533,7 +548,11 @@ internal static partial class GenerationPhases
             var tasks = await CreateHookTasksAsync(tx, runtime, prepared).ConfigureAwait(false);
             var live = await tx.DocAsync(Live.LiveDoc, runtime.ConversationId).ConfigureAwait(false);
             if (HarnessTasks.RunTaskId(live) == runtime.TaskId.Value && live.GetObject("run").ContainsKey("afterRun"))
-                live.GetObject("run").GetObject("afterRun").Set("tasks", JsonValue.Array(tasks.Select(id => (JsonValue)id.ToJson())));
+            {
+                var afterRun = live.GetObject("run").GetObject("afterRun");
+                afterRun.Set("tasks", JsonValue.Array(tasks.Select(id => (JsonValue)id.ToJson())));
+                if (!afterRun.ContainsKey("summary")) afterRun.Set("summary", run.ToJson());
+            }
             var checkpoint = JsonValue.Object([
                 KeyValuePair.Create("phase", (JsonValue)"drain"),
                 KeyValuePair.Create("answer", (JsonValue)run.Answer.ToJson()),
@@ -546,13 +565,13 @@ internal static partial class GenerationPhases
     /// <summary>The after-run tasks are terminal, whatever their outcomes: ends the run (upstream <c>drain</c>).</summary>
     public static async Task DrainAsync(RunningTask task, ITaskRuntime runtime, DurableContext context)
     {
-        var answer = new EntryId(Id(((JsonObjectValue)task.Checkpoint)["answer"]));
+        var fallback = PlainAnswer(new EntryId(Id(((JsonObjectValue)task.Checkpoint)["answer"])));
         if (Live.CutOffTooOften(task, runtime))
         {
-            await EndAnsweredCutOffAsync(runtime, task, answer, context).ConfigureAwait(false);
+            await EndAnsweredCutOffAsync(runtime, task, fallback, context).ConfigureAwait(false);
             return;
         }
-        await EndAnsweredRunAsync(runtime, answer, context).ConfigureAwait(false);
+        await EndAnsweredRunAsync(runtime, fallback, context).ConfigureAwait(false);
     }
 
     /// <summary>The <c>afterTools</c> tasks are terminal: ends the round, the run too when one asked to terminate (upstream
@@ -598,7 +617,7 @@ internal static partial class GenerationPhases
         // The run answered: the limit ends it with the answer.
         if (Live.CutOffTooOften(task, runtime))
         {
-            await EndAnsweredCutOffAsync(runtime, task, answer, context).ConfigureAwait(false);
+            await EndAnsweredCutOffAsync(runtime, task, PlainAnswer(answer), context).ConfigureAwait(false);
             return;
         }
         var outcomes = await runtime.OutcomesAsync(tasks, context).ConfigureAwait(false);
@@ -642,11 +661,11 @@ internal static partial class GenerationPhases
                     : ToolResults.HarnessError("aborted", $"Tool {name} was aborted");
                 await ToolResults.AppendToolResultAsync(tx, conversationId, call, result, runtime.Now()).ConfigureAwait(false);
             }
-            // In finish and drain the run answered already: it ends without a failure, its inputs stay done. In yield it answered too,
-            // and its inputs settle done with that answer.
-            Live.EndRun(tx, live, runtime.TaskId, phase == "yield"
-                ? RunEnd.Done(new EntryId(Id(checkpoint["answer"])))
-                : RunEnd.Unanswered(RunFailureReason.Aborted));
+            var run = HarnessTasks.RunTaskId(live) == runtime.TaskId.Value ? live.Get("run") : null;
+            var answered = Live.AnswerOf(run, CheckpointAnswer(checkpoint));
+            await Live.EndRunAsync(tx, live, conversationId, runtime.TaskId, answered is not null
+                ? RunSettlement.Done(answered.Reason, answered.Answer, answered.Last, RunCut.Aborted)
+                : RunSettlement.Unanswered(RunFailureReason.Aborted)).ConfigureAwait(false);
             return (TaskState?)NextTaskState.Aborted();
         }, context).ConfigureAwait(false);
     }
@@ -731,7 +750,7 @@ internal static partial class GenerationPhases
                     .Number("until", until).Add("poll", poll).Add("metadata", metadata).Build();
                 return (TaskState?)NextTaskState.Sleeping(next, until);
             }
-            await EndFailedRunAsync(tx, runtime, live, failure, RunEnd.Unanswered(RunFailureReason.Interrupted, text)).ConfigureAwait(false);
+            await EndFailedRunAsync(tx, runtime, live, failure, RunSettlement.Unanswered(RunFailureReason.Interrupted, text)).ConfigureAwait(false);
             return (TaskState?)NextTaskState.Failed(text, Reason("interrupted"));
         }, context).ConfigureAwait(false);
     }
@@ -752,7 +771,7 @@ internal static partial class GenerationPhases
             var failure = await PrepareFailureAsync(tx, runtime).ConfigureAwait(false);
             var live = await tx.DocAsync(Live.LiveDoc, runtime.ConversationId).ConfigureAwait(false);
             if (salvage) await HarnessTasks.ConvertPartialAsync(tx, live, runtime.ConversationId).ConfigureAwait(false);
-            await EndFailedRunAsync(tx, runtime, live, failure, RunEnd.Unanswered(RunFailureReason.RestartLimit, text)).ConfigureAwait(false);
+            await EndFailedRunAsync(tx, runtime, live, failure, RunSettlement.Unanswered(RunFailureReason.RestartLimit, text)).ConfigureAwait(false);
             return (TaskState?)NextTaskState.Failed(text, Reason("restart_limit"));
         }, context).ConfigureAwait(false);
     }
@@ -790,7 +809,7 @@ internal static partial class GenerationPhases
         {
             var failure = await PrepareFailureAsync(tx, runtime).ConfigureAwait(false);
             var live = await tx.DocAsync(Live.LiveDoc, runtime.ConversationId).ConfigureAwait(false);
-            await EndFailedRunAsync(tx, runtime, live, failure, RunEnd.Unanswered(RunFailureReason.ModelError, text)).ConfigureAwait(false);
+            await EndFailedRunAsync(tx, runtime, live, failure, RunSettlement.Unanswered(RunFailureReason.ModelError, text)).ConfigureAwait(false);
             return (TaskState?)NextTaskState.Failed(text, Reason("model_error"));
         }, context);
 
@@ -804,7 +823,7 @@ internal static partial class GenerationPhases
             var failure = await PrepareFailureAsync(tx, runtime).ConfigureAwait(false);
             var live = await tx.DocAsync(Live.LiveDoc, runtime.ConversationId).ConfigureAwait(false);
             await EndFailedRunAsync(tx, runtime, live, failure,
-                RunEnd.Unanswered(RunFailureReason.NoModel, message, SubmissionSettlement.Unanswered("no_model"))).ConfigureAwait(false);
+                RunSettlement.Unanswered(RunFailureReason.NoModel, message, SubmissionSettlement.Unanswered("no_model"))).ConfigureAwait(false);
             return (TaskState?)NextTaskState.Failed(message, Reason("no_model"));
         }, context);
     }
@@ -817,7 +836,7 @@ internal static partial class GenerationPhases
         {
             var failure = await PrepareFailureAsync(tx, runtime).ConfigureAwait(false);
             var live = await tx.DocAsync(Live.LiveDoc, runtime.ConversationId).ConfigureAwait(false);
-            await EndFailedRunAsync(tx, runtime, live, failure, RunEnd.Unanswered(RunFailureReason.NothingToAnswer)).ConfigureAwait(false);
+            await EndFailedRunAsync(tx, runtime, live, failure, RunSettlement.Unanswered(RunFailureReason.NothingToAnswer)).ConfigureAwait(false);
             return (TaskState?)NextTaskState.Failed(message, Reason("nothing_to_answer"));
         }, context);
     }
@@ -844,10 +863,10 @@ internal static partial class GenerationPhases
     /// (upstream <c>endFailedRun</c>, spec §6): keep them, start the next run with them, or withdraw them. A withdrawal leaves queued writes
     /// for later placement. A run <c>continue</c> starts here keeps the failure, which a later run start removes.
     /// </summary>
-    private static async Task EndFailedRunAsync(ITx tx, ITaskRuntime runtime, DraftObject live, Failure failure, RunEnd end)
+    private static async Task EndFailedRunAsync(ITx tx, ITaskRuntime runtime, DraftObject live, Failure failure, RunSettlement end)
     {
         var conversationId = runtime.ConversationId;
-        Live.EndRun(tx, live, runtime.TaskId, end);
+        await Live.EndRunAsync(tx, live, conversationId, runtime.TaskId, end).ConfigureAwait(false);
         if (failure.Policy == AfterFailedRun.Withdraw) await Inbox.WithdrawQueuedInputsAsync(tx, conversationId, "run_failed").ConfigureAwait(false);
         if (failure.Boundary is not { } boundary) return;
         var (users, first, _) = await Inbox.ApplyBoundaryAsync(tx, boundary, true, runtime.Now()).ConfigureAwait(false);

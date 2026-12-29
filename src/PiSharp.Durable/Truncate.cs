@@ -65,6 +65,10 @@ public static class Truncation
         : bytes < 1024 * 1024 ? ToFixed1(bytes / 1024.0) + "KB"
         : ToFixed1(bytes / (1024.0 * 1024.0)) + "MB";
 
+    /// <summary>Formats a byte limit for tool descriptions (<c>128KB</c> when an exact kibibyte multiple).</summary>
+    public static string FormatLimit(long bytes) =>
+        bytes % 1024 == 0 && bytes >= 1024 ? (bytes / 1024).ToString(CultureInfo.InvariantCulture) + "KB" : FormatSize(bytes);
+
     /// <summary>Truncates content from the head (keeps the first lines and bytes), as for file reads. Never returns partial lines: when the
     /// first line alone exceeds the byte limit, the content is empty and <see cref="TruncationResult.FirstLineExceedsLimit"/> is set.</summary>
     public static TruncationResult TruncateHead(string content, TruncationOptions? options = null)

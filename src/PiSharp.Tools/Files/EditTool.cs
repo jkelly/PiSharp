@@ -108,9 +108,10 @@ public sealed class EditTool : IToolArgumentSchemaAdapter, IInitialToolArgumentP
         token.ThrowIfCancellationRequested(); var input = Parse(invocation.Call.Arguments, normalized: false);
         // Source ops.access(path): Node rejects a path with a NUL byte.
         if (input.Path.Contains('\0')) throw new ToolSourceErrorException(NodeArgumentErrors.NullBytePath(_paths.ResolveWithNul(input.Path)));
-        var target = _paths.Absolute(await _operations.CanonicalizeAsync(_paths.Resolve(input.Path), token).ConfigureAwait(false));
+        var (shown, lexical) = await _paths.ResolveReadCandidateAsync(input.Path, token).ConfigureAwait(false);
+        var target = _paths.Absolute(await _operations.CanonicalizeAsync(lexical, token).ConfigureAwait(false));
         token.ThrowIfCancellationRequested();
-        var arguments = JsonData.Parse(JsonSerializer.Serialize(new { path = target, displayPath = input.Path,
+        var arguments = JsonData.Parse(JsonSerializer.Serialize(new { path = target, displayPath = shown,
             edits = input.Edits.Select(edit => new { oldText = edit.OldText, newText = edit.NewText }) }));
         return new(Name, Name, PreparedToolActionKind.Path, target, arguments, [], _paths.WorkingDirectory, ImmutableDictionary<string, string>.Empty);
     }

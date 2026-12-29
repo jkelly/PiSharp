@@ -17,8 +17,8 @@ internal static partial class Program
                 .Where(m => m.Type == CatalogModelType.Chat).ToArray();
             var expected = CurrentModelCatalog.Providers.SelectMany(p => ReviewedModelCatalog.Apply(p, null)!.Models)
                 .Where(m => m.Type == CatalogModelType.Chat).ToArray();
-            Equal(1703, released.Length, "released current chat count (Pi 1.9.0)");
-            Equal(1714, expected.Length, "effective current chat count (Pi 1.9.0 + reviewed additions)");
+            Equal(1767, released.Length, "released current chat count (Pi 1.12.0)");
+            Equal(1767, expected.Length, "effective current chat count (Pi 1.12.0 + reviewed additions)");
             Equal(expected.Length, current.GetAll().Count, "no removed historical entries leak into current catalog");
             foreach (var row in expected)
             {

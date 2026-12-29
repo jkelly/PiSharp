@@ -151,6 +151,11 @@ public enum ExecutionErrorCode
     Unknown,
 }
 
+/// <summary>When a command exited before its timeout fired (e.g. a background process kept stdio open until the timeout).</summary>
+/// <param name="ExitCode">Exit code of the main process.</param>
+/// <param name="AfterMs">Milliseconds elapsed from start until exit.</param>
+public sealed record ExecutionExited(int ExitCode, double AfterMs);
+
 /// <summary>A command that could not run to completion (upstream <c>ExecutionError</c>).</summary>
 public sealed class ExecutionError(ExecutionErrorCode code, string message, Exception? cause = null) : Exception(message, cause)
 {
@@ -159,6 +164,9 @@ public sealed class ExecutionError(ExecutionErrorCode code, string message, Exce
 
     /// <summary>Spill file of a command that timed out or was aborted after its output crossed the spill thresholds.</summary>
     public string? SpillPath { get; set; }
+
+    /// <summary>Present on timeout when the main command had already exited before the timeout killed remaining descendants.</summary>
+    public ExecutionExited? Exited { get; set; }
 
     /// <summary>Upstream's code string, such as <c>"spawn_error"</c>.</summary>
     public string CodeName => Code switch

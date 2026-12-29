@@ -303,7 +303,7 @@ internal sealed class ToolExecutionApi : IToolExecutionApi
     private readonly NestedCalls nested;
     private readonly ToolPhases.Resumed resumed;
 
-    public ToolExecutionApi(ITaskRuntime runtime, string callId, ToolReport reported, Progress progress, NestedCalls nested,
+    public ToolExecutionApi(ITaskRuntime runtime, string callId, ToolCaller caller, ToolReport reported, Progress progress, NestedCalls nested,
         ToolPhases.Resumed resumed)
     {
         this.runtime = runtime;
@@ -312,6 +312,7 @@ internal sealed class ToolExecutionApi : IToolExecutionApi
         this.nested = nested;
         this.resumed = resumed;
         CallId = callId;
+        Caller = caller;
         Registry = runtime.Registry;
         OutputWindow = reported.Limits.Retain == ToolOutputRetention.Tail
             ? new ShellOutputWindow(reported.Limits.MaxBytes, reported.Limits.MaxLines, runtime.Settings.Progress.OutputIntervalMs,
@@ -322,6 +323,7 @@ internal sealed class ToolExecutionApi : IToolExecutionApi
     public TaskId TaskId => runtime.TaskId;
     public ConversationId ConversationId => runtime.ConversationId;
     public string CallId { get; }
+    public ToolCaller Caller { get; }
     public WakeReason? Wake => resumed.Wake;
     public JsonValue? Checkpoint => resumed.Checkpoint;
     public IRegistrySnapshot Registry { get; }
@@ -491,6 +493,15 @@ internal sealed class ToolExecutionApi : IToolExecutionApi
             _ => Task.FromException<NestedToolExecutionResult>(new ArgumentException("Nested call arguments must be a JSON object", nameof(arguments))),
         };
 
+    /// <summary><see cref="IToolExecutionApi.StartToolAsync"/> with arguments of any JSON kind, for code mode.</summary>
+    internal static Task<NestedToolCall> StartToolAsync(IToolExecutionApi api, string name, JsonValue arguments, DurableContext context,
+        NestedCallOptions? options = null) => api switch
+        {
+            ToolExecutionApi own => own.StartToolValueAsync(name, arguments, context, options),
+            _ when arguments is JsonObjectValue keyed => api.StartToolAsync(name, keyed, context, options),
+            _ => Task.FromException<NestedToolCall>(new ArgumentException("Nested call arguments must be a JSON object", nameof(arguments))),
+        };
+
     private async Task<NestedToolExecutionResult> ExecuteToolValueAsync(string name, JsonValue arguments, DurableContext context,
         NestedCallOptions? options) =>
         await (await StartToolValueAsync(name, arguments, context, options).ConfigureAwait(false)).ResultAsync(context).ConfigureAwait(false);
@@ -561,6 +572,8 @@ public class DelegatingToolExecutionApi(IToolExecutionApi inner) : IToolExecutio
     public virtual ConversationId ConversationId => Inner.ConversationId;
     /// <inheritdoc/>
     public virtual string CallId => Inner.CallId;
+    /// <inheritdoc/>
+    public virtual ToolCaller Caller => Inner.Caller;
     /// <inheritdoc/>
     public virtual WakeReason? Wake => Inner.Wake;
     /// <inheritdoc/>

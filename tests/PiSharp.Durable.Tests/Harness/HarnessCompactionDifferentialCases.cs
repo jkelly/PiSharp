@@ -43,9 +43,19 @@ internal static class CompactionDifferentialTests
     private const string Overflow = "prompt is too long: 250000 tokens > 200000 maximum";
     private static readonly CompactionSettings Manual = new() { Enabled = false, ReserveTokens = 1000, KeepRecentTokens = 150, BackgroundTokens = 0 };
 
-    // Pi v1.5.0 (area model-requests): the capture's authored v1.5.0 form (see the file header).
-    private static readonly Lazy<JsonObjectValue> Upstream = new(() => LiveV3150.Differential(ToolTasks150.Differential(RunFailure150.Compaction((JsonObjectValue)ModelRequests150.Authored(
-        JsonValue.Parse(File.ReadAllText(Path.Combine(RepositoryRoot(), "tests", "PiSharp.Durable.Tests", "Fixtures", "v1.2.0", "compaction.upstream.json"))))))));
+    // Pi v1.5.0 (area model-requests) + Pi v1.12.0 (#13546 drops maxTokens on compaction summarization requests).
+    private static readonly Lazy<JsonObjectValue> Upstream = new(() => (JsonObjectValue)DropSummaryMaxTokens(LiveV3150.Differential(ToolTasks150.Differential(RunFailure150.Compaction((JsonObjectValue)ModelRequests150.Authored(
+        JsonValue.Parse(File.ReadAllText(Path.Combine(RepositoryRoot(), "tests", "PiSharp.Durable.Tests", "Fixtures", "v1.2.0", "compaction.upstream.json")))))))));
+
+    private static JsonValue DropSummaryMaxTokens(JsonValue value) => value switch
+    {
+        JsonArrayValue items => JsonValue.Array(items.Select(DropSummaryMaxTokens)),
+        JsonObjectValue obj => JsonValue.Object(obj.Select(p => KeyValuePair.Create(p.Key,
+            p.Key == "options" && p.Value is JsonObjectValue opts && opts.ContainsKey("maxTokens") && obj.ContainsKey("messages")
+                ? (JsonValue)JsonValue.Object(opts.Where(k => k.Key != "maxTokens"))
+                : DropSummaryMaxTokens(p.Value)))),
+        _ => value,
+    };
 
     private static string Text(string label, int tokens) => CompactionTests.Text(label, tokens);
     private static JsonObjectValue Answer(string content) => FauxAssistantMessage(content, timestamp: T);

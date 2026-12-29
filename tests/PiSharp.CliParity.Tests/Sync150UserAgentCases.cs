@@ -19,14 +19,14 @@ internal static partial class Program
             { Platform = "linux", Architecture = "x64" };
             Equal(null, await manager.EnsureToolAsync("rg", null, CancellationToken.None), "no release found");
             Check(handler.UserAgents.Count > 0, "the manager asked for the pinned release asset");
-            foreach (var agent in handler.UserAgents) Equal(ClientIdentities.FormatUserAgent(null), agent, "download User-Agent");
+            foreach (var agent in handler.UserAgents) Equal(PiToolsManager.ToolsUserAgent, agent, "download User-Agent");
             Check(handler.UserAgents[0].StartsWith($"pi/{ClientIdentities.PiVersion} (", StringComparison.Ordinal), handler.UserAgents[0]);
         }),
         ("sync150.bug-report-user-agent-is-the-detailed-format", Sync(() =>
         {
             Equal(ClientIdentities.FormatUserAgent(null), BugReport.PiUserAgent(ClientIdentities.PiVersion), "tracked version");
             Equal(ClientIdentities.FormatUserAgent(new ClientIdentity { Version = "9.8.7" }), BugReport.PiUserAgent("9.8.7"), "given version");
-            Equal($"pi/9.8.7 ({BugReport.Platform}; {BugReport.Runtime}; {BugReport.Arch})", BugReport.PiUserAgent("9.8.7"), "shape");
+            Equal($"pi/9.8.7 ({BugReport.Platform}; {BugReport.Runtime}; {BugReport.Arch}) pi-ai", BugReport.PiUserAgent("9.8.7"), "shape");
         })),
     ];
 
